@@ -107,7 +107,7 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
 - The approval flow has no HTTP endpoints or approver authentication yet (single owner, in code only).
 - The audit log is append-only via database triggers, which a database superuser can disable; use a
   least-privilege application role before any non-local deployment.
-- Postgres integration tests (`pytest -m integration`) are not run in CI yet.
+- The CI workflow (including the Postgres/Redis `integration` job) has not run on GitHub yet; nothing is pushed.
 
 ## Policy and approval core
 

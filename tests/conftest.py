@@ -1,7 +1,9 @@
 import asyncio
+import os
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NoReturn
 from uuid import uuid4
 
 import pytest
@@ -69,6 +71,21 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(field.upper(), raising=False)
 
 
+def _integration_unavailable(reason: str) -> NoReturn:
+    """Skip locally; fail in CI, where a silent skip would look like a pass."""
+    if os.environ.get("CI"):
+        pytest.fail(f"integration tests are required in CI: {reason}")
+    pytest.skip(reason)
+
+
+@pytest.fixture
+def integration_settings() -> Settings:
+    loaded = Settings()  # reads the git-ignored .env
+    if loaded.database_url is None or loaded.redis_url is None:
+        _integration_unavailable("DATABASE_URL / REDIS_URL not configured; run `make setup`")
+    return loaded
+
+
 def _run_blocking[**P, T](func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
     """Run func on a fresh thread so asyncio.run() works even if a loop is already running."""
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -92,7 +109,7 @@ def migrated_database_url() -> Iterator[str]:
     """
     settings = Settings()  # reads the git-ignored .env
     if settings.database_url is None:
-        pytest.skip("DATABASE_URL not configured; run `make setup`")
+        _integration_unavailable("DATABASE_URL not configured; run `make setup`")
     base = make_url(settings.database_url.get_secret_value())
     name = f"sivart_test_{uuid4().hex[:12]}"
     admin_url = base.set(database="postgres").render_as_string(hide_password=False)

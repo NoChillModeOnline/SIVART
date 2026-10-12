@@ -1,4 +1,4 @@
-"""Runs against the real docker compose services (`make services-up`). Skipped in CI."""
+"""Runs against real Postgres and Redis: `make services-up` locally, service containers in CI."""
 
 import httpx
 import pytest
@@ -13,11 +13,8 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def settings() -> Settings:
-    loaded = Settings()  # reads the git-ignored .env
-    if loaded.database_url is None or loaded.redis_url is None:
-        pytest.skip("DATABASE_URL / REDIS_URL not configured; run `make setup`")
-    return loaded
+def settings(integration_settings: Settings) -> Settings:
+    return integration_settings
 
 
 async def test_real_postgres_and_redis_checks_pass(settings: Settings) -> None:
