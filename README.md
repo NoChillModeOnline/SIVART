@@ -37,6 +37,7 @@ Ollama is optional local inference only; no models are downloaded by setup.
 ```bash
 make setup        # installs Python 3.12 + dependencies, creates .env (if missing), installs git hooks
 make services-up  # starts PostgreSQL (pgvector) and Redis and waits until healthy
+make migrate      # applies database migrations (Alembic)
 make doctor       # environment health summary
 ```
 
@@ -99,12 +100,25 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
 
 ## Current limitations
 
-- No model calls, tools, memory, policy or approval layer yet; nothing can take an external action.
-- The worker only performs a startup check; the Discord bot never connects; `apps/web` is empty.
-- No database schema or Alembic migrations yet.
-- Integration tests against the Compose services are not written yet (health checks were verified manually).
+- The policy core exists (tool registry, default-deny policy engine, approvals, `ActionGate`) but no real tools are
+  registered and no executor consumes `AuthorizedAction` yet; nothing can take an external action.
+- No model calls or memory. The worker only performs a startup check; the Discord bot never connects;
+  `apps/web` is empty.
+- The approval flow has no HTTP endpoints or approver authentication yet (single owner, in code only).
+- The audit log is append-only via database triggers, which a database superuser can disable; use a
+  least-privilege application role before any non-local deployment.
+- Postgres integration tests (`pytest -m integration`) are not run in CI yet.
+
+## Policy and approval core
+
+`packages/tools` (risk-tiered tool registry, strict argument models, call fingerprints) and `packages/policy`
+(default-deny engine, approval state machine, `ActionGate`, Postgres stores). Flow: a proposed `ToolCall` goes to
+`ActionGate.submit`; reads and allowlisted internal writes are authorized, external effects wait for the owner's
+approval, everything else is denied. Approvals are bound to the exact tool, arguments and idempotency key, expire,
+and can be spent once. Every step is written to an append-only `audit_log`; if the audit write fails, nothing is
+authorized.
 
 ## Next milestone
 
-Policy and approval core: Alembic setup, the tool registry with typed schemas, a deterministic policy engine, and an
-approval queue with an audit log, so every future side effect passes through an explicit, testable gate.
+Approval API and first real tool: FastAPI endpoints to list and decide pending approvals with owner authentication,
+an executor that accepts only `AuthorizedAction`, and one low-risk tool end to end behind the gate.

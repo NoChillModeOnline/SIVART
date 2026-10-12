@@ -312,6 +312,49 @@ async def test_resubmitting_after_expiry_is_refused(gate: ActionGate, clock: Clo
     assert (replay.kind, replay.reason) == (GateKind.DENIED, "expired")
 
 
+async def test_authorization_cannot_swap_the_idempotency_key(gate: ActionGate) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+    swapped = ToolCall(tool="email.send", arguments=EMAIL.arguments, idempotency_key="other-key")
+
+    outcome = await gate.authorize_approved(request.id, swapped)
+
+    assert (outcome.kind, outcome.reason) == (GateKind.DENIED, "idempotency_key_mismatch")
+
+
+async def test_authorized_action_carries_the_approved_idempotency_key(gate: ActionGate) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+
+    outcome = await gate.authorize_approved(request.id, EMAIL)
+
+    assert outcome.action is not None
+    assert outcome.action.call.idempotency_key == "e1"
+
+
+async def test_audit_neutralizes_untrusted_strings(
+    gate: ActionGate, audit: InMemoryAuditLog
+) -> None:
+    hostile = ToolCall(tool="evil\nFAKE-ENTRY \x1b[31m" + "x" * 500, arguments={})
+
+    await gate.submit(hostile, requested_by="agent\r\nforged-actor")
+
+    event = audit.events[0]
+    assert event.tool is not None
+    assert len(event.tool) <= 80
+    assert all(char.isprintable() for char in event.tool + event.actor)
+
+
+async def test_audit_scrubs_secrets_hidden_in_untrusted_strings(
+    gate: ActionGate, audit: InMemoryAuditLog
+) -> None:
+    fake_key = "sk-abcdefghijklmnopqrstuvwx"  # pragma: allowlist secret
+
+    await gate.submit(ToolCall(tool=fake_key, arguments={}), requested_by="agent")
+
+    assert fake_key not in repr(audit.events)
+
+
 async def test_gate_fails_closed_when_the_audit_log_is_down(
     registry: ToolRegistry, clock: Clock, store: InMemoryApprovalStore
 ) -> None:

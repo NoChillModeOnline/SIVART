@@ -41,6 +41,8 @@ class ApprovalRequest(BaseModel):
     expires_at: datetime
     decided_at: datetime | None = None
     decided_by: str | None = None
+    # Top-level arguments whose value the approver cannot see in full (redacted or scrubbed).
+    hidden_fields: tuple[str, ...] = ()
 
 
 def _require_aware(moment: datetime) -> None:
@@ -54,12 +56,14 @@ def create_request(
     _require_aware(now)
     if call.idempotency_key is None:
         raise ValueError("approval requests need an idempotency key")
+    hidden = tuple(name for name, value in call.arguments.items() if redact(value, name) != value)
     return ApprovalRequest(
         id=uuid4(),
         tool=call.spec.name,
         fingerprint=call.fingerprint,
         idempotency_key=call.idempotency_key,
         arguments_redacted=redact(call.arguments),
+        hidden_fields=hidden,
         requested_by=requested_by,
         status=ApprovalStatus.PENDING,
         created_at=now,
@@ -105,4 +109,7 @@ def consume(request: ApprovalRequest, call: ValidatedCall, *, now: datetime) -> 
         raise ApprovalError("expired")
     if request.fingerprint != call.fingerprint:
         raise ApprovalError("fingerprint_mismatch")
+    # The fingerprint excludes the key; the executor must use exactly the key that was approved.
+    if request.idempotency_key != call.idempotency_key:
+        raise ApprovalError("idempotency_key_mismatch")
     return request.model_copy(update={"status": ApprovalStatus.CONSUMED})

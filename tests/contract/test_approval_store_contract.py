@@ -1,0 +1,142 @@
+"""Behaviour every ApprovalStore must share. The sql param needs `make services-up`."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from packages.policy.approvals import (
+    ApprovalRequest,
+    ApprovalStatus,
+    approve,
+    consume,
+    create_request,
+)
+from packages.policy.memory import InMemoryApprovalStore
+from packages.policy.models import ApprovalStore
+from packages.policy.sql import SqlApprovalStore
+from packages.tools.calls import ToolCall, validate_call
+from packages.tools.registry import ToolRegistry
+
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+TTL = timedelta(minutes=15)
+
+
+@pytest.fixture(params=["memory", pytest.param("sql", marks=pytest.mark.integration)])
+async def store(request: pytest.FixtureRequest) -> AsyncIterator[ApprovalStore]:
+    if request.param == "memory":
+        yield InMemoryApprovalStore()
+        return
+    url: str = request.getfixturevalue("migrated_database_url")
+    engine = create_async_engine(url)
+    async with engine.begin() as connection:
+        await connection.execute(text("TRUNCATE approvals"))
+    yield SqlApprovalStore(engine)
+    await engine.dispose()
+
+
+def make_call(registry: ToolRegistry, key: str, subject: str = "hi") -> ToolCall:
+    return ToolCall(
+        tool="email.send",
+        arguments={"to": "a@b.c", "subject": subject, "token": "hunter2"},
+        idempotency_key=key,
+    )
+
+
+def make_request(
+    registry: ToolRegistry, key: str | None = None, subject: str = "hi"
+) -> ApprovalRequest:
+    call = validate_call(registry, make_call(registry, key or uuid4().hex, subject))
+    return create_request(call, requested_by="agent", now=NOW, ttl=TTL)
+
+
+async def test_add_then_get_round_trips_every_field(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    request = make_request(registry)
+
+    assert await store.add(request) is True
+
+    assert await store.get(request.id) == request
+
+
+async def test_get_unknown_id_returns_none(store: ApprovalStore) -> None:
+    assert await store.get(uuid4()) is None
+
+
+async def test_duplicate_idempotency_key_for_the_same_tool_is_refused(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    first = make_request(registry, key="same-key")
+    second = make_request(registry, key="same-key", subject="different")
+    await store.add(first)
+
+    assert await store.add(second) is False
+
+    assert await store.get(second.id) is None
+
+
+async def test_find_by_idempotency_returns_the_stored_request(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    request = make_request(registry, key="find-me")
+    await store.add(request)
+
+    assert await store.find_by_idempotency("email.send", "find-me") == request
+    assert await store.find_by_idempotency("email.send", "other") is None
+    assert await store.find_by_idempotency("notes.create", "find-me") is None
+
+
+async def test_transition_applies_only_from_the_expected_status(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    request = make_request(registry)
+    await store.add(request)
+    approved = approve(request, approver="travis", now=NOW + timedelta(minutes=1))
+
+    assert await store.transition(approved, expected=ApprovalStatus.PENDING) is True
+
+    stored = await store.get(request.id)
+    assert stored is not None
+    assert stored.status is ApprovalStatus.APPROVED
+    assert stored.decided_by == "travis"
+
+
+async def test_transition_is_refused_when_the_status_has_moved_on(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    request = make_request(registry)
+    await store.add(request)
+    approved = approve(request, approver="travis", now=NOW)
+    await store.transition(approved, expected=ApprovalStatus.PENDING)
+
+    assert await store.transition(approved, expected=ApprovalStatus.PENDING) is False
+
+
+async def test_transition_of_an_unknown_request_is_refused(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    ghost = approve(make_request(registry), approver="travis", now=NOW)
+
+    assert await store.transition(ghost, expected=ApprovalStatus.PENDING) is False
+
+
+async def test_only_one_of_many_concurrent_consumers_wins(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    request = make_request(registry)
+    call = validate_call(registry, make_call(registry, request.idempotency_key))
+    await store.add(request)
+    approved = approve(request, approver="travis", now=NOW)
+    await store.transition(approved, expected=ApprovalStatus.PENDING)
+    consumed = consume(approved, call, now=NOW)
+
+    results = await asyncio.gather(
+        *(store.transition(consumed, expected=ApprovalStatus.APPROVED) for _ in range(8))
+    )
+
+    assert results.count(True) == 1

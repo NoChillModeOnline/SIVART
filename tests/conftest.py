@@ -1,8 +1,21 @@
+import asyncio
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from uuid import uuid4
+
 import pytest
+from alembic import command
+from alembic.config import Config
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from packages.core.settings import Settings
 from packages.tools.registry import RiskTier, ToolRegistry, ToolSpec
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class SearchArgs(BaseModel):
@@ -54,3 +67,42 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep tests hermetic: no setting leaks in from the shell."""
     for field in Settings.model_fields:
         monkeypatch.delenv(field.upper(), raising=False)
+
+
+def _run_blocking[**P, T](func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run func on a fresh thread so asyncio.run() works even if a loop is already running."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(func, *args, **kwargs).result()
+
+
+async def _run_admin(url: str, statement: str) -> None:
+    admin = create_async_engine(url, isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as connection:
+            await connection.execute(text(statement))
+    finally:
+        await admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def migrated_database_url() -> Iterator[str]:
+    """A throwaway, fully migrated database on the compose Postgres, dropped at session end.
+
+    The audit log is immutable by design, so tests never touch the dev database.
+    """
+    settings = Settings()  # reads the git-ignored .env
+    if settings.database_url is None:
+        pytest.skip("DATABASE_URL not configured; run `make setup`")
+    base = make_url(settings.database_url.get_secret_value())
+    name = f"sivart_test_{uuid4().hex[:12]}"
+    admin_url = base.set(database="postgres").render_as_string(hide_password=False)
+    _run_blocking(asyncio.run, _run_admin(admin_url, f'CREATE DATABASE "{name}"'))
+    test_url = base.set(database=name).render_as_string(hide_password=False)
+    try:
+        config = Config(str(REPO_ROOT / "alembic.ini"))
+        config.set_main_option("sqlalchemy.url", test_url.replace("%", "%%"))
+        _run_blocking(command.upgrade, config, "head")
+        yield test_url
+    finally:
+        drop = _run_admin(admin_url, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        _run_blocking(asyncio.run, drop)

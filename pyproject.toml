@@ -44,7 +44,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF", "T20", "C4"
 "scripts/**" = ["T201"]  # CLI scripts print
 
 [tool.pyright]
-include = ["apps", "packages", "tests", "scripts"]
+include = ["apps", "packages", "tests", "scripts", "migrations"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.12"

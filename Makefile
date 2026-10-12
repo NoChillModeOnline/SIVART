@@ -6,7 +6,7 @@ export UV_PYTHON_INSTALL_DIR ?= $(HOME)/.local/share/uv-python
 UV := uv
 PROJECT_FILES = $$(git ls-files --cached --others --exclude-standard)
 
-.PHONY: help setup lint format typecheck test audit secrets services-up services-down logs doctor
+.PHONY: help setup lint format typecheck test audit secrets migrate services-up services-down logs doctor
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-a
 
 secrets: ## Scan tracked files for secrets against .secrets.baseline
 	$(UV) run detect-secrets-hook --baseline .secrets.baseline $(PROJECT_FILES)
+
+migrate: ## Apply database migrations (needs services-up and .env)
+	$(UV) run alembic upgrade head
 
 services-up: ## Start postgres + redis and wait until healthy
 	docker compose up -d --wait postgres redis

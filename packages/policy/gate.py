@@ -11,6 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from packages.observability.logging import redact
 from packages.policy import approvals
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus
 from packages.policy.engine import Decision, PolicyEngine
@@ -35,8 +36,24 @@ class GateOutcome(BaseModel):
     request: ApprovalRequest | None = None
 
 
+MAX_AUDIT_TEXT_LENGTH = 80
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def _clean(value: str | None) -> str | None:
+    """Make untrusted text safe to store: scrub secrets, neutralize control characters, bound size.
+
+    Applied to values that come from callers or model output (tool names, actor names) only;
+    authorization decisions always use the raw values.
+    """
+    if value is None:
+        return None
+    scrubbed = str(redact(value))
+    printable = "".join(char if char.isprintable() else "?" for char in scrubbed)
+    return printable[:MAX_AUDIT_TEXT_LENGTH]
 
 
 def _denied(reason: str) -> GateOutcome:
@@ -208,8 +225,8 @@ class ActionGate:
             AuditEvent(
                 at=self._clock(),
                 event_type=event_type,
-                actor=actor,
-                tool=tool,
+                actor=_clean(actor) or "unknown",
+                tool=_clean(tool),
                 fingerprint=fingerprint,
                 request_id=request_id,
                 decision=decision,

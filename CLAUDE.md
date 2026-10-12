@@ -30,6 +30,12 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 
 - `apps/` runnable services (`api`, `worker`, `discord_bot`, `web`); `packages/` shared libraries.
 - `packages/core` settings and health checks; `packages/observability` logging and tracing.
+- `packages/tools` tool registry and call validation; `packages/policy` engine, approvals, `ActionGate`,
+  Postgres stores. Only `ActionGate` may produce an `AuthorizedAction`; executors must accept nothing else.
+- New tools: declare a risk tier, forbid extra argument fields, give write tools an idempotency key, add tests
+  for the allow, deny and approval paths. External effects can never be allowlisted.
+- Table changes: edit `packages/policy/db.py` and add an Alembic revision (`make migrate`);
+  `test_models_match_migrations` fails on drift. `audit_log` is append-only; never work around its triggers.
 - `tests/{unit,integration,contract,security,evals}`; `migrations/` for Alembic; `scripts/` for dev helpers.
 
 ## Environment notes

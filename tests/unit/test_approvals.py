@@ -58,6 +58,36 @@ def test_arguments_are_stored_redacted_but_fingerprint_covers_the_real_ones(
     assert request.fingerprint == call.fingerprint
 
 
+def test_hidden_fields_tell_the_approver_what_was_redacted(
+    registry: ToolRegistry, pending: ApprovalRequest
+) -> None:
+    hidden = create_request(
+        email(registry, token="hunter2"), requested_by="agent", now=NOW, ttl=TTL
+    )
+
+    assert hidden.hidden_fields == ("token",)
+    assert pending.hidden_fields == ()
+
+
+def test_consume_rejects_a_different_idempotency_key(
+    registry: ToolRegistry, pending: ApprovalRequest
+) -> None:
+    approved = approve(pending, approver="travis", now=LATER)
+    same_arguments_other_key = validate_call(
+        registry,
+        ToolCall(
+            tool="email.send",
+            arguments={"to": "a@b.c", "subject": "hello"},
+            idempotency_key="a-different-key",
+        ),
+    )
+
+    with pytest.raises(ApprovalError) as info:
+        consume(approved, same_arguments_other_key, now=LATER)
+
+    assert info.value.code == "idempotency_key_mismatch"
+
+
 def test_approve_records_who_and_when(pending: ApprovalRequest) -> None:
     approved = approve(pending, approver="travis", now=LATER)
 
