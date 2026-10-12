@@ -1,0 +1,58 @@
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+
+# The default uv python dir on this machine is root-owned; keep managed Pythons in a user dir.
+export UV_PYTHON_INSTALL_DIR ?= $(HOME)/.local/share/uv-python
+UV := uv
+PROJECT_FILES = $$(git ls-files --cached --others --exclude-standard)
+
+.PHONY: help setup lint format typecheck test audit secrets services-up services-down logs doctor
+
+help: ## Show available targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+
+setup: ## Install Python 3.12 + deps, create .env if missing, install git hooks (idempotent)
+	$(UV) python install 3.12
+	$(UV) sync
+	$(UV) run python scripts/gen_dev_secrets.py
+	@if [ -d .git ]; then $(UV) run pre-commit install; fi
+
+lint: ## Ruff lint + format check (no changes)
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
+
+format: ## Apply ruff fixes and formatting
+	$(UV) run ruff check --fix .
+	$(UV) run ruff format .
+
+typecheck: ## Pyright (strict)
+	$(UV) run pyright
+
+test: ## Pytest with coverage (fails under 80%)
+	$(UV) run pytest --cov --cov-report=term-missing
+
+audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-audit)
+	$(UV) export --frozen --no-emit-project --quiet -o .pip-audit-requirements.txt
+	$(UV) run pip-audit --requirement .pip-audit-requirements.txt --no-deps --disable-pip; \
+		status=$$?; rm -f .pip-audit-requirements.txt; exit $$status
+
+secrets: ## Scan tracked files for secrets against .secrets.baseline
+	$(UV) run detect-secrets-hook --baseline .secrets.baseline $(PROJECT_FILES)
+
+services-up: ## Start postgres + redis and wait until healthy
+	docker compose up -d --wait postgres redis
+
+services-down: ## Stop services (named volumes, i.e. data, are kept)
+	docker compose down
+
+logs: ## Follow service logs
+	docker compose logs -f --tail=100
+
+doctor: ## Check local environment health
+	@printf '%-10s' uv; uv --version
+	@printf '%-10s' python; $(UV) run python --version
+	@printf '%-10s' node; node --version
+	@printf '%-10s' docker; docker version --format '{{.Server.Version}}' 2>/dev/null || echo "NOT RUNNING"
+	@printf '%-10s' .env; if [ -f .env ]; then echo present; else echo "missing (run make setup)"; fi
+	@printf '%-10s' services; docker compose ps --format '{{.Service}}={{.Status}}' 2>/dev/null | tr '\n' ' '; echo
+	@printf '%-10s' disk; df -h . | awk 'NR==2{print $$4" free"}'

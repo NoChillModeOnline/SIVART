@@ -1,0 +1,74 @@
+[project]
+name = "sivart"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.0",
+    "asyncpg>=0.32.0",
+    "cryptography>=50.0.2",
+    "discord-py>=2.7.1",
+    "fastapi>=0.143.0",
+    "httpx>=0.28.1",
+    "langgraph>=1.2.14",
+    "opentelemetry-api>=1.45.1",
+    "opentelemetry-exporter-otlp>=1.45.1",
+    "opentelemetry-instrumentation-fastapi>=0.66b1",
+    "opentelemetry-sdk>=1.45.1",
+    "pydantic>=2.14.1",
+    "pydantic-settings>=2.15.0",
+    "python-multipart>=0.0.32",
+    "redis>=8.1.0",
+    "sqlalchemy[asyncio]>=2.1.4",
+    "structlog>=26.1.0",
+    "tenacity>=9.2.1",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = ["integration: needs the docker compose services (postgres, redis) running"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".remember", ".claude"]
+
+[tool.ruff.lint]
+# S = bandit-style security rules, ASYNC = blocking calls in async code
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "SIM", "RUF", "T20", "C4", "PT"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]  # asserts and fake secrets are expected in tests
+"scripts/**" = ["T201"]  # CLI scripts print
+
+[tool.pyright]
+include = ["apps", "packages", "tests", "scripts"]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+
+[tool.coverage.run]
+source = ["apps", "packages"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+
+[dependency-groups]
+dev = [
+    "detect-secrets>=1.5.0",
+    "pip-audit>=2.10.1",
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.0",
+    "testcontainers>=4.15.0",
+]

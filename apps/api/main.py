@@ -1,0 +1,80 @@
+import asyncio
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from opentelemetry import trace
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+from packages.core.health import HealthCheck, build_checks
+from packages.core.settings import Settings, get_settings
+from packages.observability.logging import configure_logging
+from packages.observability.tracing import build_tracer_provider
+
+DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
+
+log = structlog.get_logger(__name__)
+
+
+async def _run_check(check: HealthCheck, limit_seconds: float) -> bool:
+    try:
+        await asyncio.wait_for(check.check(), timeout=limit_seconds)
+    except Exception:  # boundary: detail goes to (redacted) logs, never to the response
+        log.warning("health.check_failed", check=check.name, exc_info=True)
+        return False
+    return True
+
+
+async def _close_check(check: HealthCheck) -> None:
+    try:
+        await check.aclose()
+    except Exception:
+        log.warning("health.check_close_failed", check=check.name, exc_info=True)
+
+
+def create_app(
+    settings: Settings | None = None,
+    checks: Sequence[HealthCheck] | None = None,
+    check_timeout: float = DEFAULT_CHECK_TIMEOUT_SECONDS,
+) -> FastAPI:
+    """App factory. Run with: uvicorn apps.api.main:create_app --factory"""
+    settings = settings or get_settings()
+    configure_logging()
+    active_checks = list(checks) if checks is not None else build_checks(settings)
+    tracer_provider = build_tracer_provider(settings)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        try:
+            yield
+        finally:
+            for check in active_checks:
+                await _close_check(check)
+            if tracer_provider is not None:
+                tracer_provider.shutdown()
+
+    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+    if tracer_provider is not None:
+        trace.set_tracer_provider(tracer_provider)
+        FastAPIInstrumentor.instrument_app(app)
+
+    @app.get("/health/live")
+    async def live() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @app.get("/health/ready")
+    async def ready() -> JSONResponse:
+        outcomes = await asyncio.gather(*(_run_check(c, check_timeout) for c in active_checks))
+        statuses = {
+            c.name: "ok" if ok else "fail" for c, ok in zip(active_checks, outcomes, strict=True)
+        }
+        healthy = all(outcomes)
+        return JSONResponse(
+            status_code=200 if healthy else 503,
+            content={"status": "ready" if healthy else "unavailable", "checks": statuses},
+        )
+
+    return app

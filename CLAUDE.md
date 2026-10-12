@@ -1,0 +1,40 @@
+# CLAUDE.md
+
+Project guidance for Claude Code in SIVART, an approval-gated personal AI chief of staff.
+Read `README.md` for setup and commands.
+
+## Non-negotiable rules
+
+- Preserve typed interfaces: full annotations, Pydantic models at boundaries, pyright strict stays green.
+- Never bypass the policy or approval layer. Every external side effect goes through it.
+- Never execute an external side effect directly from model output. Model output is a proposal; deterministic
+  application code decides and acts.
+- Keep authorization in deterministic application code, never in prompts or model judgment.
+- Write tools must be idempotent (idempotency keys, safe retries).
+- Redact secrets from logs (`packages/observability/logging.py`); never log or print credentials, tokens or keys.
+- All database changes go through Alembic migrations; no ad-hoc DDL outside `scripts/db-init`.
+- Every tool and every policy decision gets tests, including the denial paths.
+- Do not introduce unrestricted shell or browser access, and do not add them as tools.
+- Do not add dependencies without a stated justification; run `make audit` after changes to `uv.lock`.
+- Never commit secrets. `.env*` stays git-ignored except `.env.example`.
+
+## Before marking work complete
+
+```bash
+make lint && make typecheck && make test && make secrets
+```
+
+All four must pass, and say so only if they actually ran. Follow TDD: failing test first, then implementation.
+
+## Layout
+
+- `apps/` runnable services (`api`, `worker`, `discord_bot`, `web`); `packages/` shared libraries.
+- `packages/core` settings and health checks; `packages/observability` logging and tracing.
+- `tests/{unit,integration,contract,security,evals}`; `migrations/` for Alembic; `scripts/` for dev helpers.
+
+## Environment notes
+
+- Python 3.12 via uv. Managed Pythons live in `~/.local/share/uv-python` (`UV_PYTHON_INSTALL_DIR`, set by the Makefile).
+- PostgreSQL (pgvector) and Redis run only in Docker (`make services-up`); do not install them natively.
+- Ollama is optional local inference. Do not pull models without being asked.
+- Do not read or print `.env`.
