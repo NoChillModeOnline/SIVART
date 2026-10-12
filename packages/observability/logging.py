@@ -19,9 +19,13 @@ _COUNT_KEY = re.compile(r"tokens$", re.IGNORECASE)
 _SECRET_TYPES = (SecretStr, SecretBytes)
 _PLAIN_SCALARS = (int, float, bool, type(None))
 
-_URL_CREDENTIALS = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^:/@\s]*:[^@/\s]+@")
+# Greedy to the LAST "@" in the token, so passwords containing "@" or "/" are fully covered.
+_URL_CREDENTIALS = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@:]*:\S*@")
+# Value is quoted ("..." or '...') or a bare word; the key may itself be quoted (JSON style).
 _KEY_VALUE_SECRET = re.compile(
-    r"(?P<key>\b(?:password|passwd|pwd|secret|token|api[_-]?key)\b\s*[=:]\s*)\S+", re.IGNORECASE
+    r"""(?P<key>\b(?:password|passwd|pwd|secret|token|api[_-]?key)\b["']?\s*[=:]\s*)"""
+    r"""(?:"[^"]*"|'[^']*'|\S+)""",
+    re.IGNORECASE,
 )
 _TOKEN_SHAPES = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
