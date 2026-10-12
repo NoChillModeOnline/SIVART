@@ -14,8 +14,10 @@ _SENSITIVE_KEY = re.compile(
     r"|private[_-]?key|signing|encryption|database_url|redis_url|dsn",
     re.IGNORECASE,
 )
-_SCALARS = (int, float, bool, type(None))
+# Plural "tokens" names counters (max_tokens, total_tokens), not credentials.
+_COUNT_KEY = re.compile(r"tokens$", re.IGNORECASE)
 _SECRET_TYPES = (SecretStr, SecretBytes)
+_PLAIN_SCALARS = (int, float, bool, type(None))
 
 _URL_CREDENTIALS = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^:/@\s]*:[^@/\s]+@")
 _KEY_VALUE_SECRET = re.compile(
@@ -36,11 +38,26 @@ def _scrub(text: str) -> str:
     return text
 
 
+def _is_harmless_under_sensitive_key(value: Any, key: str) -> bool:
+    if value is None:
+        return True
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    return is_number and _COUNT_KEY.search(key) is not None
+
+
 def redact(value: Any, key: str | None = None) -> Any:
-    """Return a redacted copy of value. Never mutates its input."""
+    """Return a redacted copy of value. Never mutates its input.
+
+    Unknown object types are rendered with str() and scrubbed, so exceptions, sets, bytes and
+    custom classes cannot carry secrets past the renderer.
+    """
     if isinstance(value, _SECRET_TYPES):
         return REDACTED
-    if key is not None and _SENSITIVE_KEY.search(key) and not isinstance(value, _SCALARS):
+    if (
+        key is not None
+        and _SENSITIVE_KEY.search(key)
+        and not _is_harmless_under_sensitive_key(value, key)
+    ):
         return REDACTED
     if isinstance(value, Mapping):
         return {k: redact(v, str(k)) for k, v in cast("Mapping[Any, Any]", value).items()}
@@ -48,9 +65,18 @@ def redact(value: Any, key: str | None = None) -> Any:
         return [redact(v) for v in cast("list[Any]", value)]
     if isinstance(value, tuple):
         return tuple(redact(v) for v in cast("tuple[Any, ...]", value))
+    if isinstance(value, set | frozenset):
+        return [redact(v) for v in cast("set[Any]", value)]
+    if isinstance(value, bytes | bytearray):
+        return _scrub(bytes(value).decode(errors="replace"))
     if isinstance(value, str):
         return _scrub(value)
-    return value
+    if isinstance(value, _PLAIN_SCALARS):
+        return value
+    try:
+        return _scrub(str(value))
+    except Exception:  # a broken __str__ must not break logging
+        return "<unprintable>"
 
 
 def redact_processor(

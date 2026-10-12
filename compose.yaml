@@ -21,7 +21,9 @@ x-app-base: &app-base
   security_opt: ["no-new-privileges:true"]
   working_dir: /app
   volumes:
-    - ./:/app:ro
+    # Only source dirs, read-only. Never mount the repo root: it holds .env and .git.
+    - ./apps:/app/apps:ro
+    - ./packages:/app/packages:ro
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }

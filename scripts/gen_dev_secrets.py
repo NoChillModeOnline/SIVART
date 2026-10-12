@@ -5,6 +5,7 @@ Run: .venv/bin/python scripts/gen_dev_secrets.py
 """
 
 import base64
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ TEMPLATES = (ROOT / ".env.example", ROOT / "docs" / "env.example.txt")
 
 DB_USER = "sivart"
 DB_NAME = "sivart"
+OWNER_ONLY = 0o600
 
 
 def build_values() -> dict[str, str]:
@@ -42,16 +44,32 @@ def render(template: str, values: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def write_private(path: Path, content: str) -> bool:
+    """Create path with mode 600 from the first byte; never follow a symlink or overwrite.
+
+    Returns False if something (file or symlink, even a dangling one) already exists there.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags, OWNER_ONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    return True
+
+
 def main() -> int:
-    if TARGET.exists():
+    if TARGET.exists() or TARGET.is_symlink():
         print(".env already exists; not overwriting.")
         return 0
     template_path = next((p for p in TEMPLATES if p.exists()), None)
     if template_path is None:
         print("No env template found (.env.example or docs/env.example.txt).", file=sys.stderr)
         return 1
-    TARGET.write_text(render(template_path.read_text(), build_values()))
-    TARGET.chmod(0o600)
+    if not write_private(TARGET, render(template_path.read_text(), build_values())):
+        print(".env already exists; not overwriting.")
+        return 0
     print(f"Created .env from {template_path.relative_to(ROOT)} (values not shown, mode 600).")
     print(
         "Still blank: OPENAI_API_KEY, ANTHROPIC_API_KEY, DISCORD_BOT_TOKEN, DISCORD_APPLICATION_ID."

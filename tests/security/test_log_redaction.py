@@ -62,6 +62,42 @@ def test_redaction_does_not_mutate_its_input() -> None:
     assert original == {"password": "hunter2", "nested": {"token": "t"}}
 
 
+class LeakyRepr:
+    def __repr__(self) -> str:
+        return "LeakyRepr(dsn=postgresql://u:hunter2@h/db)"
+
+
+def test_arbitrary_objects_are_stringified_and_scrubbed() -> None:
+    assert "hunter2" not in repr(redact({"obj": LeakyRepr()}))
+
+
+def test_exception_objects_are_scrubbed() -> None:
+    result = redact({"error": RuntimeError("failed postgresql://u:hunter2@h/db")})
+
+    assert "hunter2" not in repr(result)
+
+
+def test_sets_and_bytes_are_scrubbed() -> None:
+    url = "postgresql://u:hunter2@h/db"
+
+    result = redact({"urls": {url}, "raw": url.encode()})
+
+    assert "hunter2" not in repr(result)
+
+
+def test_numeric_secrets_under_sensitive_keys_are_redacted() -> None:
+    assert redact({"password": 123456, "token": 99}) == {"password": REDACTED, "token": REDACTED}
+
+
+def test_exception_objects_in_log_events_are_redacted_end_to_end() -> None:
+    stream = io.StringIO()
+    configure_logging(level="INFO", stream=stream)
+
+    structlog.get_logger().error("failed", error=RuntimeError("postgresql://u:hunter2@h/db"))
+
+    assert "hunter2" not in stream.getvalue()
+
+
 def test_configured_logger_emits_json_without_secrets() -> None:
     stream = io.StringIO()
     configure_logging(level="INFO", stream=stream)
