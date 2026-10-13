@@ -7,6 +7,7 @@ cannot record a step, the step raises and nothing is authorized.
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -14,8 +15,10 @@ from pydantic import BaseModel, ConfigDict
 from packages.observability.logging import redact
 from packages.policy import approvals
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus
+from packages.policy.crypto import ArgumentCipher, UnreadableArgumentsError
 from packages.policy.engine import Decision, PolicyEngine
 from packages.policy.models import ApprovalStore, AuditEvent, AuditLog, AuthorizedAction
+from packages.policy.seal import ActionSealer
 from packages.tools.calls import InvalidCallError, ToolCall, ValidatedCall, validate_call
 
 DEFAULT_APPROVAL_TTL = timedelta(minutes=15)
@@ -70,6 +73,8 @@ class ActionGate:
         owner_id: str,
         clock: Callable[[], datetime] = _utc_now,
         ttl: timedelta = DEFAULT_APPROVAL_TTL,
+        cipher: ArgumentCipher | None = None,
+        sealer: ActionSealer | None = None,
     ) -> None:
         self._engine = engine
         self._store = approvals
@@ -77,6 +82,8 @@ class ActionGate:
         self._owner_id = owner_id
         self._clock = clock
         self._ttl = ttl
+        self._cipher = cipher  # None: original arguments are never stored
+        self._sealer = sealer or ActionSealer()
 
     async def submit(self, call: ToolCall, requested_by: str) -> GateOutcome:
         """Evaluate a proposed call: authorize it, park it for approval, or deny it."""
@@ -92,7 +99,7 @@ class ActionGate:
         if result.call is None or result.decision is Decision.DENY:
             return _denied(result.reason)
         if result.decision is Decision.ALLOW:
-            action = AuthorizedAction(call=result.call, via="policy")
+            action = self._mint(result.call, "policy", None)
             return GateOutcome(kind=GateKind.AUTHORIZED, reason=result.reason, action=action)
         if result.decision is Decision.REQUIRE_APPROVAL:
             return await self._request_approval(result.call, requested_by)
@@ -157,8 +164,37 @@ class ActionGate:
             fingerprint=request.fingerprint,
             request_id=request.id,
         )
-        action = AuthorizedAction(call=validated, via="approval", request_id=request.id)
+        action = self._mint(validated, "approval", request.id)
         return GateOutcome(kind=GateKind.AUTHORIZED, reason="approved", action=action)
+
+    async def authorize_stored(self, request_id: UUID) -> GateOutcome:
+        """Spend an approval using the arguments that were encrypted when it was requested.
+
+        The decrypted arguments go through authorize_approved, so they are re-validated and must
+        still match the approved fingerprint and idempotency key.
+        """
+        request = await self._store.get(request_id)
+        if request is None:
+            await self._reject("system", None, "unknown_request")
+            return _denied("unknown_request")
+        if self._cipher is None or request.sealed_arguments is None:
+            await self._reject("system", request, "arguments_unavailable")
+            return _denied("arguments_unavailable")
+        try:
+            arguments = self._cipher.open(request.sealed_arguments)
+        except UnreadableArgumentsError:
+            await self._reject("system", request, "arguments_unreadable")
+            return _denied("arguments_unreadable")
+        call = ToolCall(
+            tool=request.tool, arguments=arguments, idempotency_key=request.idempotency_key
+        )
+        return await self.authorize_approved(request_id, call)
+
+    def _mint(
+        self, call: ValidatedCall, via: Literal["policy", "approval"], request_id: UUID | None
+    ) -> AuthorizedAction:
+        seal = self._sealer.sign(call, via, request_id)
+        return AuthorizedAction(call=call, via=via, seal=seal, request_id=request_id)
 
     async def _request_approval(self, call: ValidatedCall, requested_by: str) -> GateOutcome:
         key = call.idempotency_key
@@ -168,7 +204,11 @@ class ActionGate:
         existing = await self._store.find_by_idempotency(call.spec.name, key)
         if existing is None:
             request = approvals.create_request(
-                call, requested_by=requested_by, now=self._clock(), ttl=self._ttl
+                call,
+                requested_by=requested_by,
+                now=self._clock(),
+                ttl=self._ttl,
+                sealed_arguments=self._cipher.seal(call.arguments) if self._cipher else None,
             )
             await self._audit(
                 "approval_requested",

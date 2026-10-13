@@ -24,12 +24,17 @@ class AuditEvent(BaseModel):
 
 
 class AuthorizedAction(BaseModel):
-    """The only thing an executor may accept. Produced solely by the ActionGate."""
+    """The only thing an executor may accept. Produced solely by the ActionGate.
+
+    `seal` is the gate's signature over the call, route and request (see packages.policy.seal);
+    the executor refuses any action whose seal does not verify.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     call: ValidatedCall
     via: Literal["policy", "approval"]
+    seal: str
     request_id: UUID | None = None
 
 

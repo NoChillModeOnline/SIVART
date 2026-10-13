@@ -175,6 +175,18 @@ async def test_invalid_query_parameters_are_rejected(api: Harness, params: dict[
     assert response.status_code == 422
 
 
+async def test_encrypted_arguments_are_never_returned(api: Harness) -> None:
+    request_id = await submit(api)
+
+    listed = await api.client.get("/approvals", headers=AUTH)
+    single = await api.client.get(f"/approvals/{request_id}", headers=AUTH)
+    decided = await api.client.post(f"/approvals/{request_id}/approve", headers=AUTH)
+
+    for response in (listed, single, decided):
+        assert response.status_code == 200
+        assert "sealed_arguments" not in response.text
+
+
 async def test_get_returns_one_request(api: Harness) -> None:
     request_id = await submit(api)
 

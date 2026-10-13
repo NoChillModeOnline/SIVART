@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from packages.observability.logging import redact
 from packages.tools.calls import ValidatedCall
@@ -43,6 +43,10 @@ class ApprovalRequest(BaseModel):
     decided_by: str | None = None
     # Top-level arguments whose value the approver cannot see in full (redacted or scrubbed).
     hidden_fields: tuple[str, ...] = ()
+    # The original arguments, encrypted (packages.policy.crypto). None if no cipher is configured.
+    # Excluded from repr and from every serialization: stores must persist it explicitly, and it
+    # can never leak through an API response or a log line.
+    sealed_arguments: str | None = Field(default=None, repr=False, exclude=True)
 
 
 def _require_aware(moment: datetime) -> None:
@@ -51,7 +55,12 @@ def _require_aware(moment: datetime) -> None:
 
 
 def create_request(
-    call: ValidatedCall, *, requested_by: str, now: datetime, ttl: timedelta
+    call: ValidatedCall,
+    *,
+    requested_by: str,
+    now: datetime,
+    ttl: timedelta,
+    sealed_arguments: str | None = None,
 ) -> ApprovalRequest:
     _require_aware(now)
     if call.idempotency_key is None:
@@ -64,6 +73,7 @@ def create_request(
         idempotency_key=call.idempotency_key,
         arguments_redacted=redact(call.arguments),
         hidden_fields=hidden,
+        sealed_arguments=sealed_arguments,
         requested_by=requested_by,
         status=ApprovalStatus.PENDING,
         created_at=now,

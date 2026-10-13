@@ -16,6 +16,7 @@ def _row_values(request: ApprovalRequest) -> dict[str, Any]:
     values = request.model_dump(mode="python")
     values["status"] = request.status.value
     values["hidden_fields"] = list(request.hidden_fields)
+    values["sealed_arguments"] = request.sealed_arguments  # excluded from model_dump by design
     return values
 
 

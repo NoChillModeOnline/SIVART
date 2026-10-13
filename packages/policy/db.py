@@ -39,6 +39,7 @@ approvals_table = Table(
     Column("expires_at", DateTime(timezone=True), nullable=False),
     Column("decided_at", DateTime(timezone=True)),
     Column("decided_by", Text),
+    Column("sealed_arguments", Text),  # Fernet ciphertext of the original arguments, or NULL
     UniqueConstraint("tool", "idempotency_key", name="uq_approvals_tool_idempotency_key"),
     CheckConstraint(f"status IN ({_STATUS_LIST})", name="ck_approvals_status"),
     Index("ix_approvals_status", "status"),

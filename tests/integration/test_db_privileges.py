@@ -88,6 +88,7 @@ async def test_app_role_can_run_the_whole_approval_flow(
         "UPDATE approvals SET fingerprint = 'forged'",
         "UPDATE approvals SET arguments_redacted = '{}'",
         "UPDATE approvals SET idempotency_key = 'swapped'",
+        "UPDATE approvals SET sealed_arguments = 'swapped'",
         "CREATE TABLE smuggled (id int)",
     ],
 )

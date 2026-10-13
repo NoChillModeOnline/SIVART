@@ -4,17 +4,15 @@ Authentication is a static bearer token (OWNER_API_TOKEN) compared in constant t
 token configured the endpoints answer 503: the API is closed unless explicitly enabled.
 """
 
-import hmac
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
 
+from apps.api.auth import owner_guard
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus, expire_if_due
 from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
@@ -27,8 +25,6 @@ SCAN_LIMIT = 500
 
 _STORED_AS_IS = (ApprovalStatus.DENIED, ApprovalStatus.CONSUMED)
 _ERROR_STATUS = {"unknown_request": 404, "not_pending": 409, "expired": 409, "not_owner": 403}
-
-log = structlog.get_logger(__name__)
 
 
 def _utc_now() -> datetime:
@@ -43,23 +39,8 @@ def build_approvals_router(
     owner_token: SecretStr | None,
     clock: Callable[[], datetime] = _utc_now,
 ) -> APIRouter:
-    bearer = HTTPBearer(auto_error=False)
-
-    async def require_owner(
-        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    ) -> None:
-        if owner_token is None:
-            raise HTTPException(503, "approvals API is disabled: OWNER_API_TOKEN is not set")
-        supplied = credentials.credentials if credentials is not None else ""
-        expected = owner_token.get_secret_value()
-        if not hmac.compare_digest(supplied.encode(), expected.encode()):
-            log.warning("approvals.authentication_failed")
-            raise HTTPException(
-                401, "invalid or missing owner token", headers={"WWW-Authenticate": "Bearer"}
-            )
-
     router = APIRouter(
-        prefix="/approvals", tags=["approvals"], dependencies=[Depends(require_owner)]
+        prefix="/approvals", tags=["approvals"], dependencies=[Depends(owner_guard(owner_token))]
     )
 
     async def decide(request_id: UUID, *, approve: bool) -> ApprovalRequest:
