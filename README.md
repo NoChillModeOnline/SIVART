@@ -53,6 +53,11 @@ make doctor       # environment health summary
 encryption keys. Credentials for external services stay blank until you add them:
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`.
 
+The database has two identities. `DATABASE_URL` is the application role `sivart_app`: it can read and insert, and
+update only an approval's decision columns; it cannot delete, run DDL, alter the audit log or rewrite what an
+approval was for. `MIGRATION_DATABASE_URL` is the owner, used only by Alembic. `make migrate` applies migrations
+and then sets the app role's password from `.env`.
+
 **Secrets must never be committed.** `.env*` is git-ignored (except `.env.example`), logs redact secrets,
 and `detect-secrets` runs in pre-commit and CI.
 
@@ -105,8 +110,9 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
 - No model calls or memory. The worker only performs a startup check; the Discord bot never connects;
   `apps/web` is empty.
 - The approval flow has no HTTP endpoints or approver authentication yet (single owner, in code only).
-- The audit log is append-only via database triggers, which a database superuser can disable; use a
-  least-privilege application role before any non-local deployment.
+- The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
+  setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
+  The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
 - The CI workflow (including the Postgres/Redis `integration` job) has not run on GitHub yet; nothing is pushed.
 
 ## Policy and approval core

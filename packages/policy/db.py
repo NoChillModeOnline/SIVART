@@ -19,6 +19,9 @@ from packages.policy.approvals import ApprovalStatus
 
 metadata = MetaData()
 
+# The role the application connects as. It is not the table owner; see migration 0002 for grants.
+APP_ROLE = "sivart_app"
+
 _STATUS_LIST = ", ".join(f"'{status.value}'" for status in ApprovalStatus)
 
 approvals_table = Table(

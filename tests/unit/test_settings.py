@@ -87,6 +87,29 @@ def test_require_secret_raises_when_missing() -> None:
         make().require_secret("discord_bot_token")
 
 
+def test_migration_url_falls_back_to_the_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost/app")
+
+    migration_url = make().migration_url
+
+    assert migration_url is not None
+    assert migration_url.get_secret_value() == "postgresql+asyncpg://localhost/app"
+
+
+def test_migration_url_prefers_its_own_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost/app")
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql+asyncpg://localhost/owner")
+
+    migration_url = make().migration_url
+
+    assert migration_url is not None
+    assert migration_url.get_secret_value() == "postgresql+asyncpg://localhost/owner"
+
+
+def test_migration_url_is_none_when_nothing_is_configured() -> None:
+    assert make().migration_url is None
+
+
 def test_require_secret_rejects_non_secret_field_names() -> None:
     with pytest.raises(ValueError, match="not_a_field"):
         make().require_secret("not_a_field")

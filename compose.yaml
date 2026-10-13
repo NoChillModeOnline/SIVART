@@ -8,7 +8,9 @@ x-app-env: &app-env
   APP_ENV: ${APP_ENV:-development}
   APP_NAME: ${APP_NAME:-sivart}
   APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
-  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
+  # App services use the least-privilege role, never the owner. APP_DB_PASSWORD is optional here
+  # only so infra-only commands keep working before `gen_dev_secrets.py --upgrade` has been run.
+  DATABASE_URL: postgresql+asyncpg://sivart_app:${APP_DB_PASSWORD:-}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
   REDIS_URL: redis://redis:6379/0
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
 

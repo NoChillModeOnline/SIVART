@@ -16,6 +16,7 @@ from packages.policy.approvals import (
     consume,
     create_request,
 )
+from packages.policy.db import APP_ROLE
 from packages.policy.memory import InMemoryApprovalStore
 from packages.policy.models import ApprovalStore
 from packages.policy.sql import SqlApprovalStore
@@ -32,9 +33,12 @@ async def store(request: pytest.FixtureRequest) -> AsyncIterator[ApprovalStore]:
         yield InMemoryApprovalStore()
         return
     url: str = request.getfixturevalue("migrated_database_url")
-    engine = create_async_engine(url)
-    async with engine.begin() as connection:
+    owner = create_async_engine(url)
+    async with owner.begin() as connection:
         await connection.execute(text("TRUNCATE approvals"))
+    await owner.dispose()
+    # The store itself runs as the least-privilege application role, as it does in production.
+    engine = create_async_engine(url, connect_args={"server_settings": {"role": APP_ROLE}})
     yield SqlApprovalStore(engine)
     await engine.dispose()
 

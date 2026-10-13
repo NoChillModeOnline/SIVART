@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     app_name: str = "sivart"
     app_timezone: str = "UTC"
 
-    database_url: SecretStr | None = None
+    database_url: SecretStr | None = None  # runtime: the least-privilege application role
+    migration_database_url: SecretStr | None = None  # owner role: Alembic and provisioning only
     redis_url: SecretStr | None = None
 
     openai_api_key: SecretStr | None = None
@@ -49,6 +50,11 @@ class Settings(BaseSettings):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError(f"unknown timezone: {value}") from exc
         return value
+
+    @property
+    def migration_url(self) -> SecretStr | None:
+        """Owner connection for Alembic; falls back to DATABASE_URL until .env is upgraded."""
+        return self.migration_database_url or self.database_url
 
     @property
     def otel_enabled(self) -> bool:

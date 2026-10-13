@@ -39,8 +39,9 @@ audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-a
 secrets: ## Scan tracked files for secrets against .secrets.baseline
 	$(UV) run detect-secrets-hook --baseline .secrets.baseline $(PROJECT_FILES)
 
-migrate: ## Apply database migrations (needs services-up and .env)
+migrate: ## Apply migrations, then set the app role's password from .env (needs services-up)
 	$(UV) run alembic upgrade head
+	$(UV) run python -m scripts.provision_db_role
 
 services-up: ## Start postgres + redis and wait until healthy
 	docker compose up -d --wait postgres redis

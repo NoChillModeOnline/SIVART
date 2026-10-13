@@ -36,6 +36,9 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   for the allow, deny and approval paths. External effects can never be allowlisted.
 - Table changes: edit `packages/policy/db.py` and add an Alembic revision (`make migrate`);
   `test_models_match_migrations` fails on drift. `audit_log` is append-only; never work around its triggers.
+- Database roles: the app connects as `sivart_app` (`DATABASE_URL`); only Alembic uses the owner
+  (`MIGRATION_DATABASE_URL`). Each migration must grant `sivart_app` exactly what new tables need; never grant
+  DELETE, TRUNCATE or ownership, and add the denied statements to `tests/integration/test_db_privileges.py`.
 - `tests/{unit,integration,contract,security,evals}`; `migrations/` for Alembic; `scripts/` for dev helpers.
 
 ## Environment notes

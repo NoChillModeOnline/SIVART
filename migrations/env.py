@@ -23,9 +23,9 @@ def database_url() -> str:
     configured = config.get_main_option("sqlalchemy.url")
     if configured:
         return configured
-    secret = get_settings().database_url
+    secret = get_settings().migration_url  # owner role; the app role cannot run DDL
     if secret is None:
-        raise RuntimeError("DATABASE_URL is not set; run `make setup` first")
+        raise RuntimeError("no database URL is set; run `make setup` first")
     return secret.get_secret_value()
 
 

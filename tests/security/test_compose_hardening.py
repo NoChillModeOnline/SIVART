@@ -16,7 +16,13 @@ pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="docker C
 
 @pytest.fixture(scope="module")
 def services() -> dict[str, dict[str, Any]]:
-    env = {**os.environ, "POSTGRES_USER": "u", "POSTGRES_PASSWORD": "p", "POSTGRES_DB": "d"}
+    env = {
+        **os.environ,
+        "POSTGRES_USER": "owner",
+        "POSTGRES_PASSWORD": "owner-pw",  # pragma: allowlist secret
+        "POSTGRES_DB": "d",
+        "APP_DB_PASSWORD": "app-pw",  # pragma: allowlist secret
+    }
     docker = shutil.which("docker")
     assert docker is not None
     command = [docker, "compose", "--env-file", "/dev/null", "--profile", "app"]
@@ -55,6 +61,17 @@ def test_no_privileged_containers_or_docker_socket(services: dict[str, dict[str,
             assert "docker.sock" not in str(volume.get("source")), (
                 f"{name} mounts the Docker socket"
             )
+
+
+@pytest.mark.parametrize("name", ["api", "worker", "discord_bot"])
+def test_app_services_connect_as_the_app_role_not_the_owner(
+    services: dict[str, dict[str, Any]], name: str
+) -> None:
+    environment = services[name]["environment"]
+
+    expected = "://sivart_app:app-pw@postgres:"  # pragma: allowlist secret
+    assert expected in environment["DATABASE_URL"]
+    assert "owner-pw" not in str(environment)
 
 
 def test_published_ports_bind_to_localhost_only(services: dict[str, dict[str, Any]]) -> None:

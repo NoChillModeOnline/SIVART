@@ -108,9 +108,10 @@ def migrated_database_url() -> Iterator[str]:
     The audit log is immutable by design, so tests never touch the dev database.
     """
     settings = Settings()  # reads the git-ignored .env
-    if settings.database_url is None:
+    owner_url = settings.migration_url  # only the owner role may create databases
+    if owner_url is None:
         _integration_unavailable("DATABASE_URL not configured; run `make setup`")
-    base = make_url(settings.database_url.get_secret_value())
+    base = make_url(owner_url.get_secret_value())
     name = f"sivart_test_{uuid4().hex[:12]}"
     admin_url = base.set(database="postgres").render_as_string(hide_password=False)
     _run_blocking(asyncio.run, _run_admin(admin_url, f'CREATE DATABASE "{name}"'))

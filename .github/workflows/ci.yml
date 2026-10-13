@@ -69,6 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PGPASSWORD: ci-dummy  # pragma: allowlist secret
+      APP_DB_PASSWORD: ci-dummy-app-password-0000  # pragma: allowlist secret
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -95,12 +96,15 @@ jobs:
       - name: Write CI-only .env (dummy credentials for the throwaway service containers)
         run: |
           {
-            echo "DATABASE_URL=postgresql+asyncpg://sivart:${PGPASSWORD}@localhost:5432/sivart"
+            echo "DATABASE_URL=postgresql+asyncpg://sivart_app:${APP_DB_PASSWORD}@localhost:5432/sivart"
+            echo "MIGRATION_DATABASE_URL=postgresql+asyncpg://sivart:${PGPASSWORD}@localhost:5432/sivart"
             echo "REDIS_URL=redis://localhost:6379/0"
           } > .env
       - name: Enable pgvector (compose does this through scripts/db-init)
         run: psql -h localhost -U sivart -d sivart -c 'CREATE EXTENSION IF NOT EXISTS vector'
       - run: uv run alembic upgrade head
+      # The app then logs in as the least-privilege role; --strict fails if that is not set up.
+      - run: uv run python -m scripts.provision_db_role --strict
       # CI=true makes the integration fixtures fail instead of skip if services are unreachable.
       - run: uv run pytest -m integration --no-cov
 
