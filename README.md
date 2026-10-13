@@ -109,7 +109,8 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
   registered and no executor consumes `AuthorizedAction` yet; nothing can take an external action.
 - No model calls or memory. The worker only performs a startup check; the Discord bot never connects;
   `apps/web` is empty.
-- The approval flow has no HTTP endpoints or approver authentication yet (single owner, in code only).
+- The approval API uses one static owner token and has no rate limiting or lockout; keep the API bound to
+  localhost. Nothing submits tool calls over HTTP yet, so approvals only appear when code calls the gate.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
   setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
@@ -124,7 +125,25 @@ approval, everything else is denied. Approvals are bound to the exact tool, argu
 and can be spent once. Every step is written to an append-only `audit_log`; if the audit write fails, nothing is
 authorized.
 
+### Approval API (owner only)
+
+Enabled only when `OWNER_API_TOKEN` is set in `.env` (at least 32 characters; `gen_dev_secrets.py` creates one,
+`--upgrade` adds it to an existing `.env`). Without it every endpoint answers 503.
+
+```bash
+TOKEN=...   # the OWNER_API_TOKEN value from your .env
+curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/approvals?status=pending'
+curl -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/approve
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/deny
+```
+
+Responses show redacted arguments plus `hidden_fields`, the names of arguments the approver cannot see in full.
+Deciding twice or after expiry returns 409; an unknown id returns 404; a missing or wrong token returns 401.
+
 ## Next milestone
 
-Approval API and first real tool: FastAPI endpoints to list and decide pending approvals with owner authentication,
-an executor that accepts only `AuthorizedAction`, and one low-risk tool end to end behind the gate.
+Executor and first real tool: an executor that accepts only `AuthorizedAction`, a way to submit tool calls, and one
+low-risk tool end to end behind the gate. Open design question: approvals store only redacted arguments, so
+executing after approval needs the original arguments kept somewhere (for example encrypted with
+`ENCRYPTION_MASTER_KEY`) or re-supplied by the caller.

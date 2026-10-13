@@ -41,6 +41,18 @@ class SqlApprovalStore:
             (approvals_table.c.tool == tool) & (approvals_table.c.idempotency_key == key)
         )
 
+    async def list_requests(
+        self, *, status: ApprovalStatus | None = None, limit: int = 50
+    ) -> list[ApprovalRequest]:
+        statement = (
+            select(approvals_table).order_by(approvals_table.c.created_at.desc()).limit(limit)
+        )
+        if status is not None:
+            statement = statement.where(approvals_table.c.status == status.value)
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [ApprovalRequest.model_validate(dict(row)) for row in rows]
+
     async def transition(self, updated: ApprovalRequest, *, expected: ApprovalStatus) -> bool:
         """Compare-and-set in one UPDATE: exactly one concurrent caller can win a transition."""
         statement = (

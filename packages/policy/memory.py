@@ -30,6 +30,13 @@ class InMemoryApprovalStore:
         await asyncio.sleep(0)
         return self._find(tool, key)
 
+    async def list_requests(
+        self, *, status: ApprovalStatus | None = None, limit: int = 50
+    ) -> list[ApprovalRequest]:
+        await asyncio.sleep(0)
+        matching = [r for r in self.requests.values() if status is None or r.status is status]
+        return sorted(matching, key=lambda r: r.created_at, reverse=True)[:limit]
+
     async def transition(self, updated: ApprovalRequest, *, expected: ApprovalStatus) -> bool:
         await asyncio.sleep(0)
         current = self.requests.get(updated.id)

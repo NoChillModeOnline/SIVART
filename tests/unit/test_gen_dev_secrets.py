@@ -158,3 +158,29 @@ def test_upgrade_refuses_a_symlinked_env(workspace: Path) -> None:
     assert gen_dev_secrets.main(["--upgrade"]) == 1
 
     assert victim.read_text() == LEGACY_ENV
+
+
+def test_new_env_gets_an_owner_api_token(workspace: Path) -> None:
+    gen_dev_secrets.main([])
+
+    assert len(read_env(workspace / ".env")["OWNER_API_TOKEN"]) >= 32
+
+
+def test_upgrade_adds_an_owner_api_token_without_touching_the_database_urls(
+    workspace: Path,
+) -> None:
+    target = workspace / ".env"
+    target.write_text(LEGACY_ENV)
+    gen_dev_secrets.main(["--upgrade"])
+    lines = target.read_text().splitlines()
+    target.write_text("\n".join(x for x in lines if not x.startswith("OWNER_API_TOKEN=")) + "\n")
+    before = read_env(target)
+    assert "OWNER_API_TOKEN" not in before
+
+    assert gen_dev_secrets.main(["--upgrade"]) == 0
+
+    after = read_env(target)
+    assert len(after["OWNER_API_TOKEN"]) >= 32
+    assert after["DATABASE_URL"] == before["DATABASE_URL"]
+    assert after["MIGRATION_DATABASE_URL"] == before["MIGRATION_DATABASE_URL"]
+    assert mode_of(target) == 0o600

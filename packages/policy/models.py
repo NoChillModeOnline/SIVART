@@ -42,6 +42,12 @@ class ApprovalStore(Protocol):
 
     async def find_by_idempotency(self, tool: str, key: str) -> ApprovalRequest | None: ...
 
+    async def list_requests(
+        self, *, status: ApprovalStatus | None = None, limit: int = 50
+    ) -> list[ApprovalRequest]:
+        """Newest first, optionally only requests stored with `status`."""
+        ...
+
     async def transition(self, updated: ApprovalRequest, *, expected: ApprovalStatus) -> bool:
         """Atomic compare-and-set: persist `updated` only if the stored status is `expected`."""
         ...

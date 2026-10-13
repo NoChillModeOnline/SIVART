@@ -144,3 +144,38 @@ async def test_only_one_of_many_concurrent_consumers_wins(
     )
 
     assert results.count(True) == 1
+
+
+def request_at(registry: ToolRegistry, minutes: int) -> ApprovalRequest:
+    call = validate_call(registry, make_call(registry, uuid4().hex, subject=f"s{minutes}"))
+    created = NOW + timedelta(minutes=minutes)
+    return create_request(call, requested_by="agent", now=created, ttl=TTL)
+
+
+async def test_list_returns_newest_first(store: ApprovalStore, registry: ToolRegistry) -> None:
+    older, newer = request_at(registry, 0), request_at(registry, 5)
+    await store.add(older)
+    await store.add(newer)
+
+    listed = await store.list_requests()
+
+    assert [request.id for request in listed] == [newer.id, older.id]
+
+
+async def test_list_filters_by_status(store: ApprovalStore, registry: ToolRegistry) -> None:
+    pending, decided = request_at(registry, 0), request_at(registry, 1)
+    await store.add(pending)
+    await store.add(decided)
+    approved = approve(decided, approver="travis", now=NOW + timedelta(minutes=2))
+    await store.transition(approved, expected=ApprovalStatus.PENDING)
+
+    listed = await store.list_requests(status=ApprovalStatus.PENDING)
+
+    assert [request.id for request in listed] == [pending.id]
+
+
+async def test_list_honours_the_limit(store: ApprovalStore, registry: ToolRegistry) -> None:
+    for minutes in range(3):
+        await store.add(request_at(registry, minutes))
+
+    assert len(await store.list_requests(limit=2)) == 2

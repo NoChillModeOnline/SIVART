@@ -7,11 +7,17 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from apps.api.approvals import build_approvals_router
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
+from packages.policy.engine import PolicyEngine
+from packages.policy.gate import ActionGate
+from packages.policy.sql import SqlApprovalStore, SqlAuditLog
+from packages.tools.registry import ToolRegistry
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
 
@@ -34,6 +40,29 @@ async def _close_check(check: HealthCheck) -> None:
         log.warning("health.check_close_failed", check=check.name, exc_info=True)
 
 
+def _mount_approvals(app: FastAPI, settings: Settings) -> AsyncEngine | None:
+    """Serve the owner approval API from Postgres. Without a database there is nothing to serve."""
+    if settings.database_url is None:
+        return None
+    database = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+    store = SqlApprovalStore(database)
+    gate = ActionGate(
+        engine=PolicyEngine(ToolRegistry()),  # no tools are registered yet
+        approvals=store,
+        audit=SqlAuditLog(database),
+        owner_id=settings.owner_id,
+    )
+    app.include_router(
+        build_approvals_router(
+            gate=gate,
+            store=store,
+            owner_id=settings.owner_id,
+            owner_token=settings.owner_api_token,
+        )
+    )
+    return database
+
+
 def create_app(
     settings: Settings | None = None,
     checks: Sequence[HealthCheck] | None = None,
@@ -44,6 +73,7 @@ def create_app(
     configure_logging()
     active_checks = list(checks) if checks is not None else build_checks(settings)
     tracer_provider = build_tracer_provider(settings)
+    databases: list[AsyncEngine] = []
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -52,6 +82,8 @@ def create_app(
         finally:
             for check in active_checks:
                 await _close_check(check)
+            for database in databases:
+                await database.dispose()
             if tracer_provider is not None:
                 tracer_provider.shutdown()
 
@@ -60,6 +92,10 @@ def create_app(
     if tracer_provider is not None:
         trace.set_tracer_provider(tracer_provider)
         FastAPIInstrumentor.instrument_app(app)
+
+    approvals_database = _mount_approvals(app, settings)
+    if approvals_database is not None:
+        databases.append(approvals_database)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

@@ -110,6 +110,30 @@ def test_migration_url_is_none_when_nothing_is_configured() -> None:
     assert make().migration_url is None
 
 
+def test_owner_defaults_leave_the_approval_api_disabled() -> None:
+    settings = make()
+
+    assert settings.owner_id == "owner"
+    assert settings.owner_api_token is None
+
+
+def test_short_owner_tokens_are_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OWNER_API_TOKEN", "too-short")
+
+    with pytest.raises(ValidationError):
+        make()
+
+
+def test_owner_token_is_kept_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    token = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
+    monkeypatch.setenv("OWNER_API_TOKEN", token)
+
+    settings = make()
+
+    assert settings.require_secret("owner_api_token") == token
+    assert token not in repr(settings)
+
+
 def test_require_secret_rejects_non_secret_field_names() -> None:
     with pytest.raises(ValueError, match="not_a_field"):
         make().require_secret("not_a_field")

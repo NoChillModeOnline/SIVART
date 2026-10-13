@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MIN_OWNER_TOKEN_LENGTH = 32
+
 
 class MissingSecretError(RuntimeError):
     """A required secret is not configured."""
@@ -36,6 +38,10 @@ class Settings(BaseSettings):
     session_signing_key: SecretStr | None = None
     encryption_master_key: SecretStr | None = None
 
+    # Single owner: the only identity allowed to decide approvals. No token = approval API off.
+    owner_id: str = "owner"
+    owner_api_token: SecretStr | None = None
+
     otel_exporter_otlp_endpoint: str | None = None
 
     ollama_base_url: str = "http://localhost:11434"
@@ -49,6 +55,13 @@ class Settings(BaseSettings):
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError(f"unknown timezone: {value}") from exc
+        return value
+
+    @field_validator("owner_api_token")
+    @classmethod
+    def _owner_token_must_be_long(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < MIN_OWNER_TOKEN_LENGTH:
+            raise ValueError(f"OWNER_API_TOKEN needs at least {MIN_OWNER_TOKEN_LENGTH} characters")
         return value
 
     @property
