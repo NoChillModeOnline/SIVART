@@ -7,7 +7,6 @@ from sqlalchemy import (
     DateTime,
     Identity,
     Index,
-    MetaData,
     Table,
     Text,
     UniqueConstraint,
@@ -15,9 +14,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
+from packages.core.db import metadata
 from packages.policy.approvals import ApprovalStatus
-
-metadata = MetaData()
 
 # The role the application connects as. It is not the table owner; see migration 0002 for grants.
 APP_ROLE = "sivart_app"

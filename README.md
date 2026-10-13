@@ -105,12 +105,16 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
 
 ## Current limitations
 
-- The policy core exists (tool registry, default-deny policy engine, approvals, `ActionGate`) but no real tools are
-  registered and no executor consumes `AuthorizedAction` yet; nothing can take an external action.
+- One tool exists: `notes.create`, an internal write to the local database. No tool has an external effect, so
+  nothing can act outside this machine, and the approval path is exercised only by tests.
+- Executing an approved request spends the approval even if the tool then fails; a retry needs a new approval.
+- Encrypted arguments are dropped when a request is consumed, denied or expired, but a request that simply goes
+  stale keeps them until something touches it (there is no background sweeper yet).
+- Single-use tracking of authorized actions is per process and in memory; run one API process.
 - No model calls or memory. The worker only performs a startup check; the Discord bot never connects;
   `apps/web` is empty.
-- The approval API uses one static owner token and has no rate limiting or lockout; keep the API bound to
-  localhost. Nothing submits tool calls over HTTP yet, so approvals only appear when code calls the gate.
+- The owner API uses one static token and has no rate limiting or lockout; keep the API bound to localhost.
+  Only the owner submits tool calls; no model proposes them yet.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
   setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
@@ -141,9 +145,27 @@ curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/den
 Responses show redacted arguments plus `hidden_fields`, the names of arguments the approver cannot see in full.
 Deciding twice or after expiry returns 409; an unknown id returns 404; a missing or wrong token returns 401.
 
+### Submitting and executing tool calls (owner only)
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8000/actions \
+  -d '{"tool": "notes.create", "arguments": {"title": "hello", "body": "first note"}, "idempotency_key": "note-1"}'
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/execute
+```
+
+`POST /actions` puts the call through the gate: 200 `executed` if policy allows it, 202 `pending_approval` with a
+`request_id` if it needs approval, 403 `denied` with the policy reason otherwise. `POST /approvals/<id>/execute`
+runs an approved request exactly once, using the arguments that were stored encrypted (`ENCRYPTION_MASTER_KEY`)
+when it was requested; it returns 409 if the request is not approved, already spent or expired. A tool failure
+returns 502 with the error type only. Repeating a `notes.create` call with the same key returns the same note;
+reusing a key for different content fails.
+
+How an action is protected on its way to a tool: the gate signs each `AuthorizedAction` with a per-process secret,
+and the executor refuses anything unsigned, altered, older than five minutes or already run.
+
 ## Next milestone
 
-Executor and first real tool: an executor that accepts only `AuthorizedAction`, a way to submit tool calls, and one
-low-risk tool end to end behind the gate. Open design question: approvals store only redacted arguments, so
-executing after approval needs the original arguments kept somewhere (for example encrypted with
-`ENCRYPTION_MASTER_KEY`) or re-supplied by the caller.
+First model in the loop: an orchestrator (LangGraph) whose only capability is proposing `ToolCall`s to the gate,
+with evals for refusals and prompt-injection attempts, plus the housekeeping the gate still lacks: a sweeper that
+persists expiry and clears stale ciphertext, rate limiting on the owner API, and the first approval-requiring
+tool (which needs an external-effect design review before it is built).

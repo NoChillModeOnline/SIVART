@@ -49,6 +49,11 @@ class ApprovalRequest(BaseModel):
     sealed_arguments: str | None = Field(default=None, repr=False, exclude=True)
 
 
+# Applied at every terminal transition: once a request can no longer be executed, the encrypted
+# arguments are dropped (the database enforces the same with a trigger, see migration 0004).
+_FORGET_ARGUMENTS: dict[str, Any] = {"sealed_arguments": None}
+
+
 def _require_aware(moment: datetime) -> None:
     if moment.tzinfo is None:
         raise ValueError("timestamps must be timezone-aware")
@@ -85,7 +90,7 @@ def expire_if_due(request: ApprovalRequest, now: datetime) -> ApprovalRequest:
     _require_aware(now)
     open_statuses = (ApprovalStatus.PENDING, ApprovalStatus.APPROVED)
     if request.status in open_statuses and now > request.expires_at:
-        return request.model_copy(update={"status": ApprovalStatus.EXPIRED})
+        return request.model_copy(update={"status": ApprovalStatus.EXPIRED, **_FORGET_ARGUMENTS})
     return request
 
 
@@ -97,7 +102,10 @@ def _decide(
         raise ApprovalError("not_pending")
     if now > request.expires_at:
         raise ApprovalError("expired")
-    return request.model_copy(update={"status": outcome, "decided_by": approver, "decided_at": now})
+    decision: dict[str, Any] = {"status": outcome, "decided_by": approver, "decided_at": now}
+    if outcome is not ApprovalStatus.APPROVED:  # an approved request still has to be executed
+        decision = {**decision, **_FORGET_ARGUMENTS}
+    return request.model_copy(update=decision)
 
 
 def approve(request: ApprovalRequest, *, approver: str, now: datetime) -> ApprovalRequest:
@@ -122,4 +130,4 @@ def consume(request: ApprovalRequest, call: ValidatedCall, *, now: datetime) -> 
     # The fingerprint excludes the key; the executor must use exactly the key that was approved.
     if request.idempotency_key != call.idempotency_key:
         raise ApprovalError("idempotency_key_mismatch")
-    return request.model_copy(update={"status": ApprovalStatus.CONSUMED})
+    return request.model_copy(update={"status": ApprovalStatus.CONSUMED, **_FORGET_ARGUMENTS})

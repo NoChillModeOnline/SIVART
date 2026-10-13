@@ -183,6 +183,23 @@ def test_expire_if_due_leaves_terminal_requests_alone(pending: ApprovalRequest) 
     assert expire_if_due(denied, TOO_LATE).status is ApprovalStatus.DENIED
 
 
+def test_ciphertext_is_kept_while_open_and_dropped_at_every_terminal_state(
+    registry: ToolRegistry,
+) -> None:
+    call = email(registry)
+    request = create_request(
+        call, requested_by="agent", now=NOW, ttl=TTL, sealed_arguments="ciphertext"
+    )
+    approved = approve(request, approver="travis", now=LATER)
+
+    assert request.sealed_arguments == "ciphertext"
+    assert approved.sealed_arguments == "ciphertext"  # still needed to execute
+    assert deny(request, approver="travis", now=LATER).sealed_arguments is None
+    assert consume(approved, call, now=LATER).sealed_arguments is None
+    assert expire_if_due(request, TOO_LATE).sealed_arguments is None
+    assert expire_if_due(approved, TOO_LATE).sealed_arguments is None
+
+
 def test_transitions_never_mutate_the_original(pending: ApprovalRequest) -> None:
     approve(pending, approver="travis", now=LATER)
 

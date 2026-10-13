@@ -4,6 +4,7 @@ Deterministic code decides; model output is only ever a proposal. Fails closed: 
 cannot record a step, the step raises and nothing is authorized.
 """
 
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -177,6 +178,12 @@ class ActionGate:
         if request is None:
             await self._reject("system", None, "unknown_request")
             return _denied("unknown_request")
+        if request.status is not ApprovalStatus.APPROVED:
+            # Checked first: a spent, denied or expired request has had its ciphertext dropped,
+            # and the caller should hear why it cannot run, not that arguments are missing.
+            reason = "expired" if request.status is ApprovalStatus.EXPIRED else "not_approved"
+            await self._reject("system", request, reason)
+            return _denied(reason)
         if self._cipher is None or request.sealed_arguments is None:
             await self._reject("system", request, "arguments_unavailable")
             return _denied("arguments_unavailable")
@@ -193,8 +200,15 @@ class ActionGate:
     def _mint(
         self, call: ValidatedCall, via: Literal["policy", "approval"], request_id: UUID | None
     ) -> AuthorizedAction:
-        seal = self._sealer.sign(call, via, request_id)
-        return AuthorizedAction(call=call, via=via, seal=seal, request_id=request_id)
+        nonce, issued_at = secrets.token_hex(16), self._clock()
+        return AuthorizedAction(
+            call=call,
+            via=via,
+            seal=self._sealer.sign(call, via, request_id, nonce, issued_at),
+            nonce=nonce,
+            issued_at=issued_at,
+            request_id=request_id,
+        )
 
     async def _request_approval(self, call: ValidatedCall, requested_by: str) -> GateOutcome:
         key = call.idempotency_key

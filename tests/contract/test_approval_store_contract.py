@@ -146,6 +146,30 @@ async def test_only_one_of_many_concurrent_consumers_wins(
     assert results.count(True) == 1
 
 
+async def test_stored_ciphertext_round_trips_and_is_cleared_by_a_terminal_transition(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    call = validate_call(registry, make_call(registry, uuid4().hex))
+    request = create_request(
+        call, requested_by="agent", now=NOW, ttl=TTL, sealed_arguments="ciphertext"
+    )
+    await store.add(request)
+    kept = await store.get(request.id)
+    approved = approve(request, approver="travis", now=NOW)
+    await store.transition(approved, expected=ApprovalStatus.PENDING)
+    still_kept = await store.get(request.id)
+
+    await store.transition(consume(approved, call, now=NOW), expected=ApprovalStatus.APPROVED)
+
+    spent = await store.get(request.id)
+    assert kept is not None
+    assert kept.sealed_arguments == "ciphertext"
+    assert still_kept is not None
+    assert still_kept.sealed_arguments == "ciphertext"
+    assert spent is not None
+    assert spent.sealed_arguments is None
+
+
 def request_at(registry: ToolRegistry, minutes: int) -> ApprovalRequest:
     call = validate_call(registry, make_call(registry, uuid4().hex, subject=f"s{minutes}"))
     created = NOW + timedelta(minutes=minutes)

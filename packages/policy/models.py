@@ -35,6 +35,8 @@ class AuthorizedAction(BaseModel):
     call: ValidatedCall
     via: Literal["policy", "approval"]
     seal: str
+    nonce: str  # unique per minted action: the executor runs each one at most once
+    issued_at: datetime  # the executor refuses actions older than its maximum age
     request_id: UUID | None = None
 
 

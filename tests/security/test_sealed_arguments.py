@@ -11,7 +11,6 @@ from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
 from packages.policy.gate import ActionGate, GateKind
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
-from packages.policy.models import AuthorizedAction
 from packages.policy.seal import ActionSealer
 from packages.tools.calls import ToolCall
 from packages.tools.registry import ToolRegistry
@@ -173,6 +172,27 @@ async def test_a_swapped_ciphertext_is_caught_by_the_fingerprint(
     assert (outcome.kind, outcome.reason) == (GateKind.DENIED, "fingerprint_mismatch")
 
 
+async def test_ciphertext_is_deleted_once_the_approval_is_spent(
+    gate: ActionGate, store: InMemoryApprovalStore
+) -> None:
+    request = await approved(gate)
+    assert store.requests[request.id].sealed_arguments is not None
+
+    await gate.authorize_stored(request.id)
+
+    assert store.requests[request.id].sealed_arguments is None
+
+
+async def test_ciphertext_is_deleted_when_the_owner_denies(
+    gate: ActionGate, store: InMemoryApprovalStore
+) -> None:
+    request = await pending(gate)
+
+    await gate.decide(request.id, approver=OWNER, approve=False)
+
+    assert store.requests[request.id].sealed_arguments is None
+
+
 async def test_audit_log_never_contains_arguments_or_ciphertext(
     gate: ActionGate, audit: InMemoryAuditLog
 ) -> None:
@@ -203,7 +223,7 @@ async def test_hand_built_or_altered_actions_are_not_genuine(
 ) -> None:
     genuine = (await gate.submit(READ, requested_by="agent")).action
     assert genuine is not None
-    hand_built = AuthorizedAction(call=genuine.call, via="policy", seal="0" * 64)
+    hand_built = genuine.model_copy(update={"seal": "0" * 64})
     relabelled = genuine.model_copy(update={"via": "approval"})
     rebound = genuine.model_copy(update={"request_id": uuid4()})
 

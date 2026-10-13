@@ -9,14 +9,19 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from apps.api.actions import build_actions_router
 from apps.api.approvals import build_approvals_router
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
+from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
+from packages.policy.executor import Executor
 from packages.policy.gate import ActionGate
+from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
+from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
 from packages.tools.registry import ToolRegistry
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
@@ -40,24 +45,38 @@ async def _close_check(check: HealthCheck) -> None:
         log.warning("health.check_close_failed", check=check.name, exc_info=True)
 
 
-def _mount_approvals(app: FastAPI, settings: Settings) -> AsyncEngine | None:
-    """Serve the owner approval API from Postgres. Without a database there is nothing to serve."""
+def _mount_owner_api(app: FastAPI, settings: Settings) -> AsyncEngine | None:
+    """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
+
+    Without a database there is nothing to serve. Without ENCRYPTION_MASTER_KEY, calls that
+    need approval are still parked but their arguments are not stored, so they cannot be run
+    from the API after approval.
+    """
     if settings.database_url is None:
         return None
     database = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
-    store = SqlApprovalStore(database)
+    store, audit, sealer = SqlApprovalStore(database), SqlAuditLog(database), ActionSealer()
+    key = settings.encryption_master_key
     gate = ActionGate(
-        engine=PolicyEngine(ToolRegistry()),  # no tools are registered yet
+        engine=PolicyEngine(
+            ToolRegistry([NOTES_CREATE]), internal_write_allowlist=[NOTES_CREATE.name]
+        ),
         approvals=store,
-        audit=SqlAuditLog(database),
+        audit=audit,
         owner_id=settings.owner_id,
+        cipher=ArgumentCipher(key.get_secret_value()) if key is not None else None,
+        sealer=sealer,
+    )
+    executor = Executor(
+        handlers={NOTES_CREATE.name: NotesCreateHandler(database)}, sealer=sealer, audit=audit
+    )
+    owner_id, owner_token = settings.owner_id, settings.owner_api_token
+    app.include_router(
+        build_approvals_router(gate=gate, store=store, owner_id=owner_id, owner_token=owner_token)
     )
     app.include_router(
-        build_approvals_router(
-            gate=gate,
-            store=store,
-            owner_id=settings.owner_id,
-            owner_token=settings.owner_api_token,
+        build_actions_router(
+            gate=gate, executor=executor, owner_id=owner_id, owner_token=owner_token
         )
     )
     return database
@@ -93,9 +112,9 @@ def create_app(
         trace.set_tracer_provider(tracer_provider)
         FastAPIInstrumentor.instrument_app(app)
 
-    approvals_database = _mount_approvals(app, settings)
-    if approvals_database is not None:
-        databases.append(approvals_database)
+    owner_api_database = _mount_owner_api(app, settings)
+    if owner_api_database is not None:
+        databases.append(owner_api_database)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

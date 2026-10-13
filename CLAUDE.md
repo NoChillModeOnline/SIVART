@@ -34,6 +34,11 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   Postgres stores. Only `ActionGate` may produce an `AuthorizedAction`; executors must accept nothing else.
 - New tools: declare a risk tier, forbid extra argument fields, give write tools an idempotency key, add tests
   for the allow, deny and approval paths. External effects can never be allowlisted.
+- Tool handlers run only through `packages.policy.executor.Executor`, which verifies the gate's seal and runs each
+  action once. Never call a handler directly, build an `AuthorizedAction` by hand, or share an `ActionSealer`
+  outside the gate/executor pair. Write handlers must be idempotent on the key (see `packages/tools/notes.py`).
+- Never log or return handler exception messages or tool arguments; report the exception type only.
+  `sealed_arguments` is ciphertext for the gate alone and must never be serialized.
 - Table changes: edit `packages/policy/db.py` and add an Alembic revision (`make migrate`);
   `test_models_match_migrations` fails on drift. `audit_log` is append-only; never work around its triggers.
 - Database roles: the app connects as `sivart_app` (`DATABASE_URL`); only Alembic uses the owner

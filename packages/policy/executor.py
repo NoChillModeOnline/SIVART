@@ -1,7 +1,7 @@
-"""Runs tool handlers, but only for genuine gate-sealed actions, and audits every attempt."""
+"""Runs tool handlers, but only for genuine gate-sealed actions, once each, and audits it all."""
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict
 
 from packages.policy.models import AuditEvent, AuditLog, AuthorizedAction
 from packages.policy.seal import ActionSealer
+
+DEFAULT_MAX_ACTION_AGE = timedelta(minutes=5)
 
 log = structlog.get_logger(__name__)
 
@@ -48,19 +50,29 @@ class Executor:
         sealer: ActionSealer,
         audit: AuditLog,
         clock: Callable[[], datetime] = _utc_now,
+        max_action_age: timedelta = DEFAULT_MAX_ACTION_AGE,
     ) -> None:
         self._handlers = dict(handlers)
         self._sealer = sealer
         self._audit_log = audit
         self._clock = clock
+        self._max_action_age = max_action_age
+        # Nonces of actions already run. Process-local, like the sealer's key, so it covers
+        # exactly the actions this executor can verify.
+        self._spent: dict[str, datetime] = {}
 
     async def execute(self, action: AuthorizedAction) -> ExecutionResult:
-        """Run one action. If the audit log cannot record the start, nothing runs."""
+        """Run one action at most once. If the audit log cannot record the start, nothing runs."""
         if not self._sealer.is_genuine(action):
             return await self._reject(action, "forged_action")
+        now = self._clock()
+        if now - action.issued_at > self._max_action_age:
+            return await self._reject(action, "expired_action")
         handler = self._handlers.get(action.call.spec.name)
         if handler is None:
             return await self._reject(action, "no_handler")
+        if not self._claim(action, now):
+            return await self._reject(action, "replayed_action")
 
         arguments = action.call.spec.args_model.model_validate(action.call.arguments)
         await self._audit("execution_started", action)
@@ -68,11 +80,26 @@ class Executor:
             output = await handler(arguments, action.call.idempotency_key)
         except Exception as exc:  # boundary: any handler error becomes a failed result
             reason = type(exc).__name__
-            log.warning("executor.handler_failed", tool=action.call.spec.name, exc_info=True)
+            # Only the type: an error message can carry arguments or credentials, and
+            # pattern-based redaction cannot recognise arbitrary secrets.
+            log.warning("executor.handler_failed", tool=action.call.spec.name, error_type=reason)
             await self._audit("execution_failed", action, reason)
             return ExecutionResult(status=ExecutionStatus.FAILED, reason=reason)
         await self._audit("execution_succeeded", action)
         return ExecutionResult(status=ExecutionStatus.SUCCEEDED, output=output)
+
+    def _claim(self, action: AuthorizedAction, now: datetime) -> bool:
+        """Mark the action as run. No await in here, so concurrent callers cannot both win."""
+        still_relevant = {
+            nonce: issued
+            for nonce, issued in self._spent.items()
+            if now - issued <= self._max_action_age  # older ones are rejected as expired anyway
+        }
+        if action.nonce in still_relevant:
+            self._spent = still_relevant
+            return False
+        self._spent = {**still_relevant, action.nonce: action.issued_at}
+        return True
 
     async def _reject(self, action: AuthorizedAction, reason: str) -> ExecutionResult:
         await self._audit("execution_rejected", action, reason)

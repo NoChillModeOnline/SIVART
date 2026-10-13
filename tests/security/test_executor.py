@@ -1,10 +1,14 @@
-"""The executor runs only genuine, gate-sealed actions and audits every attempt."""
+"""The executor runs only genuine, gate-sealed actions, once, and audits every attempt."""
 
+import asyncio
+import io
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from pydantic import BaseModel
 
+from packages.observability.logging import configure_logging
 from packages.policy.engine import PolicyEngine
 from packages.policy.executor import ExecutionStatus, Executor
 from packages.policy.gate import ActionGate
@@ -16,6 +20,7 @@ from packages.tools.registry import ToolRegistry
 
 NOTE = ToolCall(tool="notes.create", arguments={"title": "t"}, idempotency_key="n1")
 OTHER_NOTE = ToolCall(tool="notes.create", arguments={"title": "other"}, idempotency_key="n2")
+FORGED_SEAL = "f" * 64
 
 
 class Recorder:
@@ -23,13 +28,17 @@ class Recorder:
         self.calls: list[tuple[dict[str, Any], str | None]] = []
 
     async def __call__(self, arguments: BaseModel, idempotency_key: str | None) -> dict[str, Any]:
+        await asyncio.sleep(0)  # yield, so concurrent executions can interleave
         self.calls.append((arguments.model_dump(), idempotency_key))
         return {"ok": True}
 
 
 class Exploding:
+    def __init__(self, message: str = "smtp login failed password=hunter2") -> None:
+        self._message = message
+
     async def __call__(self, arguments: BaseModel, idempotency_key: str | None) -> dict[str, Any]:
-        raise RuntimeError("smtp login failed password=hunter2")
+        raise RuntimeError(self._message)
 
 
 class FailingAudit:
@@ -88,11 +97,10 @@ async def test_runs_the_handler_for_a_gate_authorized_action(
     assert recorder.calls == [({"title": "t", "body": ""}, "n1")]
 
 
-async def test_hand_built_actions_are_rejected_and_nothing_runs(
+async def test_actions_with_a_forged_seal_are_rejected_and_nothing_runs(
     gate: ActionGate, executor: Executor, recorder: Recorder
 ) -> None:
-    genuine = await authorize(gate)
-    forged = AuthorizedAction(call=genuine.call, via="policy", seal="f" * 64)
+    forged = (await authorize(gate)).model_copy(update={"seal": FORGED_SEAL})
 
     result = await executor.execute(forged)
 
@@ -124,6 +132,70 @@ async def test_an_action_whose_call_was_swapped_is_rejected(
     assert recorder.calls == []
 
 
+async def test_an_action_runs_only_once(
+    gate: ActionGate, executor: Executor, recorder: Recorder
+) -> None:
+    action = await authorize(gate)
+    first = await executor.execute(action)
+
+    second = await executor.execute(action)
+
+    assert first.status is ExecutionStatus.SUCCEEDED
+    assert (second.status, second.reason) == (ExecutionStatus.REJECTED, "replayed_action")
+    assert len(recorder.calls) == 1
+
+
+async def test_concurrent_replays_of_one_action_run_once(
+    gate: ActionGate, executor: Executor, recorder: Recorder
+) -> None:
+    action = await authorize(gate)
+
+    results = await asyncio.gather(*(executor.execute(action) for _ in range(5)))
+
+    assert [r.status for r in results].count(ExecutionStatus.SUCCEEDED) == 1
+    assert len(recorder.calls) == 1
+
+
+async def test_a_fresh_authorization_of_the_same_call_can_run_again(
+    gate: ActionGate, executor: Executor, recorder: Recorder
+) -> None:
+    await executor.execute(await authorize(gate))
+
+    result = await executor.execute(await authorize(gate))
+
+    assert result.status is ExecutionStatus.SUCCEEDED
+    assert len(recorder.calls) == 2
+
+
+async def test_stale_actions_are_rejected(
+    gate: ActionGate, recorder: Recorder, sealer: ActionSealer, audit: InMemoryAuditLog
+) -> None:
+    action = await authorize(gate)
+    late = action.issued_at + timedelta(minutes=6)
+    executor = Executor(
+        handlers={"notes.create": recorder}, sealer=sealer, audit=audit, clock=lambda: late
+    )
+
+    result = await executor.execute(action)
+
+    assert (result.status, result.reason) == (ExecutionStatus.REJECTED, "expired_action")
+    assert recorder.calls == []
+
+
+async def test_backdating_an_action_breaks_its_seal(
+    gate: ActionGate, executor: Executor, recorder: Recorder
+) -> None:
+    action = await authorize(gate)
+    await executor.execute(action)
+    renamed = action.model_copy(update={"nonce": "0" * 32})
+    redated = action.model_copy(update={"issued_at": action.issued_at + timedelta(seconds=1)})
+
+    results = [await executor.execute(renamed), await executor.execute(redated)]
+
+    assert [r.reason for r in results] == ["forged_action", "forged_action"]
+    assert len(recorder.calls) == 1
+
+
 async def test_tools_without_a_handler_are_rejected(
     gate: ActionGate, sealer: ActionSealer, audit: InMemoryAuditLog
 ) -> None:
@@ -146,6 +218,22 @@ async def test_handler_failures_are_reported_without_leaking_details(
     assert "hunter2" not in repr(audit.events)
 
 
+async def test_handler_error_messages_never_reach_the_logs(
+    gate: ActionGate, sealer: ActionSealer, audit: InMemoryAuditLog
+) -> None:
+    stream = io.StringIO()
+    configure_logging(stream=stream)
+    handler = Exploding("vault refused customer-reference-91 for alice")
+    executor = Executor(handlers={"notes.create": handler}, sealer=sealer, audit=audit)
+
+    await executor.execute(await authorize(gate))
+
+    logged = stream.getvalue()
+    assert "RuntimeError" in logged
+    assert "customer-reference-91" not in logged
+    assert "alice" not in logged
+
+
 async def test_every_execution_is_audited_in_order(
     gate: ActionGate, executor: Executor, audit: InMemoryAuditLog
 ) -> None:
@@ -165,7 +253,7 @@ async def test_rejections_and_failures_are_audited(
     gate: ActionGate, sealer: ActionSealer, executor: Executor, audit: InMemoryAuditLog
 ) -> None:
     genuine = await authorize(gate)
-    await executor.execute(AuthorizedAction(call=genuine.call, via="policy", seal="f" * 64))
+    await executor.execute(genuine.model_copy(update={"seal": FORGED_SEAL}))
     failing = Executor(handlers={"notes.create": Exploding()}, sealer=sealer, audit=audit)
     await failing.execute(genuine)
 
