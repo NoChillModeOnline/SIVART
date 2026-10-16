@@ -1,8 +1,10 @@
 import asyncio
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 
+import httpx
 import structlog
+from anthropic import AsyncAnthropic
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
@@ -11,8 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from apps.api.actions import build_actions_router
 from apps.api.approvals import build_approvals_router
+from apps.api.propose import Proposer, build_propose_router
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
+from packages.models.ollama import OllamaProposer
+from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
 from packages.policy.crypto import ArgumentCipher
@@ -25,6 +30,10 @@ from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
 from packages.tools.registry import ToolRegistry
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
+DEFAULT_PROPOSER_MODEL = "claude-sonnet-5-5"
+OLLAMA_TIMEOUT_SECONDS = 120.0  # the first call loads the model into memory
+
+Closer = Callable[[], Awaitable[None]]
 
 log = structlog.get_logger(__name__)
 
@@ -82,6 +91,42 @@ def _mount_owner_api(app: FastAPI, settings: Settings) -> AsyncEngine | None:
     return database
 
 
+def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Proposer, Closer] | None:
+    """The local Ollama model if OLLAMA_MODEL is set (nothing leaves the machine), else hosted."""
+    if settings.ollama_model:
+        local = httpx.AsyncClient(base_url=settings.ollama_base_url, timeout=OLLAMA_TIMEOUT_SECONDS)
+        ollama = OllamaProposer(client=local, registry=registry, model=settings.ollama_model)
+        return ollama, local.aclose
+    if settings.anthropic_api_key is not None:
+        hosted = AsyncAnthropic(api_key=settings.anthropic_api_key.get_secret_value())
+        model = settings.planner_model or DEFAULT_PROPOSER_MODEL
+        anthropic_proposer = AnthropicProposer(
+            messages=hosted.messages, registry=registry, model=model
+        )
+        return anthropic_proposer, hosted.close
+    return None
+
+
+def _mount_proposer(app: FastAPI, settings: Settings) -> Closer | None:
+    """Serve POST /propose. Needs a model backend and the owner token; otherwise it is absent.
+
+    The router is given the registry only, never the gate or executor: it can propose, not act.
+    """
+    if settings.owner_api_token is None:
+        return None
+    registry = ToolRegistry([NOTES_CREATE])
+    chosen = choose_proposer(settings, registry)
+    if chosen is None:
+        return None
+    proposer, close = chosen
+    app.include_router(
+        build_propose_router(
+            proposer=proposer, registry=registry, owner_token=settings.owner_api_token
+        )
+    )
+    return close
+
+
 def create_app(
     settings: Settings | None = None,
     checks: Sequence[HealthCheck] | None = None,
@@ -93,12 +138,15 @@ def create_app(
     active_checks = list(checks) if checks is not None else build_checks(settings)
     tracer_provider = build_tracer_provider(settings)
     databases: list[AsyncEngine] = []
+    closers: list[Closer] = []
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         try:
             yield
         finally:
+            for close in closers:
+                await close()
             for check in active_checks:
                 await _close_check(check)
             for database in databases:
@@ -115,6 +163,9 @@ def create_app(
     owner_api_database = _mount_owner_api(app, settings)
     if owner_api_database is not None:
         databases.append(owner_api_database)
+    close_proposer = _mount_proposer(app, settings)
+    if close_proposer is not None:
+        closers.append(close_proposer)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:

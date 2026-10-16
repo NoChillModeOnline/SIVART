@@ -163,9 +163,28 @@ reusing a key for different content fails.
 How an action is protected on its way to a tool: the gate signs each `AuthorizedAction` with a per-process secret,
 and the executor refuses anything unsigned, altered, older than five minutes or already run.
 
+### Proposing a call with the model
+
+`POST /propose` asks Claude which registered tool fits a free-text request and returns the answer for review:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8000/propose \
+  -d '{"request": "remember to buy milk"}'
+```
+
+It exists only when `OWNER_API_TOKEN` and a model backend are set. With `OLLAMA_MODEL` set (for example
+`qwen3.5:latest`, served by a local Ollama at `OLLAMA_BASE_URL`) the model runs on this machine and nothing leaves
+it; that takes precedence. Otherwise `ANTHROPIC_API_KEY` selects Claude, using `PLANNER_MODEL` (default
+`claude-sonnet-5-5`). A local model must support tool calling, and a small one proposes less reliably; bad output
+is still rejected the same way. The response is `proposed` (a normalized `tool_call` you can POST to `/actions`),
+`no_proposal`, `invalid` (the model asked for an unknown tool or arguments the tool forbids) or `unavailable`
+(502, a reason code only). The route is given no gate and no executor, so it cannot submit or run anything. The
+model never sees or chooses the idempotency key: it is derived from the request and the proposed call, so
+repeating a proposal is a safe retry.
+
 ## Next milestone
 
-First model in the loop: an orchestrator (LangGraph) whose only capability is proposing `ToolCall`s to the gate,
+Put the proposer inside an orchestrator (LangGraph) whose only capability is proposing `ToolCall`s to the gate,
 with evals for refusals and prompt-injection attempts, plus the housekeeping the gate still lacks: a sweeper that
 persists expiry and clears stale ciphertext, rate limiting on the owner API, and the first approval-requiring
 tool (which needs an external-effect design review before it is built).
