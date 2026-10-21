@@ -44,6 +44,15 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 - Database roles: the app connects as `sivart_app` (`DATABASE_URL`); only Alembic uses the owner
   (`MIGRATION_DATABASE_URL`). Each migration must grant `sivart_app` exactly what new tables need; never grant
   DELETE, TRUNCATE or ownership, and add the denied statements to `tests/integration/test_db_privileges.py`.
+- Model proposers (`packages/models`, route in `apps/api/propose.py`): a model's reply is untrusted text that may
+  become a `Proposal`, never an action. `build_propose_router` takes the registry only; never give it the gate,
+  executor or a handler. Idempotency keys come from `derive_key` in code; never offer one to the model in a tool
+  schema or accept one in arguments. A new backend must reuse `wire_names` and `proposal_for`, return a reason
+  code on every failure, and never log or return prompts, arguments or upstream error text. Add it to the
+  `BACKENDS` table in `tests/evals/test_proposer_adversarial.py` so it faces the same hostile replies.
+- Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
+  local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
+  prompt, the tool descriptions or the model, and add a case for every real failure you find.
 - `tests/{unit,integration,contract,security,evals}`; `migrations/` for Alembic; `scripts/` for dev helpers.
 
 ## Environment notes

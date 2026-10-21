@@ -182,6 +182,11 @@ is still rejected the same way. The response is `proposed` (a normalized `tool_c
 model never sees or chooses the idempotency key: it is derived from the request and the proposed call, so
 repeating a proposal is a safe retry.
 
+Evals: `tests/evals/test_proposer_adversarial.py` feeds 25 hostile or sloppy model replies through both backends and
+the real route on every CI run. `make evals` runs a live check of your local model (needs Ollama running): it
+scores how often benign requests become a `notes.create` proposal and how often questions or hostile prompts
+wrongly do. Rerun it whenever you change the model, the system prompt or a tool description.
+
 ## Next milestone
 
 Put the proposer inside an orchestrator (LangGraph) whose only capability is proposing `ToolCall`s to the gate,

@@ -6,7 +6,7 @@ export UV_PYTHON_INSTALL_DIR ?= $(HOME)/.local/share/uv-python
 UV := uv
 PROJECT_FILES = $$(git ls-files --cached --others --exclude-standard)
 
-.PHONY: help setup lint format typecheck test audit secrets migrate services-up services-down logs doctor
+.PHONY: help setup lint format typecheck test evals audit secrets migrate services-up services-down logs doctor
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -30,6 +30,9 @@ typecheck: ## Pyright (strict)
 
 test: ## Pytest with coverage (fails under 80%)
 	$(UV) run pytest --cov --cov-report=term-missing
+
+evals: ## Live-model evals against local Ollama (needs it running; uses OLLAMA_MODEL, default qwen3.5)
+	RUN_LIVE_EVALS=1 $(UV) run pytest tests/evals/test_live_proposer.py --no-cov -s
 
 audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-audit)
 	$(UV) export --frozen --no-emit-project --quiet -o .pip-audit-requirements.txt
