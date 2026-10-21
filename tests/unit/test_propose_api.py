@@ -86,7 +86,8 @@ async def test_returns_a_submit_ready_call_without_running_it(
 async def test_the_router_has_no_way_to_submit_or_execute() -> None:
     parameters = set(inspect.signature(build_propose_router).parameters)
 
-    assert parameters == {"proposer", "registry", "owner_token"}  # no gate, no executor
+    # Proposer, registry, auth and rate limits only: no gate, no executor, no handlers.
+    assert parameters == {"proposer", "registry", "owner_token", "failures", "requests"}
 
 
 async def test_rejects_arguments_the_tool_does_not_allow(registry: ToolRegistry) -> None:

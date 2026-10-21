@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import SecretStr
 
 from apps.api.auth import owner_guard
+from apps.api.ratelimit import SlidingWindowLimiter
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus, expire_if_due
 from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
@@ -38,10 +39,11 @@ def build_approvals_router(
     owner_id: str,
     owner_token: SecretStr | None,
     clock: Callable[[], datetime] = _utc_now,
+    failures: SlidingWindowLimiter | None = None,
+    requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
-    router = APIRouter(
-        prefix="/approvals", tags=["approvals"], dependencies=[Depends(owner_guard(owner_token))]
-    )
+    guard = owner_guard(owner_token, failures=failures, requests=requests)
+    router = APIRouter(prefix="/approvals", tags=["approvals"], dependencies=[Depends(guard)])
 
     async def decide(request_id: UUID, *, approve: bool) -> ApprovalRequest:
         try:

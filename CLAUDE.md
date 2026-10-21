@@ -50,6 +50,9 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   schema or accept one in arguments. A new backend must reuse `wire_names` and `proposal_for`, return a reason
   code on every failure, and never log or return prompts, arguments or upstream error text. Add it to the
   `BACKENDS` table in `tests/evals/test_proposer_adversarial.py` so it faces the same hostile replies.
+- Every owner route is guarded by `owner_guard` with the shared limiters from `build_limits()` in
+  `apps/api/main.py` (failed-auth lockout plus a request budget). A new owner router must take `failures` and
+  `requests` and pass them to `owner_guard`, and `create_app` must wire it; test the 429 path.
 - Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
   local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
   prompt, the tool descriptions or the model, and add a case for every real failure you find.

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, SecretStr
 
 from apps.api.auth import owner_guard
+from apps.api.ratelimit import SlidingWindowLimiter
 from packages.policy.executor import ExecutionStatus, Executor
 from packages.policy.gate import ActionGate, GateKind
 from packages.policy.models import AuthorizedAction
@@ -30,9 +31,16 @@ def _respond(status_code: int, response: ActionResponse) -> JSONResponse:
 
 
 def build_actions_router(
-    *, gate: ActionGate, executor: Executor, owner_id: str, owner_token: SecretStr | None
+    *,
+    gate: ActionGate,
+    executor: Executor,
+    owner_id: str,
+    owner_token: SecretStr | None,
+    failures: SlidingWindowLimiter | None = None,
+    requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
-    router = APIRouter(tags=["actions"], dependencies=[Depends(owner_guard(owner_token))])
+    guard = owner_guard(owner_token, failures=failures, requests=requests)
+    router = APIRouter(tags=["actions"], dependencies=[Depends(guard)])
 
     async def run(action: AuthorizedAction) -> JSONResponse:
         result = await executor.execute(action)

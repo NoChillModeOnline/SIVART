@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 import httpx
 import structlog
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from apps.api.actions import build_actions_router
 from apps.api.approvals import build_approvals_router
 from apps.api.propose import Proposer, build_propose_router
+from apps.api.ratelimit import SlidingWindowLimiter
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
 from packages.models.ollama import OllamaProposer
@@ -32,6 +34,10 @@ from packages.tools.registry import ToolRegistry
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROPOSER_MODEL = "claude-sonnet-5-5"
 OLLAMA_TIMEOUT_SECONDS = 120.0  # the first call loads the model into memory
+RATE_WINDOW_SECONDS = 60.0
+AUTH_FAILURE_LIMIT = 5  # bad tokens per client per window before a lockout
+OWNER_REQUEST_LIMIT = 60  # /approvals and /actions requests per client per window
+PROPOSE_REQUEST_LIMIT = 10  # /propose requests per client per window
 
 Closer = Callable[[], Awaitable[None]]
 
@@ -54,7 +60,27 @@ async def _close_check(check: HealthCheck) -> None:
         log.warning("health.check_close_failed", check=check.name, exc_info=True)
 
 
-def _mount_owner_api(app: FastAPI, settings: Settings) -> AsyncEngine | None:
+@dataclass(frozen=True)
+class Limits:
+    """One limiter of each kind, shared across the owner routers so budgets add up."""
+
+    failures: SlidingWindowLimiter  # bad tokens, per client, across every owner route
+    owner_requests: SlidingWindowLimiter  # /approvals and /actions together
+    propose_requests: SlidingWindowLimiter  # /propose spends model time (or money)
+
+
+def build_limits() -> Limits:
+    def limiter(limit: int) -> SlidingWindowLimiter:
+        return SlidingWindowLimiter(limit=limit, window_seconds=RATE_WINDOW_SECONDS)
+
+    return Limits(
+        failures=limiter(AUTH_FAILURE_LIMIT),
+        owner_requests=limiter(OWNER_REQUEST_LIMIT),
+        propose_requests=limiter(PROPOSE_REQUEST_LIMIT),
+    )
+
+
+def _mount_owner_api(app: FastAPI, settings: Settings, limits: Limits) -> AsyncEngine | None:
     """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
 
     Without a database there is nothing to serve. Without ENCRYPTION_MASTER_KEY, calls that
@@ -81,11 +107,23 @@ def _mount_owner_api(app: FastAPI, settings: Settings) -> AsyncEngine | None:
     )
     owner_id, owner_token = settings.owner_id, settings.owner_api_token
     app.include_router(
-        build_approvals_router(gate=gate, store=store, owner_id=owner_id, owner_token=owner_token)
+        build_approvals_router(
+            gate=gate,
+            store=store,
+            owner_id=owner_id,
+            owner_token=owner_token,
+            failures=limits.failures,
+            requests=limits.owner_requests,
+        )
     )
     app.include_router(
         build_actions_router(
-            gate=gate, executor=executor, owner_id=owner_id, owner_token=owner_token
+            gate=gate,
+            executor=executor,
+            owner_id=owner_id,
+            owner_token=owner_token,
+            failures=limits.failures,
+            requests=limits.owner_requests,
         )
     )
     return database
@@ -107,7 +145,7 @@ def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Propose
     return None
 
 
-def _mount_proposer(app: FastAPI, settings: Settings) -> Closer | None:
+def _mount_proposer(app: FastAPI, settings: Settings, limits: Limits) -> Closer | None:
     """Serve POST /propose. Needs a model backend and the owner token; otherwise it is absent.
 
     The router is given the registry only, never the gate or executor: it can propose, not act.
@@ -121,7 +159,11 @@ def _mount_proposer(app: FastAPI, settings: Settings) -> Closer | None:
     proposer, close = chosen
     app.include_router(
         build_propose_router(
-            proposer=proposer, registry=registry, owner_token=settings.owner_api_token
+            proposer=proposer,
+            registry=registry,
+            owner_token=settings.owner_api_token,
+            failures=limits.failures,
+            requests=limits.propose_requests,
         )
     )
     return close
@@ -160,10 +202,11 @@ def create_app(
         trace.set_tracer_provider(tracer_provider)
         FastAPIInstrumentor.instrument_app(app)
 
-    owner_api_database = _mount_owner_api(app, settings)
+    limits = build_limits()
+    owner_api_database = _mount_owner_api(app, settings, limits)
     if owner_api_database is not None:
         databases.append(owner_api_database)
-    close_proposer = _mount_proposer(app, settings)
+    close_proposer = _mount_proposer(app, settings, limits)
     if close_proposer is not None:
         closers.append(close_proposer)
 

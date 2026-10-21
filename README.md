@@ -134,6 +134,11 @@ authorized.
 Enabled only when `OWNER_API_TOKEN` is set in `.env` (at least 32 characters; `gen_dev_secrets.py` creates one,
 `--upgrade` adds it to an existing `.env`). Without it every endpoint answers 503.
 
+Owner endpoints are rate limited per client address (429 with `Retry-After`): 60 requests a minute across
+`/approvals` and `/actions`, 10 a minute for `/propose`, and a lockout after 5 bad tokens in a minute, which also
+blocks the right token until the window passes. Requests with a bad token never spend the request budget. The
+counters live in the API process, so a restart resets them; that is enough for one owner on one process.
+
 ```bash
 TOKEN=...   # the OWNER_API_TOKEN value from your .env
 curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/approvals?status=pending'

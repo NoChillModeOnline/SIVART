@@ -14,7 +14,8 @@ API_KEY = "sk-ant-synthetic-test-value"  # pragma: allowlist secret
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> Settings:
-    for name in ("ANTHROPIC_API_KEY", "OWNER_API_TOKEN", "PLANNER_MODEL", "OLLAMA_MODEL"):
+    names = ("ANTHROPIC_API_KEY", "OWNER_API_TOKEN", "PLANNER_MODEL", "OLLAMA_MODEL")
+    for name in (*names, "OLLAMA_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -67,6 +68,47 @@ def test_a_local_model_wins_over_the_hosted_one(monkeypatch: pytest.MonkeyPatch)
 
     assert chosen is not None
     assert isinstance(chosen[0], OllamaProposer)
+
+
+def _unreachable_local_model(monkeypatch: pytest.MonkeyPatch) -> Settings:
+    """A configured backend that fails fast (port 9 refuses), so requests cost nothing."""
+    return _settings(
+        monkeypatch,
+        OLLAMA_MODEL="qwen3.5:latest",
+        OLLAMA_BASE_URL="http://127.0.0.1:9",
+        OWNER_API_TOKEN=OWNER_TOKEN,
+    )
+
+
+async def test_propose_is_rate_limited_to_ten_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app(_unreachable_local_model(monkeypatch), checks=[])
+    headers = {"Authorization": f"Bearer {OWNER_TOKEN}"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        statuses = [
+            (await client.post("/propose", json={"request": "hi"}, headers=headers)).status_code
+            for _ in range(11)
+        ]
+
+    assert statuses == [502] * 10 + [429]
+
+
+async def test_bad_tokens_lock_the_client_out_after_five(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app(_unreachable_local_model(monkeypatch), checks=[])
+    bad = {"Authorization": "Bearer wrong"}
+    good = {"Authorization": f"Bearer {OWNER_TOKEN}"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        failed = [
+            (await client.post("/propose", json={"request": "x"}, headers=bad)).status_code
+            for _ in range(5)
+        ]
+        locked = await client.post("/propose", json={"request": "x"}, headers=good)
+
+    assert failed == [401] * 5
+    assert locked.status_code == 429
 
 
 def test_the_default_model_is_sonnet() -> None:

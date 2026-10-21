@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from apps.api.auth import owner_guard
+from apps.api.ratelimit import SlidingWindowLimiter
 from packages.models.proposer import MAX_REQUEST_LENGTH, Proposal, ProposerError
 from packages.tools.calls import InvalidCallError, ToolCall, validate_call
 from packages.tools.registry import ToolRegistry
@@ -39,9 +40,15 @@ def _respond(status_code: int, response: ProposeResponse) -> JSONResponse:
 
 
 def build_propose_router(
-    *, proposer: Proposer, registry: ToolRegistry, owner_token: SecretStr | None
+    *,
+    proposer: Proposer,
+    registry: ToolRegistry,
+    owner_token: SecretStr | None,
+    failures: SlidingWindowLimiter | None = None,
+    requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
-    router = APIRouter(tags=["propose"], dependencies=[Depends(owner_guard(owner_token))])
+    guard = owner_guard(owner_token, failures=failures, requests=requests)
+    router = APIRouter(tags=["propose"], dependencies=[Depends(guard)])
 
     @router.post("/propose")
     async def propose(body: ProposeRequest) -> JSONResponse:
