@@ -38,7 +38,7 @@ def test_blank_values_are_treated_as_unset(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_secrets_never_appear_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SESSION_SIGNING_KEY", "hunter2")
+    monkeypatch.setenv("ENCRYPTION_MASTER_KEY", "hunter2")
 
     settings = make()
 

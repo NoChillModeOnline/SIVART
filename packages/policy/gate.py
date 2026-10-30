@@ -6,13 +6,14 @@ cannot record a step, the step raises and nothing is authorized.
 
 import secrets
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from packages.core.clock import utc_now
 from packages.observability.logging import redact
 from packages.policy import approvals
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus
@@ -43,10 +44,6 @@ class GateOutcome(BaseModel):
 MAX_AUDIT_TEXT_LENGTH = 80
 
 
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _clean(value: str | None) -> str | None:
     """Make untrusted text safe to store: scrub secrets, neutralize control characters, bound size.
 
@@ -72,7 +69,7 @@ class ActionGate:
         approvals: ApprovalStore,
         audit: AuditLog,
         owner_id: str,
-        clock: Callable[[], datetime] = _utc_now,
+        clock: Callable[[], datetime] = utc_now,
         ttl: timedelta = DEFAULT_APPROVAL_TTL,
         cipher: ArgumentCipher | None = None,
         sealer: ActionSealer | None = None,
@@ -168,6 +165,13 @@ class ActionGate:
         action = self._mint(validated, "approval", request.id)
         return GateOutcome(kind=GateKind.AUTHORIZED, reason="approved", action=action)
 
+    async def mark_failed(self, request_id: UUID) -> None:
+        """Record that the approved action failed. Never reopened: the effect may be partial."""
+        request = await self._store.get(request_id)
+        if request is not None:
+            failed = request.model_copy(update={"status": ApprovalStatus.FAILED})
+            await self._store.transition(failed, expected=ApprovalStatus.CONSUMED)
+
     async def authorize_stored(self, request_id: UUID) -> GateOutcome:
         """Spend an approval using the arguments that were encrypted when it was requested.
 
@@ -181,7 +185,10 @@ class ActionGate:
         if request.status is not ApprovalStatus.APPROVED:
             # Checked first: a spent, denied or expired request has had its ciphertext dropped,
             # and the caller should hear why it cannot run, not that arguments are missing.
-            reason = "expired" if request.status is ApprovalStatus.EXPIRED else "not_approved"
+            reason = {
+                ApprovalStatus.EXPIRED: "expired",
+                ApprovalStatus.FAILED: "execution_failed",
+            }.get(request.status, "not_approved")
             await self._reject("system", request, reason)
             return _denied(reason)
         if self._cipher is None or request.sealed_arguments is None:
@@ -249,6 +256,7 @@ class ActionGate:
             return GateOutcome(kind=GateKind.PENDING, reason="approval_required", request=existing)
         reasons = {
             ApprovalStatus.CONSUMED: "already_executed",
+            ApprovalStatus.FAILED: "execution_failed",
             ApprovalStatus.DENIED: "approval_denied",
             ApprovalStatus.EXPIRED: "expired",
         }

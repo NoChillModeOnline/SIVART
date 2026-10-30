@@ -31,11 +31,9 @@ class Settings(BaseSettings):
     migration_database_url: SecretStr | None = None  # owner role: Alembic and provisioning only
     redis_url: SecretStr | None = None
 
-    openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     discord_bot_token: SecretStr | None = None
     discord_application_id: str | None = None
-    session_signing_key: SecretStr | None = None
     encryption_master_key: SecretStr | None = None
 
     # Single owner: the only identity allowed to decide approvals. No token = approval API off.

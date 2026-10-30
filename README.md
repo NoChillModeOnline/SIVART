@@ -49,9 +49,9 @@ make doctor       # environment health summary
 ## Environment variables
 
 `.env.example` lists every variable name. `make setup` runs `scripts/gen_dev_secrets.py`, which creates `.env`
-(mode 600, git-ignored) with random **development-only** values for the database password and the signing and
-encryption keys. Credentials for external services stay blank until you add them:
-`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`.
+(mode 600, git-ignored) with random **development-only** values for the database password and the
+encryption key. Credentials for external services stay blank until you add them:
+`ANTHROPIC_API_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`.
 
 The database has two identities. `DATABASE_URL` is the application role `sivart_app`: it can read and insert, and
 update only an approval's decision columns; it cannot delete, run DDL, alter the audit log or rewrite what an

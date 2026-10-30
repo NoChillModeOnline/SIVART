@@ -1,5 +1,6 @@
 """Postgres-backed ApprovalStore and AuditLog. Each call runs in its own short transaction."""
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -69,6 +70,18 @@ class SqlApprovalStore:
         async with self._engine.begin() as connection:
             result = await connection.execute(statement)
         return result.rowcount == 1
+
+    async def expire_due(self, now: datetime) -> int:
+        """One UPDATE; the table's trigger clears sealed_arguments on the way to `expired`."""
+        statement = (
+            update(approvals_table)
+            .where(approvals_table.c.status.in_([ApprovalStatus.PENDING, ApprovalStatus.APPROVED]))
+            .where(approvals_table.c.expires_at < now)
+            .values(status=ApprovalStatus.EXPIRED.value)
+        )
+        async with self._engine.begin() as connection:
+            result = await connection.execute(statement)
+        return result.rowcount
 
     async def _fetch_one(self, condition: Any) -> ApprovalRequest | None:
         async with self._engine.connect() as connection:

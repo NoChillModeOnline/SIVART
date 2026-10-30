@@ -17,6 +17,7 @@ class ApprovalStatus(StrEnum):
     DENIED = "denied"
     EXPIRED = "expired"
     CONSUMED = "consumed"
+    FAILED = "failed"  # consumed, then the action did not complete: spent, but not "executed"
 
 
 class ApprovalError(Exception):

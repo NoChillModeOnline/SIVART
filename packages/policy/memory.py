@@ -5,9 +5,10 @@ callers; the check-and-set that follows has no further await, which makes it ato
 """
 
 import asyncio
+from datetime import datetime
 from uuid import UUID
 
-from packages.policy.approvals import ApprovalRequest, ApprovalStatus
+from packages.policy.approvals import ApprovalRequest, ApprovalStatus, expire_if_due
 from packages.policy.models import AuditEvent
 
 
@@ -44,6 +45,13 @@ class InMemoryApprovalStore:
             return False
         self.requests[updated.id] = updated
         return True
+
+    async def expire_due(self, now: datetime) -> int:
+        await asyncio.sleep(0)
+        due = {r.id: expire_if_due(r, now) for r in self.requests.values()}
+        changed = {i: r for i, r in due.items() if r.status is not self.requests[i].status}
+        self.requests.update(changed)
+        return len(changed)
 
     def _find(self, tool: str, key: str) -> ApprovalRequest | None:
         for request in self.requests.values():
