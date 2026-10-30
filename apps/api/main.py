@@ -16,6 +16,7 @@ from apps.api.actions import build_actions_router
 from apps.api.approvals import build_approvals_router
 from apps.api.propose import Proposer, build_propose_router
 from apps.api.ratelimit import SlidingWindowLimiter
+from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
 from packages.models.ollama import OllamaProposer
@@ -26,6 +27,7 @@ from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
 from packages.policy.executor import Executor
 from packages.policy.gate import ActionGate
+from packages.policy.models import ApprovalStore
 from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
 from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
@@ -38,6 +40,7 @@ RATE_WINDOW_SECONDS = 60.0
 AUTH_FAILURE_LIMIT = 5  # bad tokens per client per window before a lockout
 OWNER_REQUEST_LIMIT = 60  # /approvals and /actions requests per client per window
 PROPOSE_REQUEST_LIMIT = 10  # /propose requests per client per window
+SWEEP_INTERVAL_SECONDS = 300.0  # how stale an unused approval's ciphertext can get
 
 Closer = Callable[[], Awaitable[None]]
 
@@ -80,7 +83,19 @@ def build_limits() -> Limits:
     )
 
 
-def _mount_owner_api(app: FastAPI, settings: Settings, limits: Limits) -> AsyncEngine | None:
+async def _sweep_expired(store: ApprovalStore, interval_seconds: float) -> None:
+    """Persist `expired` on stale requests so their encrypted arguments are dropped on time."""
+    while True:
+        try:
+            await store.expire_due(utc_now())
+        except Exception as exc:  # boundary: one failed sweep must not end the loop
+            log.warning("approvals.sweep_failed", error_type=type(exc).__name__)
+        await asyncio.sleep(interval_seconds)
+
+
+def _mount_owner_api(
+    app: FastAPI, settings: Settings, limits: Limits
+) -> tuple[AsyncEngine, ApprovalStore] | None:
     """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
 
     Without a database there is nothing to serve. Without ENCRYPTION_MASTER_KEY, calls that
@@ -126,7 +141,7 @@ def _mount_owner_api(app: FastAPI, settings: Settings, limits: Limits) -> AsyncE
             requests=limits.owner_requests,
         )
     )
-    return database
+    return database, store
 
 
 def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Proposer, Closer] | None:
@@ -181,12 +196,16 @@ def create_app(
     tracer_provider = build_tracer_provider(settings)
     databases: list[AsyncEngine] = []
     closers: list[Closer] = []
+    sweeps: list[ApprovalStore] = []
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        sweepers = [asyncio.create_task(_sweep_expired(s, SWEEP_INTERVAL_SECONDS)) for s in sweeps]
         try:
             yield
         finally:
+            for sweeper in sweepers:
+                sweeper.cancel()
             for close in closers:
                 await close()
             for check in active_checks:
@@ -203,9 +222,10 @@ def create_app(
         FastAPIInstrumentor.instrument_app(app)
 
     limits = build_limits()
-    owner_api_database = _mount_owner_api(app, settings, limits)
-    if owner_api_database is not None:
-        databases.append(owner_api_database)
+    owner_api = _mount_owner_api(app, settings, limits)
+    if owner_api is not None:
+        databases.append(owner_api[0])
+        sweeps.append(owner_api[1])
     close_proposer = _mount_proposer(app, settings, limits)
     if close_proposer is not None:
         closers.append(close_proposer)

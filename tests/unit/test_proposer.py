@@ -1,5 +1,6 @@
 """AnthropicProposer turns free text into an untrusted ToolCall proposal. It decides nothing."""
 
+from datetime import date
 from typing import Any
 
 import anthropic
@@ -11,6 +12,7 @@ from packages.models.proposer import (
     MAX_REQUEST_LENGTH,
     AnthropicProposer,
     ProposerError,
+    derive_key,
 )
 from packages.tools.registry import ToolRegistry
 
@@ -98,6 +100,17 @@ async def test_the_same_request_and_proposal_yield_the_same_key(registry: ToolRe
     assert other.call is not None
     assert first.call.idempotency_key == second.call.idempotency_key
     assert other.call.idempotency_key != first.call.idempotency_key
+
+
+def test_the_same_request_on_another_day_is_a_new_action() -> None:
+    today, tomorrow = date(2026, 1, 1), date(2026, 1, 2)
+    args = {"title": "milk"}
+
+    same_day = derive_key("remember the milk", "notes.create", args, today)
+    next_day = derive_key("remember the milk", "notes.create", args, tomorrow)
+
+    assert same_day == derive_key("remember the milk", "notes.create", args, today)
+    assert next_day != same_day
 
 
 async def test_a_text_only_reply_is_no_proposal(registry: ToolRegistry) -> None:

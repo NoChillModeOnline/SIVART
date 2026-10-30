@@ -59,6 +59,13 @@ class ApprovalStore(Protocol):
         """Atomic compare-and-set: persist `updated` only if the stored status is `expected`."""
         ...
 
+    async def expire_due(self, now: datetime) -> int:
+        """Persist `expired` on every pending or approved request past its deadline.
+
+        Returns how many changed. Reaching a terminal state is what drops the stored arguments.
+        """
+        ...
+
 
 class AuditLog(Protocol):
     async def append(self, event: AuditEvent) -> None: ...

@@ -5,6 +5,7 @@ callers treat the result like any other ToolCall (validate, gate, approve, execu
 """
 
 import hashlib
+from datetime import date
 from typing import Any, Protocol
 
 import anthropic
@@ -18,6 +19,7 @@ from anthropic.types import (
 )
 from pydantic import BaseModel, ConfigDict
 
+from packages.core.clock import utc_now
 from packages.tools.calls import ToolCall, compute_fingerprint
 from packages.tools.registry import ToolRegistry
 
@@ -79,20 +81,28 @@ def wire_names(registry: ToolRegistry) -> dict[str, str]:
     return names
 
 
-def derive_key(request: str, tool: str, arguments: dict[str, Any]) -> str:
-    """Deterministic, so resubmitting the same proposal is a safe retry. Never model-supplied."""
-    digest = hashlib.sha256(f"{request}\n{compute_fingerprint(tool, arguments)}".encode())
+def derive_key(request: str, tool: str, arguments: dict[str, Any], day: date) -> str:
+    """Deterministic within one day, so a resubmitted proposal is a safe retry. Never model-made.
+
+    The day is part of the key so that asking for the same thing again tomorrow is a new action,
+    not a replay of yesterday's. shortcut: a retry that crosses midnight UTC gets a fresh key.
+    """
+    digest = hashlib.sha256(f"{day}\n{request}\n{compute_fingerprint(tool, arguments)}".encode())
     return KEY_PREFIX + digest.hexdigest()[:KEY_DIGEST_LENGTH]
 
 
 def proposal_for(
-    names: dict[str, str], request: str, wire_name: str, arguments: dict[str, Any]
+    names: dict[str, str],
+    request: str,
+    wire_name: str,
+    arguments: dict[str, Any],
+    day: date | None = None,
 ) -> Proposal:
     """Turn the one tool call a model made into a Proposal, whichever backend produced it."""
     tool = names.get(wire_name)
     if tool is None:
         return Proposal(reason="unknown_tool")
-    key = derive_key(request, tool, arguments)
+    key = derive_key(request, tool, arguments, day or utc_now().date())
     return Proposal(call=ToolCall(tool=tool, arguments=arguments, idempotency_key=key))
 
 

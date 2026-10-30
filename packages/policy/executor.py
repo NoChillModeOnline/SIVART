@@ -1,13 +1,14 @@
 """Runs tool handlers, but only for genuine gate-sealed actions, once each, and audits it all."""
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol
 
 import structlog
 from pydantic import BaseModel, ConfigDict
 
+from packages.core.clock import utc_now
 from packages.policy.models import AuditEvent, AuditLog, AuthorizedAction
 from packages.policy.seal import ActionSealer
 
@@ -38,10 +39,6 @@ class ExecutionResult(BaseModel):
     output: dict[str, Any] | None = None
 
 
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
-
-
 class Executor:
     def __init__(
         self,
@@ -49,7 +46,7 @@ class Executor:
         handlers: Mapping[str, ToolHandler],
         sealer: ActionSealer,
         audit: AuditLog,
-        clock: Callable[[], datetime] = _utc_now,
+        clock: Callable[[], datetime] = utc_now,
         max_action_age: timedelta = DEFAULT_MAX_ACTION_AGE,
     ) -> None:
         self._handlers = dict(handlers)

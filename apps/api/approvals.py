@@ -5,7 +5,7 @@ token configured the endpoints answer 503: the API is closed unless explicitly e
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -14,22 +14,15 @@ from pydantic import SecretStr
 
 from apps.api.auth import owner_guard
 from apps.api.ratelimit import SlidingWindowLimiter
+from packages.core.clock import utc_now
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus, expire_if_due
 from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
-# ponytail: expiry is applied when reading, so open statuses are filtered in Python over the
-# newest SCAN_LIMIT rows. Add a sweeper that persists EXPIRED if the table outgrows this.
-SCAN_LIMIT = 500
 
-_STORED_AS_IS = (ApprovalStatus.DENIED, ApprovalStatus.CONSUMED)
 _ERROR_STATUS = {"unknown_request": 404, "not_pending": 409, "expired": 409, "not_owner": 403}
-
-
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def build_approvals_router(
@@ -38,7 +31,7 @@ def build_approvals_router(
     store: ApprovalStore,
     owner_id: str,
     owner_token: SecretStr | None,
-    clock: Callable[[], datetime] = _utc_now,
+    clock: Callable[[], datetime] = utc_now,
     failures: SlidingWindowLimiter | None = None,
     requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
@@ -56,12 +49,8 @@ def build_approvals_router(
         status_filter: Annotated[ApprovalStatus | None, Query(alias="status")] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     ) -> list[ApprovalRequest]:
-        if status_filter in _STORED_AS_IS:
-            return await store.list_requests(status=status_filter, limit=limit)
-        now = clock()
-        current = [expire_if_due(r, now) for r in await store.list_requests(limit=SCAN_LIMIT)]
-        matching = [r for r in current if status_filter is None or r.status is status_filter]
-        return matching[:limit]
+        await store.expire_due(clock())  # so stored statuses are current before filtering
+        return await store.list_requests(status=status_filter, limit=limit)
 
     @router.get("/{request_id}")
     async def get_approval(request_id: UUID) -> ApprovalRequest:

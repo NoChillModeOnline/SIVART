@@ -179,6 +179,20 @@ async def test_an_approval_executes_only_once(api: Harness) -> None:
     assert len(api.handler.calls) == 1
 
 
+async def test_a_failed_approved_run_is_spent_and_says_it_failed(api: Harness) -> None:
+    request_id = await approved_email(api)
+    api.handler.error = RuntimeError("down")
+
+    failed = await api.client.post(f"/approvals/{request_id}/execute", headers=AUTH)
+    again = await api.client.post(f"/approvals/{request_id}/execute", headers=AUTH)
+    resubmitted = await api.client.post("/actions", headers=AUTH, json=EMAIL)
+
+    assert (failed.status_code, failed.json()["reason"]) == (502, "RuntimeError")
+    assert (again.status_code, again.json()["reason"]) == (409, "execution_failed")
+    assert (resubmitted.status_code, resubmitted.json()["reason"]) == (403, "execution_failed")
+    assert api.handler.calls == []
+
+
 async def test_executing_an_unknown_request_is_404(api: Harness) -> None:
     response = await api.client.post(f"/approvals/{uuid4()}/execute", headers=AUTH)
 

@@ -43,6 +43,38 @@ async def store(request: pytest.FixtureRequest) -> AsyncIterator[ApprovalStore]:
     await engine.dispose()
 
 
+async def test_expire_due_expires_only_open_requests_past_their_deadline(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    call = validate_call(registry, make_call(registry, "k-sealed"))
+    sealed = create_request(call, requested_by="agent", now=NOW, ttl=TTL, sealed_arguments="x")
+    approved = make_request(registry, "k-approved")
+    fresh = create_request(
+        validate_call(registry, make_call(registry, "k-fresh")),
+        requested_by="agent",
+        now=NOW + TTL,
+        ttl=TTL,
+    )
+    for request in (sealed, approved, fresh):
+        await store.add(request)
+    await store.transition(
+        approve(approved, approver="owner", now=NOW), expected=ApprovalStatus.PENDING
+    )
+    after_deadline = NOW + TTL + timedelta(seconds=1)
+
+    assert await store.expire_due(NOW + TTL) == 0  # the deadline itself is not past
+    assert await store.expire_due(after_deadline) == 2  # pending and approved both lapse
+
+    lapsed = await store.get(sealed.id)
+    assert lapsed is not None
+    assert lapsed.status is ApprovalStatus.EXPIRED
+    assert lapsed.sealed_arguments is None  # the ciphertext goes with the deadline
+    still_open = await store.get(fresh.id)
+    assert still_open is not None
+    assert still_open.status is ApprovalStatus.PENDING
+    assert await store.expire_due(after_deadline) == 0
+
+
 def make_call(registry: ToolRegistry, key: str, subject: str = "hi") -> ToolCall:
     return ToolCall(
         tool="email.send",

@@ -294,6 +294,50 @@ async def test_replaying_an_executed_call_is_refused(gate: ActionGate) -> None:
     assert (replay.kind, replay.reason) == (GateKind.DENIED, "already_executed")
 
 
+async def test_a_failed_run_stays_spent_but_is_not_reported_as_executed(
+    gate: ActionGate,
+) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+    await gate.authorize_approved(request.id, EMAIL)
+
+    await gate.mark_failed(request.id)
+
+    replay = await gate.submit(EMAIL, requested_by="agent")
+    again = await gate.authorize_approved(request.id, EMAIL)
+    assert (replay.kind, replay.reason) == (GateKind.DENIED, "execution_failed")
+    assert again.kind is GateKind.DENIED
+    assert again.action is None
+
+
+async def test_mark_failed_only_touches_a_spent_approval(
+    gate: ActionGate, store: InMemoryApprovalStore
+) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+
+    await gate.mark_failed(request.id)  # approved but never consumed: nothing ran, nothing failed
+    await gate.mark_failed(uuid4())  # unknown id is ignored
+
+    assert store.requests[request.id].status is ApprovalStatus.APPROVED
+
+
+async def test_losing_a_decision_race_is_recorded_as_a_rejection(
+    gate: ActionGate, audit: InMemoryAuditLog
+) -> None:
+    request = await pending_email(gate)
+
+    results = await asyncio.gather(
+        gate.decide(request.id, approver=OWNER, approve=True),
+        gate.decide(request.id, approver=OWNER, approve=False),
+        return_exceptions=True,
+    )
+
+    assert sum(isinstance(r, ApprovalError) for r in results) == 1
+    kinds = [(e.event_type, e.reason) for e in audit.events if e.request_id == request.id]
+    assert ("approval_rejected", "not_pending") in kinds  # the loser's "granted/denied" is voided
+
+
 async def test_resubmitting_a_denied_call_stays_denied(gate: ActionGate) -> None:
     request = await pending_email(gate)
     await gate.decide(request.id, approver=OWNER, approve=False)
