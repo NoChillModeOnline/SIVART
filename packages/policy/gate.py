@@ -166,12 +166,7 @@ class ActionGate:
         return GateOutcome(kind=GateKind.AUTHORIZED, reason="approved", action=action)
 
     async def mark_failed(self, request_id: UUID) -> None:
-        """The action this approval authorized did not complete. The approval stays spent.
-
-        It is never reopened: a failed effect may have half happened, so a retry needs a new
-        request with a new idempotency key. This only makes replays say so instead of claiming
-        the action was executed.
-        """
+        """Record that the approved action failed. Never reopened: the effect may be partial."""
         request = await self._store.get(request_id)
         if request is not None:
             failed = request.model_copy(update={"status": ApprovalStatus.FAILED})

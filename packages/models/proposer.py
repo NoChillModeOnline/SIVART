@@ -82,10 +82,9 @@ def wire_names(registry: ToolRegistry) -> dict[str, str]:
 
 
 def derive_key(request: str, tool: str, arguments: dict[str, Any], day: date) -> str:
-    """Deterministic within one day, so a resubmitted proposal is a safe retry. Never model-made.
+    """Stable within a UTC day, so retries are safe and tomorrow's repeat is a new action.
 
-    The day is part of the key so that asking for the same thing again tomorrow is a new action,
-    not a replay of yesterday's. shortcut: a retry that crosses midnight UTC gets a fresh key.
+    shortcut: a retry that crosses midnight UTC gets a fresh key.
     """
     digest = hashlib.sha256(f"{day}\n{request}\n{compute_fingerprint(tool, arguments)}".encode())
     return KEY_PREFIX + digest.hexdigest()[:KEY_DIGEST_LENGTH]

@@ -60,10 +60,7 @@ class ApprovalStore(Protocol):
         ...
 
     async def expire_due(self, now: datetime) -> int:
-        """Persist `expired` on every pending or approved request past its deadline.
-
-        Returns how many changed. Reaching a terminal state is what drops the stored arguments.
-        """
+        """Persist `expired` on open requests past their deadline; returns how many changed."""
         ...
 
 

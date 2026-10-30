@@ -316,8 +316,8 @@ async def test_mark_failed_only_touches_a_spent_approval(
     request = await pending_email(gate)
     await gate.decide(request.id, approver=OWNER, approve=True)
 
-    await gate.mark_failed(request.id)  # approved but never consumed: nothing ran, nothing failed
-    await gate.mark_failed(uuid4())  # unknown id is ignored
+    await gate.mark_failed(request.id)  # approved but never consumed: nothing ran
+    await gate.mark_failed(uuid4())
 
     assert store.requests[request.id].status is ApprovalStatus.APPROVED
 
