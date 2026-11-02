@@ -42,13 +42,18 @@ hashed. Nothing here can act outside this machine.
 - **Git is untrusted input.** A repo's own `.git/config` can name programs git runs (`filter.*.clean`, `core.fsmonitor`,
   gpg, credential helpers, includes). The collector refuses any repo whose local config has a key outside a short
   inert allowlist (`unsafe_repo_config`), skips submodules, ignores system and global config, and runs with a scrubbed
-  environment. Repos using LFS or similar filters are therefore refused by design.
+  environment. Repos using LFS or similar filters are therefore refused by design. The git directory git really
+  reads (and, for a linked worktree, its main repository) must also lie inside `REPO_ROOTS`
+  (`gitdir_outside_roots`), so a `.git` file cannot redirect a read to a repository outside the roots. Approve
+  the folder that contains the repository and its worktrees, not a worktree on its own.
 - **Failures** are recorded as a reason code plus the exception type. Exception messages, paths, prompts and upstream
   text are never stored, logged or returned.
 - **Browser access:** the owner token is exchanged once at `POST /session` for a signed, `HttpOnly`,
   `SameSite=Strict` cookie and is never kept by the page. Cookie requests must target an allowed Host
   (`ALLOWED_HOSTS`, default localhost only), writes need the CSRF header, and any `Origin` must be allowed.
-  Rotating `OWNER_API_TOKEN` ends every session. Bearer-token clients are unchanged.
+  Rotating `OWNER_API_TOKEN` ends every session. Signing out also ends every session, including a copied
+  cookie (each cookie carries a generation number that sign-out raises), and so does restarting the API. Signing
+  out needs a valid session, so a stranger cannot use it to lock the owner out. Bearer-token clients are unchanged.
 - **GUI hosting:** same-origin only; `script-src 'self'`, no framing, `nosniff`. Reports and artifacts render as plain
   text, never HTML.
 - **Database:** `sivart_app` can read and insert in `runs`, `run_events` and `artifacts`, and update only a run's
@@ -60,7 +65,9 @@ hashed. Nothing here can act outside this machine.
 
 - The cookie is not `Secure` because the local GUI is plain `http://127.0.0.1`. Do not expose the API beyond
   localhost without a separately reviewed design (TLS, a real identity provider).
-- Rate limiters and single-use tracking live in the API process; run one API process and one worker.
+- Rate limiters, single-use tracking and the session generation live in the API process; run one API process.
+  Only one worker can run: it takes a Postgres advisory lock first, so a second one exits instead of failing the
+  first one's live run during startup recovery.
 - Cancelling stops the skill task, but a `git` process already started is allowed to finish (20 second cap).
 - On Windows `.env` has no POSIX mode 600; protect the folder with ACLs.
 - A hostile model reply cannot change structured output, but it can write misleading prose in `summary`. The GUI
@@ -77,6 +84,7 @@ Add these to `.env` (they are not yet in `.env.example`; add them there too when
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hosts a browser session may use |
 | `SESSION_TTL_MINUTES` | `480` | Cookie lifetime (5 to 1440) |
 | `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
+| `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
 
 ## Operations
 
@@ -91,6 +99,20 @@ reported (`404` / `409`) instead of served. Do not put the live database on a ne
 
 **Rollback:** `uv run alembic downgrade 0005` removes the three run tables and their grants (run history is lost).
 The GUI then shows API errors until you upgrade again or check out the earlier commit.
+
+**Worker exit codes** (`python -m apps.worker.main --serve`): `0` stopped normally, `2` no `DATABASE_URL`,
+`3` another worker already holds the lock.
+
+**Retention:** run rows and events are kept (the database is append-only); report files are the part that grows.
+`uv run python -m scripts.prune_artifacts --days 90` lists run folders whose newest file is older than 90 days;
+add `--apply` to delete them. It touches only folders named like a run id, and never follows links. A pruned
+report shows as "removed" in the GUI, and the run record keeps the hash it had. Cap on model text: a run records at
+most 1200 characters of model commentary, so one chatty reply cannot write unlimited events.
+
+**Windows:** use `127.0.0.1`, not `localhost`, in service URLs. A refused IPv6 connect takes about 2 seconds
+there, which made every `localhost` connection slow and the readiness check time out. A native PostgreSQL service
+often owns port 5432: set `POSTGRES_HOST_PORT` (for example `55432`) and put the same port in `DATABASE_URL` and
+`MIGRATION_DATABASE_URL`.
 
 **Restart behaviour:** on start the worker fails any run a dead worker left `running` or `cancelling`
 (`worker_restarted`) before taking new work. Queued runs are kept and run in order.

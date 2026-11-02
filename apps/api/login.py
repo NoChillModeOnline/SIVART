@@ -53,8 +53,11 @@ def build_session_router(
     async def whoami() -> dict[str, bool]:
         return {"authenticated": True}
 
-    @router.delete("")
+    # Guarded: an open logout would let a stranger end the owner's session on demand.
+    @router.delete("", dependencies=[Depends(session_guard)])
     async def logout(response: Response) -> dict[str, bool]:
+        if signer is not None:
+            signer.revoke_all()  # also ends a copied cookie, not just this browser's
         response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
         return {"authenticated": False}
 

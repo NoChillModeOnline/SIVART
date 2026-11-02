@@ -166,3 +166,52 @@ def test_settings_that_can_name_a_program_stay_refused(repo: Path, key: str, val
     with pytest.raises(CollectorError) as caught:
         collect_facts(repo)
     assert caught.value.reason == "unsafe_repo_config"
+
+
+def _make_repo(path: Path) -> Path:
+    path.mkdir(parents=True)
+    _git(path, "init", "-b", "main")
+    _git(path, "commit", "--allow-empty", "-m", "first commit")
+    return path
+
+
+def test_a_gitdir_file_pointing_outside_the_approved_roots_is_refused(tmp_path: Path) -> None:
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    outside = _make_repo(tmp_path / "outside")
+    evil = approved / "evil"
+    evil.mkdir()
+    (evil / ".git").write_text(f"gitdir: {(outside / '.git').as_posix()}\n", encoding="utf-8")
+
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(evil, allowed_roots=[approved])
+
+    assert caught.value.reason == "gitdir_outside_roots"
+    assert str(outside) not in str(caught.value)
+
+
+def test_a_normal_repo_and_a_linked_worktree_inside_the_roots_are_accepted(
+    tmp_path: Path,
+) -> None:
+    approved = tmp_path / "approved"
+    repo = _make_repo(approved / "repo")
+    linked = approved / "linked"
+    _git(repo, "worktree", "add", "-b", "feature", str(linked))
+
+    assert collect_facts(repo, allowed_roots=[approved]).branch == "main"
+    assert collect_facts(linked, allowed_roots=[approved]).branch == "feature"
+
+
+def test_a_worktree_inside_the_roots_whose_main_repo_is_outside_is_refused(
+    tmp_path: Path,
+) -> None:
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    main = _make_repo(tmp_path / "main-repo")
+    linked = approved / "linked"
+    _git(main, "worktree", "add", "-b", "feature", str(linked))
+
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(linked, allowed_roots=[approved])
+
+    assert caught.value.reason == "gitdir_outside_roots"

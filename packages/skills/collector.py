@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -176,9 +177,29 @@ def _require_inert_config(git: str, root: Path) -> set[str]:
     return keys
 
 
-def collect_facts(root: Path, *, git: str = "git") -> RepoFacts:
-    """Read-only repo facts for an already-approved root (see `resolve_within`)."""
+def _require_git_dirs_inside(git: str, root: Path, allowed_roots: Sequence[Path]) -> None:
+    """A `.git` file can say `gitdir: <anywhere>`; the repo git really reads must be inside too."""
+    listing = _run_git(
+        git, root, "rev-parse", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir"
+    )
+    approved = [Path(os.path.abspath(r)).resolve() for r in allowed_roots]
+    for line in listing.splitlines():
+        real = Path(line.strip()).resolve()
+        if not any(real.is_relative_to(base) for base in approved):
+            raise CollectorError("gitdir_outside_roots")
+
+
+def collect_facts(
+    root: Path, *, git: str = "git", allowed_roots: Sequence[Path] | None = None
+) -> RepoFacts:
+    """Read-only repo facts for an already-approved root (see `resolve_within`).
+
+    With `allowed_roots`, the repository git actually reads (its git directory and, for a linked
+    worktree, the main repository) must also sit inside them.
+    """
     keys = _require_inert_config(git, root)
+    if allowed_roots is not None:
+        _require_git_dirs_inside(git, root, allowed_roots)
     autocrlf = None if "core.autocrlf" in keys else _inherited_autocrlf(git)
     status = _run_git(
         git,

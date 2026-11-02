@@ -121,8 +121,8 @@ async def test_a_cookie_replayed_to_an_unlisted_host_is_refused(clock: Clock) ->
 async def test_a_tampered_cookie_is_unauthorized(client: httpx.AsyncClient) -> None:
     await login(client)
     good = client.cookies[SESSION_COOKIE]
-    expires, _, _signature = good.partition(".")
-    client.cookies.set(SESSION_COOKIE, f"{int(expires) + 99999}.deadbeef")
+    generation, expires, _signature = good.split(".")
+    client.cookies.set(SESSION_COOKIE, f"{generation}.{int(expires) + 99999}.deadbeef")
     assert (await client.get("/read")).status_code == 401
 
 
@@ -146,9 +146,53 @@ async def test_rotating_the_owner_token_ends_every_session(clock: Clock) -> None
 
 async def test_logging_out_clears_the_cookie(client: httpx.AsyncClient) -> None:
     await login(client)
-    response = await client.delete("/session")
+    response = await client.delete("/session", headers={"X-SIVART-CSRF": "1"})
     assert response.status_code == 200
     assert f'{SESSION_COOKIE}=""' in response.headers["set-cookie"]
+
+
+async def test_logging_out_ends_a_copied_cookie_too(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as browser:
+        await login(browser)
+        copied = browser.cookies[SESSION_COOKIE]
+        assert (await browser.delete("/session", headers={"X-SIVART-CSRF": "1"})).status_code == 200
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", cookies={SESSION_COOKIE: copied}
+    ) as thief:
+        assert (await thief.get("/read")).status_code == 401
+
+
+async def test_signing_in_again_after_logging_out_works(client: httpx.AsyncClient) -> None:
+    await login(client)
+    await client.delete("/session", headers={"X-SIVART-CSRF": "1"})
+    assert (await login(client)).status_code == 200
+    assert (await client.get("/read")).status_code == 200
+
+
+async def test_logging_out_needs_a_valid_session_so_it_cannot_be_used_to_lock_the_owner_out(
+    clock: Clock,
+) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as owner:
+        await login(owner)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as stranger:
+            attempt = await stranger.delete("/session", headers={"X-SIVART-CSRF": "1"})
+        assert attempt.status_code == 401
+        assert (await owner.get("/read")).status_code == 200  # the owner's session survived
+
+
+async def test_a_bearer_client_can_end_all_sessions(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as browser:
+        await login(browser)
+        cookie = browser.cookies[SESSION_COOKIE]
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as script:
+        assert (await script.delete("/session", headers=BEARER)).status_code == 200
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", cookies={SESSION_COOKIE: cookie}
+    ) as replay:
+        assert (await replay.get("/read")).status_code == 401
 
 
 async def test_bad_logins_lock_the_client_out_even_for_the_right_token(clock: Clock) -> None:

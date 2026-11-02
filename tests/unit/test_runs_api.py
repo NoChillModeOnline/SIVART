@@ -15,11 +15,11 @@ from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.runs import build_runs_router
 from packages.runs.memory import InMemoryRunStore
 from packages.runs.service import RunService
-from packages.runtime.fake import FakeProvider
 from packages.runtime.provider import ModelProvider
 from packages.runtime.router import Selection
 from packages.skills import project_status
 from packages.skills.registry import SkillRegistry
+from tests.fakes import FakeProvider
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -262,3 +262,13 @@ async def test_the_request_budget_returns_429_with_retry_after(tmp_path: Path, r
         limited = await client.get("/runs", headers=AUTH)
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) >= 1
+
+
+async def test_an_artifact_whose_file_was_pruned_is_a_404(env: Env) -> None:
+    run_id = await _start(env)
+    await _work(env)
+    detail = (await env.client.get(f"/runs/{run_id}", headers=AUTH)).json()
+    first = detail["artifacts"][0]
+    (env.artifacts / first["relpath"]).unlink()
+
+    assert (await env.client.get(f"/artifacts/{first['id']}", headers=AUTH)).status_code == 404

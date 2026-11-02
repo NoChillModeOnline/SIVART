@@ -10,10 +10,10 @@ from packages.runs.memory import InMemoryRunStore
 from packages.runs.models import EventKind, NewRun, RunRecord, RunStatus
 from packages.runs.service import RunService
 from packages.runs.worker import run_worker
-from packages.runtime.fake import FakeProvider
 from packages.runtime.router import Selection
 from packages.skills import project_status
 from packages.skills.registry import SkillRegistry
+from tests.fakes import FakeProvider
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 _GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -162,3 +162,37 @@ async def test_the_worker_recovers_orphans_before_taking_new_work(
     await _wait_for(store, orphan.id, RunStatus.FAILED)
     stop.set()
     await asyncio.wait_for(worker, timeout=5)
+
+
+async def test_a_second_worker_refuses_to_start_and_leaves_running_runs_alone(
+    tmp_path: Path, repo: Path
+) -> None:
+    store = InMemoryRunStore()
+    service = _service(tmp_path, repo, store)
+    held = await store.acquire_worker_lock()  # the first worker, in the middle of a run
+    assert held is not None
+    live = await service.start("project-status", {"root": str(repo)}, requested_by="owner")
+    assert await store.claim_next(NOW) is not None
+
+    started = await run_worker(
+        store=store, service=service, clock=lambda: NOW, stop=asyncio.Event(), poll_seconds=0.01
+    )
+
+    assert started is False
+    untouched = await store.get(live.id)
+    assert untouched is not None
+    assert untouched.status is RunStatus.RUNNING  # not failed as an "orphan"
+    await held()
+
+
+async def test_the_lock_is_released_when_the_worker_stops(tmp_path: Path, repo: Path) -> None:
+    store = InMemoryRunStore()
+    stop = asyncio.Event()
+    stop.set()
+    service = _service(tmp_path, repo, store)
+
+    assert await run_worker(store=store, service=service, clock=lambda: NOW, stop=stop) is True
+
+    release = await store.acquire_worker_lock()
+    assert release is not None
+    await release()

@@ -142,8 +142,8 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
   hosted-model path for runs is absent (the `/propose` route still supports Anthropic).
 - Cancelling a run stops the skill, but a `git` command already started is allowed to finish (20 second limit).
 - The owner API uses one static token. Rate limiting and a failed-token lockout exist (per process); keep the
-  API bound to localhost. Browser sessions are a signed cookie derived from that token, so rotating the token
-  ends every session.
+  API bound to localhost. Browser sessions are a signed cookie derived from that token: rotating the token,
+  signing out, or restarting the API ends every session.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
   setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.

@@ -5,6 +5,8 @@ const REASONS: Record<string, string> = {
     "That folder is not inside an approved root. Add it to REPO_ROOTS and restart the worker.",
   unsafe_repo_config:
     "This repository's git config can run programs (a filter, diff tool or credential helper), so SIVART refused to read it.",
+  gitdir_outside_roots:
+    "This folder's git data lives outside the approved roots (a linked worktree or a redirected .git). Approve the folder that holds the real repository.",
   not_a_git_repo: "That folder is not a git repository.",
   git_unavailable: "git could not be started on this machine.",
   git_timeout: "git took too long to answer.",

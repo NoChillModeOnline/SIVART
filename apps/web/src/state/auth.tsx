@@ -34,6 +34,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     try {
       await api.logout();
+    } catch {
+      // The session was already over, or the API is down: the page signs out either way.
     } finally {
       setState("out");
     }

@@ -64,6 +64,8 @@ def _usage_dict(recorded: list[Usage]) -> dict[str, Any]:
     if not recorded:
         return {"measured": False, "note": "no model used"}
     last = recorded[-1]
+    if not last.measured:
+        return {"measured": False, "note": "a model was used but its usage was not measured"}
     return {
         "input_tokens": last.input_tokens,
         "output_tokens": last.output_tokens,

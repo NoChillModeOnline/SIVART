@@ -1,9 +1,10 @@
 import asyncio
+from contextlib import aclosing
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from packages.runtime.provider import ProviderError
+from packages.runtime.provider import ProviderError, Usage
 from packages.skills.collector import RepoFacts, collect_facts
 from packages.skills.manifest import SkillManifest
 from packages.skills.paths import resolve_within
@@ -67,16 +68,25 @@ async def _summarise(
         return _template_summary(facts), "template", None
     user = f"Repository facts (data):\n```json\n{facts.model_dump_json(indent=2)}\n```"
     parts: list[str] = []
+    kept = 0
     try:
-        async for event in ctx.provider.stream(SYSTEM_PROMPT, user):
-            if event.kind == "text":
-                parts.append(event.text)
-                await ctx.on_text(event.text)
-            elif event.usage is not None:
-                ctx.record_usage(event.usage)
+        # aclosing: stopping early must close the provider's connection, not leave it streaming.
+        async with aclosing(ctx.provider.stream(SYSTEM_PROMPT, user)) as stream:
+            async for event in stream:
+                if event.kind == "text":
+                    piece = event.text[: MAX_SUMMARY_CHARS - kept]
+                    if piece:
+                        parts.append(piece)
+                        kept += len(piece)
+                        await ctx.on_text(piece)  # each piece is a permanent event row
+                    if kept >= MAX_SUMMARY_CHARS:
+                        ctx.record_usage(Usage(measured=False))  # cut off: usage never arrived
+                        break
+                elif event.usage is not None:
+                    ctx.record_usage(event.usage)
     except ProviderError as exc:
         return _template_summary(facts), "template", exc.reason
-    text = "".join(parts).strip()[:MAX_SUMMARY_CHARS]
+    text = "".join(parts).strip()
     if not text:
         return _template_summary(facts), "template", "empty_reply"
     return text, "model", None
@@ -84,7 +94,7 @@ async def _summarise(
 
 async def run_project_status(args: ProjectStatusInput, ctx: SkillContext) -> ProjectStatusReport:
     root = resolve_within(args.root, ctx.roots)
-    facts = await asyncio.to_thread(collect_facts, root)
+    facts = await asyncio.to_thread(collect_facts, root, allowed_roots=ctx.roots)
     summary, source, reason = await _summarise(facts, ctx)
     return ProjectStatusReport(
         root_name=root.name,

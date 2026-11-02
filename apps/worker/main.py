@@ -50,11 +50,13 @@ async def serve(settings: Settings) -> int:
             loop.add_signal_handler(getattr(signal, name), stop.set)
     log.info("worker.serving", **startup_report(settings))
     try:
-        await run_worker(store=runtime.store, service=runtime.service, clock=utc_now, stop=stop)
+        ran = await run_worker(
+            store=runtime.store, service=runtime.service, clock=utc_now, stop=stop
+        )
     finally:
         await runtime.aclose()
         await engine.dispose()
-    return 0
+    return 0 if ran else 3  # 3: another worker already holds the lock
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
@@ -24,7 +25,6 @@ class EventKind(StrEnum):
     STATUS = "status"
     COMMENTARY = "commentary"
     ARTIFACT = "artifact"
-    USAGE = "usage"
     ERROR = "error"
 
 
@@ -98,6 +98,14 @@ class RunStore(Protocol):
 
     async def list_started(self) -> list[RunRecord]:
         """Runs a worker has taken and not finished: running or cancelling."""
+        ...
+
+    async def acquire_worker_lock(self) -> Callable[[], Awaitable[None]] | None:
+        """Take the one-worker lock, or None if another worker holds it. Call the result to release.
+
+        Startup recovery fails every run left started, which is only right if no other worker is
+        alive, so a worker must hold this lock before it recovers or claims anything.
+        """
         ...
 
     async def claim_next(self, now: datetime) -> RunRecord | None:

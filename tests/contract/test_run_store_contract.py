@@ -243,3 +243,15 @@ async def test_list_started_returns_only_running_and_cancelling_runs(store: RunS
 
     assert started == {running.id: RunStatus.RUNNING, asking.id: RunStatus.CANCELLING}
     assert queued.id not in started
+
+
+async def test_only_one_worker_can_hold_the_lock_at_a_time(store: RunStore) -> None:
+    release_first = await store.acquire_worker_lock()
+    assert release_first is not None
+    assert await store.acquire_worker_lock() is None
+
+    await release_first()
+
+    release_again = await store.acquire_worker_lock()
+    assert release_again is not None
+    await release_again()

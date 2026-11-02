@@ -1,5 +1,6 @@
 """In-memory RunStore for unit tests and single-process use. Same contract as the SQL store."""
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -22,6 +23,7 @@ class InMemoryRunStore:
         self._runs: dict[UUID, RunRecord] = {}
         self._events: dict[UUID, list[RunEvent]] = {}
         self._artifacts: dict[UUID, ArtifactRecord] = {}
+        self._worker_locked = False
 
     async def create(self, run: NewRun) -> RunRecord:
         record = RunRecord(**run.model_dump(), status=RunStatus.QUEUED)
@@ -35,6 +37,16 @@ class InMemoryRunStore:
     async def list_recent(self, limit: int = 50) -> list[RunRecord]:
         ordered = sorted(self._runs.values(), key=lambda r: r.created_at, reverse=True)
         return ordered[:limit]
+
+    async def acquire_worker_lock(self) -> Callable[[], Awaitable[None]] | None:
+        if self._worker_locked:
+            return None
+        self._worker_locked = True
+
+        async def release() -> None:
+            self._worker_locked = False
+
+        return release
 
     async def list_started(self) -> list[RunRecord]:
         started = {RunStatus.RUNNING, RunStatus.CANCELLING}

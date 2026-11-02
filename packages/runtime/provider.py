@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -35,4 +35,5 @@ class ModelProvider(Protocol):
     name: str
     is_model: bool
 
-    def stream(self, system: str, user: str) -> AsyncIterator[ProviderEvent]: ...
+    # An async generator, so a caller that stops reading early can close it (and the connection).
+    def stream(self, system: str, user: str) -> AsyncGenerator[ProviderEvent]: ...

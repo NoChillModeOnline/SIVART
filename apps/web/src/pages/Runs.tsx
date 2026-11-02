@@ -30,11 +30,13 @@ function ArtifactViewer({ artifact }: { artifact: Artifact }) {
     try {
       setText(await api.artifactText(artifact.id));
     } catch (caught: unknown) {
-      setError(
-        caught instanceof ApiError && caught.detail === "artifact_modified"
-          ? "This file changed after it was saved, so it will not be shown."
-          : "Could not load this file.",
-      );
+      if (caught instanceof ApiError && caught.detail === "artifact_modified") {
+        setError("This file changed after it was saved, so it will not be shown.");
+      } else if (caught instanceof ApiError && caught.status === 404) {
+        setError("This file was removed to save space. The run record and its hash are kept.");
+      } else {
+        setError("Could not load this file.");
+      }
     }
   };
 

@@ -57,7 +57,9 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 - Skills (`packages/skills`) and runs (`packages/runs`, `packages/runtime`): a skill is registered explicitly in
   code with a `SkillManifest` (input model forbids extras; external effects require approval). Only `RunService`
   executes skills, and only the worker (`apps.worker.main --serve`) calls it; the API starts, watches and cancels
-  runs. Skills read only through `resolve_within` and `collect_facts`; never run a shell, and route any write or send
+  runs. Only one worker may run: it takes a Postgres advisory lock before recovering orphans, which fail every
+  started run. Skills read only through `resolve_within` and `collect_facts` (which also checks the git directory is
+  inside the approved roots); never run a shell, and route any write or send
   through `ActionGate`. Model output reaches a run only as `summary` text and `model`-tagged events; give the model no
   tools. Record failures as a reason code plus exception type, never messages, paths or prompts. The collector
   refuses repos whose local git config can name a program; widen its allowlist only with a test that the key is inert.

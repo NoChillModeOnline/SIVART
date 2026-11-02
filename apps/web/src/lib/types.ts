@@ -75,7 +75,7 @@ export interface ProviderStatus {
   reason: string;
 }
 
-export type EventKind = "status" | "commentary" | "artifact" | "usage" | "error";
+export type EventKind = "status" | "commentary" | "artifact" | "error";
 
 export interface RunEventView {
   seq: number;

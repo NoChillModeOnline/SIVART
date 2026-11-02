@@ -3,7 +3,7 @@ import type { EventKind, RunEventView } from "./types";
 
 export type Connection = "idle" | "connecting" | "live" | "reconnecting" | "ended" | "lost";
 
-const KINDS: EventKind[] = ["status", "commentary", "artifact", "usage", "error"];
+const KINDS: EventKind[] = ["status", "commentary", "artifact", "error"];
 
 /** Add an event unless its sequence number is already present; keep the list ordered. */
 export function mergeEvent(events: RunEventView[], incoming: RunEventView): RunEventView[] {

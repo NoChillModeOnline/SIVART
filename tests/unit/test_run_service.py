@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict
 from packages.runs.memory import InMemoryRunStore
 from packages.runs.models import EventKind, EventSource, RunRecord, RunStatus
 from packages.runs.service import InvalidRunInputError, RunService, UnknownSkillError
-from packages.runtime.fake import FakeProvider
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.provider import ModelProvider
 from packages.runtime.router import Selection
@@ -20,6 +19,7 @@ from packages.skills import project_status
 from packages.skills.manifest import SkillManifest
 from packages.skills.registry import SkillContext, SkillRegistry
 from packages.tools.registry import RiskTier
+from tests.fakes import FakeProvider
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 _GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]

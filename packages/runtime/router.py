@@ -1,3 +1,5 @@
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
@@ -21,3 +23,28 @@ async def select_provider(*, client: httpx.AsyncClient, ollama_model: str | None
     if await ollama.available():
         return Selection(ollama, "ollama_available")
     return Selection(NoModelProvider(), "ollama_unavailable")
+
+
+def cache_selection(
+    select: Callable[[], Awaitable[Selection]],
+    *,
+    ttl_seconds: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[], Awaitable[Selection]]:
+    """Reuse a selection for `ttl_seconds`, so a polling GUI does not ask Ollama on every request.
+
+    A stale answer is safe: if the model went away, the run's stream fails and the skill falls
+    back to its template. A probe that raises is not cached.
+    """
+    cached: tuple[float, Selection] | None = None
+
+    async def select_cached() -> Selection:
+        nonlocal cached
+        now = clock()
+        if cached is not None and now - cached[0] < ttl_seconds:
+            return cached[1]
+        selection = await select()
+        cached = (now, selection)
+        return selection
+
+    return select_cached

@@ -20,7 +20,6 @@ class SkillManifest(BaseModel):
     risk_tier: RiskTier
     approval_required: bool
     timeout_seconds: int = Field(gt=0, le=3600)
-    max_cost_usd: float | None = Field(default=None, ge=0)
     schedulable: bool = False
 
     @field_validator("input_model")
@@ -45,7 +44,6 @@ class SkillManifest(BaseModel):
             "risk_tier": self.risk_tier.value,
             "approval_required": self.approval_required,
             "timeout_seconds": self.timeout_seconds,
-            "max_cost_usd": self.max_cost_usd,
             "schedulable": self.schedulable,
             "input_schema": self.input_model.model_json_schema(),
             "output_schema": self.output_model.model_json_schema(),

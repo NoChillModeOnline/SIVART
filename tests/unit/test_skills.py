@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from packages.runtime.fake import FakeProvider
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.provider import ModelProvider
 from packages.skills.manifest import SkillManifest
@@ -19,6 +18,7 @@ from packages.skills.project_status import (
 )
 from packages.skills.registry import DuplicateSkillError, SkillContext, SkillRegistry
 from packages.tools.registry import RiskTier
+from tests.fakes import FakeProvider
 
 _GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
 

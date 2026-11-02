@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 
 from packages.runtime.provider import ProviderEvent
 
@@ -9,6 +9,6 @@ class NoModelProvider:
     name = "none"
     is_model = False
 
-    async def stream(self, system: str, user: str) -> AsyncIterator[ProviderEvent]:
+    async def stream(self, system: str, user: str) -> AsyncGenerator[ProviderEvent]:
         return
         yield  # pragma: no cover - makes this an async generator that yields nothing

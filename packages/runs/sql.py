@@ -1,5 +1,6 @@
 """Postgres-backed RunStore. Each call runs in its own short transaction."""
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,8 @@ from packages.runs.models import (
 )
 
 _FINISHABLE = (RunStatus.RUNNING.value, RunStatus.CANCELLING.value)
+_TRY_LOCK = "SELECT pg_try_advisory_lock(hashtext('sivart-worker'))"
+_UNLOCK = "SELECT pg_advisory_unlock(hashtext('sivart-worker'))"
 
 
 class SqlRunStore:
@@ -46,6 +49,24 @@ class SqlRunStore:
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).mappings().all()
         return [RunRecord.model_validate(dict(row)) for row in rows]
+
+    async def acquire_worker_lock(self) -> Callable[[], Awaitable[None]] | None:
+        """An advisory lock lives as long as its connection, so one is kept open until release."""
+        connection = await self._engine.connect()
+        taken = (await connection.execute(text(_TRY_LOCK))).scalar_one()
+        await connection.commit()  # end the transaction; the session-level lock stays
+        if not taken:
+            await connection.close()
+            return None
+
+        async def release() -> None:
+            try:
+                await connection.execute(text(_UNLOCK))
+                await connection.commit()
+            finally:
+                await connection.close()
+
+        return release
 
     async def list_started(self) -> list[RunRecord]:
         statement = select(runs_table).where(runs_table.c.status.in_(_FINISHABLE))

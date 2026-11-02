@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
@@ -52,7 +52,7 @@ class OllamaProvider:
         names = {m.name for m in tags.models}
         return self.model in names or f"{self.model}:latest" in names
 
-    async def stream(self, system: str, user: str) -> AsyncIterator[ProviderEvent]:
+    async def stream(self, system: str, user: str) -> AsyncGenerator[ProviderEvent]:
         payload: dict[str, Any] = {
             "model": self.model,
             "stream": True,
