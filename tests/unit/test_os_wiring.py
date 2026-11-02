@@ -83,3 +83,12 @@ async def test_api_routes_win_over_static_files(dist: Path) -> None:
 def test_a_missing_gui_build_is_not_an_error(tmp_path: Path) -> None:
     create_app(make(web_dist=str(tmp_path / "does-not-exist")), checks=[])
     assert issubclass(SpaStaticFiles, object)
+
+
+async def test_unknown_routes_stay_404_for_every_method_when_the_gui_is_mounted(dist: Path) -> None:
+    app = create_app(make(web_dist=str(dist)), checks=[])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for method in ("GET", "POST", "PUT", "DELETE", "PATCH"):
+            response = await client.request(method, "/propose")
+            assert response.status_code == 404, method

@@ -3,8 +3,9 @@
 **S**trategic **I**ntelligence, **V**irtual **A**utomation, **R**easoning & **T**echnology.
 
 SIVART is intended to become an approval-gated personal AI chief of staff and automation platform.
-This repository is at the **development-foundation stage**: a verified local environment, a minimal
-API/worker/bot skeleton, and quality tooling. No model calls, external actions or autonomous behavior exist yet.
+It has an approval-gated policy core, a local-first **web GUI** (SIVART OS) that starts and watches skill runs,
+and a read-only `project-status` skill. No external actions or autonomous behavior exist yet; see
+[docs/sivart-os.md](docs/sivart-os.md) for how the GUI, skills, runs and worker fit together.
 
 ## Architecture at this stage
 
@@ -12,25 +13,36 @@ API/worker/bot skeleton, and quality tooling. No model calls, external actions o
             ┌────────────┐   /health/live, /health/ready
  client ───▶│  apps/api  │──────────────┐
             └────────────┘              ▼
- apps/worker (startup check only)   ┌──────────┐  ┌───────┐
+ apps/web (React + Vite, built to static files, served by apps/api at /)
+ apps/worker --serve (claims queued runs)┌──────────┐  ┌───────┐
  apps/discord_bot (refuses w/o token)│ Postgres │  │ Redis │   (Docker Compose, localhost-only ports)
- apps/web (placeholder)              │ +pgvector│  └───────┘
+                                     │ +pgvector│  └───────┘
                                      └──────────┘
  packages/core           typed settings, health-check abstractions
  packages/observability  structlog JSON logging with secret redaction, OpenTelemetry (off by default)
- packages/{orchestrator,policy,tools,integrations,memory,models}  empty, reserved for later milestones
+ packages/policy,tools   approval gate, executor, tool registry (the only path to a side effect)
+ packages/models         propose-only model backends (Anthropic, Ollama)
+ packages/skills         skill manifests, path guard, read-only repo fact collector, project-status
+ packages/runtime        model providers (Ollama, no-model fallback) and a local-only router
+ packages/runs           run, event and artifact storage, RunService, worker loop
+ packages/{orchestrator,integrations,memory}  empty, reserved for later milestones
 ```
 
-Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy (async) + asyncpg, Redis, structlog, OpenTelemetry.
-Ollama is optional local inference only; no models are downloaded by setup.
+Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy (async) + asyncpg, Redis, structlog, OpenTelemetry;
+React, Vite and Tailwind for the GUI. Ollama is optional local inference only; no models are downloaded by setup.
 
 ## Prerequisites
 
-- macOS on Apple Silicon (developed on a MacBook Air M4, 24 GB)
+- macOS on Apple Silicon (developed on a MacBook Air M4, 24 GB), or Windows 11 (see below)
 - [uv](https://docs.astral.sh/uv/) (Python 3.12 is installed by `make setup`)
 - Docker Desktop (Compose v2) with roughly 6-8 GB of memory allocated
-- Node.js 22+ (only for the future Next.js control panel)
+- Node.js 22+ and npm, to build the GUI (`apps/web`)
 - Git; optionally the `code`/`cursor` shell command
+
+**Windows 11:** `make` is not installed by default, so run the underlying commands from the Makefile with
+`uv run` (for example `uv run ruff check .`, `uv run pyright`, `uv run pytest`). `tzdata` is installed for you
+(Windows has no IANA time zone database). Python file modes do not apply on Windows, so `.env` is not mode 600
+there: keep it in a folder only your account can read.
 
 ## Setup
 
@@ -77,6 +89,20 @@ make services-down                                     # stop; data volumes are 
 The `api`, `worker`, `discord_bot` and `web` services in `compose.yaml` are placeholders behind the `app`
 profile and are not started by default.
 
+### The GUI (SIVART OS)
+
+```bash
+cd apps/web && npm ci && npm run build      # builds apps/web/dist; the API serves it at http://127.0.0.1:8000/
+uv run uvicorn apps.api.main:create_app --factory       # needs DATABASE_URL and OWNER_API_TOKEN
+uv run python -m apps.worker.main --serve               # a second process: it executes queued runs
+```
+
+Set `REPO_ROOTS` (folders separated like `PATH`, `;` on Windows) in `.env`: skills may read only inside those
+folders, and with it empty every run is refused. Sign in with the `OWNER_API_TOKEN` value. `OLLAMA_MODEL` makes
+runs use a local model; without it a run still succeeds with a deterministic summary and says so. For GUI
+development run `npm run dev` in `apps/web` (port 5173, proxied to the API on 8000). Tests: `npm test`,
+`npm run typecheck`.
+
 ## Quality commands
 
 | Command | What it does |
@@ -107,14 +133,17 @@ secret scan, dependency audit, dependency review (pull requests) and Compose val
 
 - One tool exists: `notes.create`, an internal write to the local database. No tool has an external effect, so
   nothing can act outside this machine, and the approval path is exercised only by tests.
-- Executing an approved request spends the approval even if the tool then fails; a retry needs a new approval.
-- Encrypted arguments are dropped when a request is consumed, denied or expired, but a request that simply goes
-  stale keeps them until something touches it (there is no background sweeper yet).
 - Single-use tracking of authorized actions is per process and in memory; run one API process.
-- No model calls or memory. The worker only performs a startup check; the Discord bot never connects;
-  `apps/web` is empty.
-- The owner API uses one static token and has no rate limiting or lockout; keep the API bound to localhost.
-  Only the owner submits tool calls; no model proposes them yet.
+- Skills do not go through the approval gate yet: the one skill, `project-status`, is read-only and needs no
+  approval. A skill that writes or sends must be wired to `ActionGate` before it is registered.
+- The GUI's approvals, automations, memory, research, content and settings pages are not built; the sidebar marks
+  them Deferred. There is no scheduler yet: runs start only from the GUI.
+- The model only writes a summary sentence. It gets no tools. The Claude Agent SDK adapter is not built, so the
+  hosted-model path for runs is absent (the `/propose` route still supports Anthropic).
+- Cancelling a run stops the skill, but a `git` command already started is allowed to finish (20 second limit).
+- The owner API uses one static token. Rate limiting and a failed-token lockout exist (per process); keep the
+  API bound to localhost. Browser sessions are a signed cookie derived from that token, so rotating the token
+  ends every session.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
   setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
@@ -194,7 +223,7 @@ wrongly do. Rerun it whenever you change the model, the system prompt or a tool 
 
 ## Next milestone
 
-Put the proposer inside an orchestrator (LangGraph) whose only capability is proposing `ToolCall`s to the gate,
-with evals for refusals and prompt-injection attempts, plus the housekeeping the gate still lacks: a sweeper that
-persists expiry and clears stale ciphertext, rate limiting on the owner API, and the first approval-requiring
-tool (which needs an external-effect design review before it is built).
+Approvals in the GUI (over the existing owner API and `ActionGate`), then memory search over an approved vault
+folder and the remaining starter skills, then a scheduler that creates runs through the same `RunService`. The
+Claude Agent SDK adapter waits for an `ANTHROPIC_API_KEY`; the SDK must not be used with a claude.ai login. Any skill
+with an external effect needs a design review before it is built.

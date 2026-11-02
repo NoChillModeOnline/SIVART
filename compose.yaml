@@ -98,7 +98,7 @@ services:
   web:
     <<: *app-base
     image: node:24-alpine # multi-arch incl. linux/arm64
-    command: ["node", "-e", "console.log('web placeholder: Next.js control panel not built yet')"]
+    command: ["node", "-e", "console.log('web placeholder: the GUI is built from apps/web and served by the API')"]
     ports:
       - "127.0.0.1:3000:3000"
     mem_limit: 512m

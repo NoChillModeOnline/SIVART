@@ -28,7 +28,8 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 
 ## Layout
 
-- `apps/` runnable services (`api`, `worker`, `discord_bot`, `web`); `packages/` shared libraries.
+- `apps/` runnable services (`api`, `worker`, `discord_bot`, `web`); `packages/` shared libraries. See
+  `docs/sivart-os.md` for the GUI, skills and runs, and `docs/adr/` for why they differ from the original brief.
 - `packages/core` settings and health checks; `packages/observability` logging and tracing.
 - `packages/tools` tool registry and call validation; `packages/policy` engine, approvals, `ActionGate`,
   Postgres stores. Only `ActionGate` may produce an `AuthorizedAction`; executors must accept nothing else.
@@ -53,6 +54,16 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 - Every owner route is guarded by `owner_guard` with the shared limiters from `build_limits()` in
   `apps/api/main.py` (failed-auth lockout plus a request budget). A new owner router must take `failures` and
   `requests` and pass them to `owner_guard`, and `create_app` must wire it; test the 429 path.
+- Skills (`packages/skills`) and runs (`packages/runs`, `packages/runtime`): a skill is registered explicitly in
+  code with a `SkillManifest` (input model forbids extras; external effects require approval). Only `RunService`
+  executes skills, and only the worker (`apps.worker.main --serve`) calls it; the API starts, watches and cancels
+  runs. Skills read only through `resolve_within` and `collect_facts`; never run a shell, and route any write or send
+  through `ActionGate`. Model output reaches a run only as `summary` text and `model`-tagged events; give the model no
+  tools. Record failures as a reason code plus exception type, never messages, paths or prompts. The collector
+  refuses repos whose local git config can name a program; widen its allowlist only with a test that the key is inert.
+- GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
+  tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
+  `npm test` and `npm run build`, and look at the result in a real browser before calling UI work done.
 - Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
   local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
   prompt, the tool descriptions or the model, and add a case for every real failure you find.
