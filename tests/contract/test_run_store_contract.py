@@ -229,3 +229,17 @@ async def test_artifacts_are_listed_per_run_in_creation_order(store: RunStore) -
     assert await store.list_artifacts(other.id) == []
     assert await store.get_artifact(first.id) == first
     assert await store.get_artifact(uuid4()) is None
+
+
+async def test_list_started_returns_only_running_and_cancelling_runs(store: RunStore) -> None:
+    running = await store.create(new_run(0))
+    assert await store.claim_next(NOW) is not None  # claims `running`, the oldest
+    asking = await store.create(new_run(1))
+    assert await store.claim_next(NOW) is not None  # claims `asking`
+    await store.request_cancel(asking.id, NOW)
+    queued = await store.create(new_run(2))
+
+    started = {r.id: r.status for r in await store.list_started()}
+
+    assert started == {running.id: RunStatus.RUNNING, asking.id: RunStatus.CANCELLING}
+    assert queued.id not in started

@@ -47,6 +47,12 @@ class SqlRunStore:
             rows = (await connection.execute(statement)).mappings().all()
         return [RunRecord.model_validate(dict(row)) for row in rows]
 
+    async def list_started(self) -> list[RunRecord]:
+        statement = select(runs_table).where(runs_table.c.status.in_(_FINISHABLE))
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [RunRecord.model_validate(dict(row)) for row in rows]
+
     async def claim_next(self, now: datetime) -> RunRecord | None:
         """One UPDATE over a SKIP LOCKED subquery: concurrent workers never claim the same run."""
         oldest = (

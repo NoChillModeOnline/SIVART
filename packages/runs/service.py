@@ -174,6 +174,17 @@ class RunService:
             run.id, status=RunStatus.SUCCEEDED, now=self._clock(), usage=_usage_dict(recorded)
         )
 
+    async def recover_orphans(self) -> int:
+        """Fail runs a dead worker left started. Call once at worker start, before claiming work.
+
+        One worker runs at a time, so anything still started at startup has no live owner. Events
+        are written before the run turns terminal, as in `execute`, so streams end cleanly.
+        """
+        orphans = await self._store.list_started()
+        for run in orphans:
+            await self._fail(run.id, "worker_restarted", "WorkerRestarted", [])
+        return len(orphans)
+
     async def _run_handler(
         self, run_id: UUID, handler: Awaitable[BaseModel], limit_seconds: int
     ) -> BaseModel:

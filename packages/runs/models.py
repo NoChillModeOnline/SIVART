@@ -96,6 +96,10 @@ class RunStore(Protocol):
 
     async def list_recent(self, limit: int = 50) -> list[RunRecord]: ...
 
+    async def list_started(self) -> list[RunRecord]:
+        """Runs a worker has taken and not finished: running or cancelling."""
+        ...
+
     async def claim_next(self, now: datetime) -> RunRecord | None:
         """Oldest queued run -> running, or None. Safe against concurrent workers."""
         ...

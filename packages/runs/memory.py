@@ -36,6 +36,10 @@ class InMemoryRunStore:
         ordered = sorted(self._runs.values(), key=lambda r: r.created_at, reverse=True)
         return ordered[:limit]
 
+    async def list_started(self) -> list[RunRecord]:
+        started = {RunStatus.RUNNING, RunStatus.CANCELLING}
+        return [r for r in self._runs.values() if r.status in started]
+
     async def claim_next(self, now: datetime) -> RunRecord | None:
         queued = [r for r in self._runs.values() if r.status is RunStatus.QUEUED]
         if not queued:

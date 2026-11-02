@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 
 import httpx
 import structlog
@@ -14,8 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from apps.api.actions import build_actions_router
 from apps.api.approvals import build_approvals_router
+from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
 from apps.api.ratelimit import SlidingWindowLimiter
+from apps.api.runs import build_runs_router
+from apps.api.session import SessionSigner
+from apps.api.spa import SpaStaticFiles
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
@@ -30,6 +35,7 @@ from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
 from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
+from packages.runs.wiring import build_run_runtime
 from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
 from packages.tools.registry import ToolRegistry
 
@@ -40,6 +46,7 @@ RATE_WINDOW_SECONDS = 60.0
 AUTH_FAILURE_LIMIT = 5  # bad tokens per client per window before a lockout
 OWNER_REQUEST_LIMIT = 60  # /approvals and /actions requests per client per window
 PROPOSE_REQUEST_LIMIT = 10  # /propose requests per client per window
+RUN_REQUEST_LIMIT = 240  # GUI polling: /skills, /runs, /session, /status, /artifacts per window
 SWEEP_INTERVAL_SECONDS = 300.0  # how stale an unused approval's ciphertext can get
 
 Closer = Callable[[], Awaitable[None]]
@@ -70,6 +77,7 @@ class Limits:
     failures: SlidingWindowLimiter  # bad tokens, per client, across every owner route
     owner_requests: SlidingWindowLimiter  # /approvals and /actions together
     propose_requests: SlidingWindowLimiter  # /propose spends model time (or money)
+    run_requests: SlidingWindowLimiter  # the GUI's run, session and artifact routes
 
 
 def build_limits() -> Limits:
@@ -80,6 +88,7 @@ def build_limits() -> Limits:
         failures=limiter(AUTH_FAILURE_LIMIT),
         owner_requests=limiter(OWNER_REQUEST_LIMIT),
         propose_requests=limiter(PROPOSE_REQUEST_LIMIT),
+        run_requests=limiter(RUN_REQUEST_LIMIT),
     )
 
 
@@ -142,6 +151,44 @@ def _mount_owner_api(
         )
     )
     return database, store
+
+
+def _mount_runs_api(
+    app: FastAPI, settings: Settings, limits: Limits, database: AsyncEngine
+) -> Closer | None:
+    """Serve the GUI's session and run routes. They start and watch runs; a worker executes them."""
+    owner_token = settings.owner_api_token
+    if owner_token is None:
+        return None
+    runtime = build_run_runtime(settings, database)
+    signer = SessionSigner(
+        owner_token, ttl=timedelta(minutes=settings.session_ttl_minutes), clock=utc_now
+    )
+    hosts = settings.allowed_host_list
+    app.include_router(
+        build_session_router(
+            owner_token,
+            signer,
+            allowed_hosts=hosts,
+            failures=limits.failures,
+            requests=limits.run_requests,
+        )
+    )
+    app.include_router(
+        build_runs_router(
+            service=runtime.service,
+            store=runtime.store,
+            registry=runtime.registry,
+            artifact_root=settings.artifact_root,
+            select_provider=runtime.select_provider,
+            owner_token=owner_token,
+            sessions=signer,
+            allowed_hosts=hosts,
+            failures=limits.failures,
+            requests=limits.run_requests,
+        )
+    )
+    return runtime.aclose
 
 
 def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Proposer, Closer] | None:
@@ -226,6 +273,9 @@ def create_app(
     if owner_api is not None:
         databases.append(owner_api[0])
         sweeps.append(owner_api[1])
+        close_runs = _mount_runs_api(app, settings, limits, owner_api[0])
+        if close_runs is not None:
+            closers.append(close_runs)
     close_proposer = _mount_proposer(app, settings, limits)
     if close_proposer is not None:
         closers.append(close_proposer)
@@ -245,5 +295,9 @@ def create_app(
             status_code=200 if healthy else 503,
             content={"status": "ready" if healthy else "unavailable", "checks": statuses},
         )
+
+    if (settings.web_dist / "index.html").is_file():
+        # Last, so every API route above wins over a static file of the same name.
+        app.mount("/", SpaStaticFiles(directory=settings.web_dist, html=True), name="gui")
 
     return app
