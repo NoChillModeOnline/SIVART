@@ -1,0 +1,211 @@
+"""Postgres-backed RunStore. Each call runs in its own short transaction."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, insert, select, text, update
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from packages.runs.db import artifacts_table, run_events_table, runs_table
+from packages.runs.models import (
+    TERMINAL,
+    ArtifactRecord,
+    EventKind,
+    EventSource,
+    NewRun,
+    RunEvent,
+    RunRecord,
+    RunStatus,
+)
+
+_FINISHABLE = (RunStatus.RUNNING.value, RunStatus.CANCELLING.value)
+
+
+class SqlRunStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def create(self, run: NewRun) -> RunRecord:
+        values = {**run.model_dump(), "status": RunStatus.QUEUED.value}
+        async with self._engine.begin() as connection:
+            await connection.execute(insert(runs_table).values(**values))
+        return RunRecord(**run.model_dump(), status=RunStatus.QUEUED)
+
+    async def get(self, run_id: UUID) -> RunRecord | None:
+        async with self._engine.connect() as connection:
+            row = (
+                (await connection.execute(select(runs_table).where(runs_table.c.id == run_id)))
+                .mappings()
+                .first()
+            )
+        return None if row is None else RunRecord.model_validate(dict(row))
+
+    async def list_recent(self, limit: int = 50) -> list[RunRecord]:
+        statement = select(runs_table).order_by(runs_table.c.created_at.desc()).limit(limit)
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [RunRecord.model_validate(dict(row)) for row in rows]
+
+    async def claim_next(self, now: datetime) -> RunRecord | None:
+        """One UPDATE over a SKIP LOCKED subquery: concurrent workers never claim the same run."""
+        oldest = (
+            select(runs_table.c.id)
+            .where(runs_table.c.status == RunStatus.QUEUED.value)
+            .order_by(runs_table.c.created_at, runs_table.c.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .scalar_subquery()
+        )
+        statement = (
+            update(runs_table)
+            .where(runs_table.c.id == oldest)
+            .values(status=RunStatus.RUNNING.value, started_at=now)
+            .returning(runs_table)
+        )
+        async with self._engine.begin() as connection:
+            row = (await connection.execute(statement)).mappings().first()
+        return None if row is None else RunRecord.model_validate(dict(row))
+
+    async def set_routing(
+        self, run_id: UUID, *, provider: str, model: str | None, routing_reason: str
+    ) -> None:
+        statement = (
+            update(runs_table)
+            .where(runs_table.c.id == run_id)
+            .values(provider=provider, model=model, routing_reason=routing_reason)
+        )
+        async with self._engine.begin() as connection:
+            await connection.execute(statement)
+
+    async def append_event(
+        self,
+        run_id: UUID,
+        *,
+        kind: EventKind,
+        source: EventSource,
+        payload: dict[str, Any],
+        at: datetime,
+    ) -> RunEvent:
+        async with self._engine.begin() as connection:
+            # Serialise writers per run so `seq` is gapless without retries.
+            await connection.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": str(run_id)}
+            )
+            last = (
+                await connection.execute(
+                    select(func.coalesce(func.max(run_events_table.c.seq), 0)).where(
+                        run_events_table.c.run_id == run_id
+                    )
+                )
+            ).scalar_one()
+            event = RunEvent(
+                run_id=run_id, seq=last + 1, kind=kind, source=source, payload=payload, at=at
+            )
+            values = {**event.model_dump(), "kind": kind.value, "source": source.value}
+            await connection.execute(insert(run_events_table).values(**values))
+        return event
+
+    async def events_after(
+        self, run_id: UUID, after_seq: int = 0, limit: int = 500
+    ) -> list[RunEvent]:
+        statement = (
+            select(run_events_table)
+            .where(run_events_table.c.run_id == run_id)
+            .where(run_events_table.c.seq > after_seq)
+            .order_by(run_events_table.c.seq)
+            .limit(limit)
+        )
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [RunEvent.model_validate(dict(row)) for row in rows]
+
+    async def finish(
+        self,
+        run_id: UUID,
+        *,
+        status: RunStatus,
+        now: datetime,
+        usage: dict[str, Any] | None = None,
+        error_type: str | None = None,
+    ) -> bool:
+        if status not in TERMINAL:
+            raise ValueError("finish needs a terminal status")
+        statement = (
+            update(runs_table)
+            .where(runs_table.c.id == run_id)
+            .where(runs_table.c.status.in_(_FINISHABLE))
+            .values(status=status.value, finished_at=now, usage=usage, error_type=error_type)
+        )
+        async with self._engine.begin() as connection:
+            result = await connection.execute(statement)
+        return result.rowcount == 1
+
+    async def request_cancel(self, run_id: UUID, now: datetime) -> RunRecord | None:
+        async with self._engine.begin() as connection:
+            for current, values in (
+                (
+                    RunStatus.QUEUED,
+                    {
+                        "status": RunStatus.CANCELLED.value,
+                        "cancel_requested": True,
+                        "finished_at": now,
+                    },
+                ),
+                (
+                    RunStatus.RUNNING,
+                    {"status": RunStatus.CANCELLING.value, "cancel_requested": True},
+                ),
+            ):
+                changed = (
+                    (
+                        await connection.execute(
+                            update(runs_table)
+                            .where(runs_table.c.id == run_id)
+                            .where(runs_table.c.status == current.value)
+                            .values(**values)
+                            .returning(runs_table)
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
+                if changed is not None:
+                    return RunRecord.model_validate(dict(changed))
+        return await self.get(run_id)
+
+    async def cancel_all(self, now: datetime) -> int:
+        queued = (
+            update(runs_table)
+            .where(runs_table.c.status == RunStatus.QUEUED.value)
+            .values(status=RunStatus.CANCELLED.value, cancel_requested=True, finished_at=now)
+        )
+        running = (
+            update(runs_table)
+            .where(runs_table.c.status == RunStatus.RUNNING.value)
+            .values(status=RunStatus.CANCELLING.value, cancel_requested=True)
+        )
+        async with self._engine.begin() as connection:
+            stopped = (await connection.execute(queued)).rowcount
+            stopped += (await connection.execute(running)).rowcount
+        return stopped
+
+    async def add_artifact(self, artifact: ArtifactRecord) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(insert(artifacts_table).values(**artifact.model_dump()))
+
+    async def list_artifacts(self, run_id: UUID) -> list[ArtifactRecord]:
+        statement = (
+            select(artifacts_table)
+            .where(artifacts_table.c.run_id == run_id)
+            .order_by(artifacts_table.c.created_at, artifacts_table.c.relpath)
+        )
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [ArtifactRecord.model_validate(dict(row)) for row in rows]
+
+    async def get_artifact(self, artifact_id: UUID) -> ArtifactRecord | None:
+        statement = select(artifacts_table).where(artifacts_table.c.id == artifact_id)
+        async with self._engine.connect() as connection:
+            row = (await connection.execute(statement)).mappings().first()
+        return None if row is None else ArtifactRecord.model_validate(dict(row))
