@@ -191,3 +191,13 @@ def test_upgrade_adds_an_owner_api_token_without_touching_the_database_urls(
     assert after["DATABASE_URL"] == before["DATABASE_URL"]
     assert after["MIGRATION_DATABASE_URL"] == before["MIGRATION_DATABASE_URL"]
     assert_owner_only(target)
+
+
+def test_generated_urls_use_the_ipv4_loopback_not_localhost(workspace: Path) -> None:
+    # On Windows a refused ::1 connect takes about 2 seconds, so "localhost" slows every connection.
+    gen_dev_secrets.main([])
+
+    env = read_env(workspace / ".env")
+    assert "@127.0.0.1:5432/" in env["DATABASE_URL"]
+    assert "@127.0.0.1:5432/" in env["MIGRATION_DATABASE_URL"]
+    assert env["REDIS_URL"] == "redis://127.0.0.1:6379/0"

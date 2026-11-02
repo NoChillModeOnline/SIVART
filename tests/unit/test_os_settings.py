@@ -35,3 +35,7 @@ def test_session_lifetime_is_bounded(monkeypatch: pytest.MonkeyPatch, minutes: s
     monkeypatch.setenv("SESSION_TTL_MINUTES", minutes)
     with pytest.raises(ValidationError):
         make()
+
+
+def test_the_local_model_default_uses_the_ipv4_loopback() -> None:
+    assert make().ollama_base_url == "http://127.0.0.1:11434"

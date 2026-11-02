@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     otel_exporter_otlp_endpoint: str | None = None
 
-    ollama_base_url: str = "http://localhost:11434"
+    ollama_base_url: str = "http://127.0.0.1:11434"
     planner_model: str | None = None
     ollama_model: str | None = None
 
