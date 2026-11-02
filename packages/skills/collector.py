@@ -14,8 +14,30 @@ _GIT_TIMEOUT_SECONDS = 20
 _MARKER = re.compile(r"\b(TODO|FIXME|BLOCKED)\b", re.IGNORECASE)
 _NOTE_FILES = ("README.md", "TODO.md")
 
-# Repo-controlled config can name programs git would run (fsmonitor); command-line -c wins over it.
-_SAFE_GIT_FLAGS = ("--no-optional-locks", "-c", "core.fsmonitor=false")
+# Repo config can name programs git runs (fsmonitor, filter.*.clean, gpg, textconv, ssh). A denylist
+# misses some, so the repo's own config must contain only these inert keys or the repo is refused.
+_SAFE_CONFIG_KEY = re.compile(
+    r"^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase"
+    r"|precomposeunicode|autocrlf)"
+    r"|remote\..+\.(url|fetch|pushurl|tagopt|prune)"
+    r"|branch\..+\.(remote|merge|rebase|description)"
+    r"|user\.(name|email)"
+    r"|init\.defaultbranch)$",
+    re.IGNORECASE,
+)
+
+# Defence in depth on top of the allowlist: nothing inherited from system or user config.
+_SAFE_GIT_FLAGS = (
+    "--no-optional-locks",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={os.devnull}",
+    "-c",
+    f"core.attributesFile={os.devnull}",
+    "-c",
+    "log.showSignature=false",
+)
 
 
 class CollectorError(RuntimeError):
@@ -47,15 +69,41 @@ class RepoFacts(BaseModel):
     blockers: list[str]
 
 
-def _scrubbed_env() -> dict[str, str]:
+def _scrubbed_env(*, isolate_config: bool = True) -> dict[str, str]:
     keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE")
     env = {k: v for k, v in os.environ.items() if k in keep}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_ATTR_NOSYSTEM"] = "1"
+    if isolate_config:
+        env["GIT_CONFIG_NOSYSTEM"] = "1"
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
     return env
 
 
-def _run_git(git: str, root: Path, *args: str) -> str:
-    argv = [git, *_SAFE_GIT_FLAGS, "-C", str(root), *args]
+def _inherited_autocrlf(git: str) -> str | None:
+    """The user's line-ending mode (global, else system), from a fixed set. Without it, CRLF
+    checkouts look dirty; Git for Windows sets it in the system config."""
+    for scope in ("--global", "--system"):
+        try:
+            done = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                [git, "config", scope, "--get", "core.autocrlf"],
+                capture_output=True,
+                text=True,
+                timeout=_GIT_TIMEOUT_SECONDS,
+                env=_scrubbed_env(isolate_config=False),
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        value = done.stdout.strip().lower()
+        if value in {"true", "false", "input"}:
+            return value
+    return None
+
+
+def _run_git(git: str, root: Path, *args: str, autocrlf: str | None = None) -> str:
+    extra = ("-c", f"core.autocrlf={autocrlf}") if autocrlf else ()
+    argv = [git, *_SAFE_GIT_FLAGS, *extra, "-C", str(root), *args]
     try:
         done = subprocess.run(  # noqa: S603 - fixed argv, no shell, scrubbed environment
             argv,
@@ -116,13 +164,35 @@ def _blockers(root: Path) -> list[str]:
     return found
 
 
+def _require_inert_config(git: str, root: Path) -> set[str]:
+    # --local lists only this repo's .git/config and does not follow includes, so `include.*` shows
+    # up as a key and fails the allowlist. Listing config never executes anything.
+    listing = _run_git(git, root, "config", "--local", "--list", "--name-only")
+    keys = {key.lower() for key in listing.splitlines() if key}
+    if not all(_SAFE_CONFIG_KEY.match(key) for key in keys):
+        raise CollectorError("unsafe_repo_config")
+    return keys
+
+
 def collect_facts(root: Path, *, git: str = "git") -> RepoFacts:
     """Read-only repo facts for an already-approved root (see `resolve_within`)."""
-    status = _run_git(git, root, "status", "--porcelain=v2", "--branch")
+    keys = _require_inert_config(git, root)
+    autocrlf = None if "core.autocrlf" in keys else _inherited_autocrlf(git)
+    status = _run_git(
+        git,
+        root,
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--ignore-submodules=all",
+        autocrlf=autocrlf,
+    )
     branch, head, changed, untracked = _parse_status(status)
     commits: list[CommitFact] = []
     if head is not None:
-        log = _run_git(git, root, "log", f"-n{MAX_COMMITS}", "--format=%H%x1f%s")
+        log = _run_git(
+            git, root, "log", "--no-show-signature", f"-n{MAX_COMMITS}", "--format=%H%x1f%s"
+        )
         for line in log.splitlines():
             sha, _, subject = line.partition("\x1f")
             commits.append(CommitFact(sha=sha, subject=subject))

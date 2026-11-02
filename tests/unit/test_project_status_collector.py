@@ -64,8 +64,47 @@ def test_hostile_readme_text_stays_inside_blockers(repo: Path) -> None:
 def test_repo_config_cannot_run_commands(repo: Path, tmp_path: Path) -> None:
     marker = tmp_path / "pwned.marker"
     _git(repo, "config", "core.fsmonitor", f"touch {marker.as_posix()}")
-    collect_facts(repo)
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(repo)
+    assert caught.value.reason == "unsafe_repo_config"
     assert not marker.exists()
+
+
+def test_a_clean_filter_named_in_repo_config_is_refused_and_never_runs(
+    repo: Path, tmp_path: Path
+) -> None:
+    marker = tmp_path / "filter.marker"
+    _git(repo, "config", "filter.x.clean", f"touch {marker.as_posix()}; cat")
+    (repo / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
+    (repo / "a.txt").write_text("changed\n", encoding="utf-8")
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(repo)
+    assert caught.value.reason == "unsafe_repo_config"
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("include.path", "other.cfg"),
+        ("gpg.program", "evil"),
+        ("log.showSignature", "true"),
+        ("diff.external", "evil"),
+        ("core.sshCommand", "evil"),
+        ("extensions.worktreeConfig", "true"),
+    ],
+)
+def test_other_command_naming_config_keys_are_refused(repo: Path, key: str, value: str) -> None:
+    _git(repo, "config", key, value)
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(repo)
+    assert caught.value.reason == "unsafe_repo_config"
+
+
+def test_ordinary_remote_and_branch_config_is_accepted(repo: Path) -> None:
+    _git(repo, "remote", "add", "origin", "https://example.invalid/r.git")
+    _git(repo, "config", "branch.main.remote", "origin")
+    assert collect_facts(repo).branch == "main"
 
 
 def test_a_directory_that_is_not_a_repo_is_a_reason_code_without_the_path(tmp_path: Path) -> None:
