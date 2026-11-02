@@ -109,8 +109,9 @@ class SqlRunStore:
     async def events_after(
         self, run_id: UUID, after_seq: int = 0, limit: int = 500
     ) -> list[RunEvent]:
+        columns = [c for c in run_events_table.c if c.name != "id"]  # id is storage-only
         statement = (
-            select(run_events_table)
+            select(*columns)
             .where(run_events_table.c.run_id == run_id)
             .where(run_events_table.c.seq > after_seq)
             .order_by(run_events_table.c.seq)
