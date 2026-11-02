@@ -38,3 +38,6 @@ out/
 # Docker / local data
 *.log
 pgdata/
+
+# SIVART OS runtime output (artifacts)
+var/
