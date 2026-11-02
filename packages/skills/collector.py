@@ -18,11 +18,13 @@ _NOTE_FILES = ("README.md", "TODO.md")
 # misses some, so the repo's own config must contain only these inert keys or the repo is refused.
 _SAFE_CONFIG_KEY = re.compile(
     r"^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase"
-    r"|precomposeunicode|autocrlf)"
+    r"|precomposeunicode|autocrlf|eol|safecrlf|longpaths|fscache|preloadindex|quotepath"
+    r"|trustctime|checkstat|untrackedcache|sparsecheckout|commentchar|abbrev)"
     r"|remote\..+\.(url|fetch|pushurl|tagopt|prune)"
-    r"|branch\..+\.(remote|merge|rebase|description)"
-    r"|user\.(name|email)"
-    r"|init\.defaultbranch)$",
+    r"|branch\..+\.(remote|merge|rebase|description|pushremote)"
+    r"|branch\.(autosetupmerge|autosetuprebase)"
+    r"|(push|pull|fetch|gc|maintenance|color|advice|merge|rebase|rerere|status|init|user)\.[^.]+"
+    r"|user\.(name|email))$",
     re.IGNORECASE,
 )
 

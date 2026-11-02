@@ -120,3 +120,49 @@ def test_missing_git_binary_is_a_reason_code(repo: Path) -> None:
     with pytest.raises(CollectorError) as caught:
         collect_facts(repo, git="git-does-not-exist")
     assert caught.value.reason == "git_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("push.autoSetupRemote", "true"),
+        ("pull.rebase", "true"),
+        ("fetch.prune", "true"),
+        ("gc.auto", "0"),
+        ("maintenance.auto", "false"),
+        ("color.ui", "auto"),
+        ("merge.ff", "only"),
+        ("rebase.autoStash", "true"),
+        ("core.longpaths", "true"),
+        ("core.fscache", "true"),
+        ("core.quotepath", "false"),
+        ("branch.autoSetupRebase", "always"),
+        ("status.showUntrackedFiles", "no"),
+    ],
+)
+def test_ordinary_inert_settings_found_in_real_repos_are_accepted(
+    repo: Path, key: str, value: str
+) -> None:
+    _git(repo, "config", key, value)
+    assert collect_facts(repo).branch == "main"
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("credential.helper", "evil"),
+        ("filter.lfs.clean", "evil"),
+        ("diff.external", "evil"),
+        ("diff.x.textconv", "evil"),
+        ("alias.st", "!evil"),
+        ("core.pager", "evil"),
+        ("core.editor", "evil"),
+        ("core.askPass", "evil"),
+        ("submodule.s.update", "!evil"),
+    ],
+)
+def test_settings_that_can_name_a_program_stay_refused(repo: Path, key: str, value: str) -> None:
+    _git(repo, "config", key, value)
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(repo)
+    assert caught.value.reason == "unsafe_repo_config"
