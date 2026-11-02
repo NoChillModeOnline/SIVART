@@ -1,0 +1,255 @@
+"""The one execution path for skills. The GUI, and later schedules, both go through here.
+
+Everything a run records is written by this code. Model output reaches the event stream only as
+commentary tagged `model`; failures are recorded as a reason code and an exception type, never
+the exception message, a path or a prompt.
+"""
+
+import asyncio
+import contextlib
+import hashlib
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import structlog
+from pydantic import BaseModel, ValidationError
+
+from packages.runs.models import (
+    ArtifactRecord,
+    EventKind,
+    EventSource,
+    NewRun,
+    RunRecord,
+    RunStatus,
+    RunStore,
+)
+from packages.runtime.provider import Usage
+from packages.runtime.router import Selection
+from packages.skills.collector import CollectorError
+from packages.skills.paths import PathDeniedError
+from packages.skills.registry import SkillContext, SkillRegistry
+
+log = structlog.get_logger(__name__)
+
+
+class UnknownSkillError(LookupError):
+    """No skill is registered under that id."""
+
+
+class InvalidRunInputError(ValueError):
+    """The run input does not match the skill's input model."""
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _reason_for(exc: BaseException) -> tuple[str, str]:
+    """(reason code, exception type). Never the message: it may hold paths or secrets."""
+    if isinstance(exc, PathDeniedError):
+        return "path_denied", type(exc).__name__
+    if isinstance(exc, CollectorError):
+        return exc.reason, type(exc).__name__
+    if isinstance(exc, ValidationError):
+        return "invalid_input", type(exc).__name__
+    if isinstance(exc, TimeoutError):
+        return "timeout", type(exc).__name__
+    return "internal_error", type(exc).__name__
+
+
+def _usage_dict(recorded: list[Usage]) -> dict[str, Any]:
+    if not recorded:
+        return {"measured": False, "note": "no model used"}
+    last = recorded[-1]
+    return {
+        "input_tokens": last.input_tokens,
+        "output_tokens": last.output_tokens,
+        "measured": last.measured,
+        "billed_usd": last.billed_usd,
+    }
+
+
+class RunService:
+    def __init__(
+        self,
+        *,
+        store: RunStore,
+        registry: SkillRegistry,
+        roots: tuple[Path, ...],
+        artifact_root: Path,
+        clock: Callable[[], datetime],
+        select_provider: Callable[[], Awaitable[Selection]],
+        poll_seconds: float = 0.2,
+    ) -> None:
+        self._store = store
+        self._registry = registry
+        self._roots = roots
+        self._artifact_root = artifact_root
+        self._clock = clock
+        self._select = select_provider
+        self._poll = poll_seconds
+
+    async def start(
+        self, skill_id: str, raw_input: dict[str, Any], *, requested_by: str
+    ) -> RunRecord:
+        skill = self._registry.get(skill_id)
+        if skill is None:
+            raise UnknownSkillError(skill_id)
+        try:
+            validated = skill.manifest.input_model.model_validate(raw_input)
+        except ValidationError:
+            raise InvalidRunInputError(skill_id) from None
+        run = await self._store.create(
+            NewRun(
+                id=uuid4(),
+                skill_id=skill.manifest.id,
+                skill_version=skill.manifest.version,
+                manifest_hash=skill.manifest.manifest_hash,
+                input=validated.model_dump(),
+                requested_by=requested_by,
+                created_at=self._clock(),
+            )
+        )
+        await self._status(run.id, "queued")
+        return run
+
+    async def execute(self, run: RunRecord) -> None:
+        """Run a claimed (status running) run to a terminal state. Never raises for run failures."""
+        await self._status(run.id, "running")
+        recorded: list[Usage] = []
+        try:
+            skill = self._registry.get(run.skill_id)
+            if skill is None or skill.manifest.manifest_hash != run.manifest_hash:
+                await self._fail(run.id, "manifest_changed", "ManifestChanged", recorded)
+                return
+            selection = await self._select()
+            await self._store.set_routing(
+                run.id,
+                provider=selection.provider.name,
+                model=getattr(selection.provider, "model", None),
+                routing_reason=selection.reason,
+            )
+            await self._event(
+                run.id,
+                EventKind.STATUS,
+                {
+                    "status": "routed",
+                    "provider": selection.provider.name,
+                    "reason": selection.reason,
+                },
+            )
+
+            async def on_text(chunk: str) -> None:
+                await self._event(run.id, EventKind.COMMENTARY, {"text": chunk}, EventSource.MODEL)
+
+            ctx = SkillContext(
+                roots=self._roots,
+                provider=selection.provider,
+                on_text=on_text,
+                record_usage=recorded.append,
+            )
+            args = skill.manifest.input_model.model_validate(run.input)
+            output = await self._run_handler(
+                run.id, skill.handler(args, ctx), skill.manifest.timeout_seconds
+            )
+            await self._save_artifacts(
+                run.id, output, skill.render(output) if skill.render is not None else None
+            )
+        except _Cancelled:
+            await self._status(run.id, "cancelled")
+            await self._store.finish(
+                run.id, status=RunStatus.CANCELLED, now=self._clock(), usage=_usage_dict(recorded)
+            )
+            return
+        except Exception as exc:
+            reason, error_type = _reason_for(exc)
+            log.warning("run.failed", run_id=str(run.id), reason=reason, error_type=error_type)
+            await self._fail(run.id, reason, error_type, recorded)
+            return
+        await self._status(run.id, "succeeded")
+        await self._store.finish(
+            run.id, status=RunStatus.SUCCEEDED, now=self._clock(), usage=_usage_dict(recorded)
+        )
+
+    async def _run_handler(
+        self, run_id: UUID, handler: Awaitable[BaseModel], limit_seconds: int
+    ) -> BaseModel:
+        task = asyncio.ensure_future(handler)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + limit_seconds
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=self._poll)
+            if done:
+                return task.result()
+            current = await self._store.get(run_id)
+            if current is not None and current.cancel_requested:
+                await self._stop(task)
+                raise _Cancelled
+            if loop.time() >= deadline:
+                await self._stop(task)
+                raise TimeoutError
+
+    @staticmethod
+    async def _stop(task: "asyncio.Future[BaseModel]") -> None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    async def _fail(
+        self, run_id: UUID, reason: str, error_type: str, recorded: list[Usage]
+    ) -> None:
+        await self._event(run_id, EventKind.ERROR, {"reason": reason})
+        await self._status(run_id, "failed")
+        await self._store.finish(
+            run_id,
+            status=RunStatus.FAILED,
+            now=self._clock(),
+            usage=_usage_dict(recorded),
+            error_type=error_type,
+        )
+
+    async def _save_artifacts(self, run_id: UUID, output: BaseModel, markdown: str | None) -> None:
+        files: list[tuple[str, str, bytes]] = []
+        if markdown is not None:
+            files.append(("report.md", "text/markdown", markdown.encode("utf-8")))
+        files.append(("report.json", "application/json", output.model_dump_json(indent=2).encode()))
+        directory = self._artifact_root / str(run_id)
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+        for name, media_type, data in files:
+            await asyncio.to_thread((directory / name).write_bytes, data)
+            artifact = ArtifactRecord(
+                id=uuid4(),
+                run_id=run_id,
+                relpath=f"{run_id}/{name}",
+                sha256=hashlib.sha256(data).hexdigest(),
+                media_type=media_type,
+                size_bytes=len(data),
+                created_at=self._clock(),
+            )
+            await self._store.add_artifact(artifact)
+            await self._event(
+                run_id,
+                EventKind.ARTIFACT,
+                {
+                    "artifact_id": str(artifact.id),
+                    "relpath": artifact.relpath,
+                    "sha256": artifact.sha256,
+                },
+            )
+
+    async def _status(self, run_id: UUID, status: str) -> None:
+        await self._event(run_id, EventKind.STATUS, {"status": status})
+
+    async def _event(
+        self,
+        run_id: UUID,
+        kind: EventKind,
+        payload: dict[str, Any],
+        source: EventSource = EventSource.SYSTEM,
+    ) -> None:
+        await self._store.append_event(
+            run_id, kind=kind, source=source, payload=payload, at=self._clock()
+        )

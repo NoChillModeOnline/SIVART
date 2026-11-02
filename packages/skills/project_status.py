@@ -72,6 +72,8 @@ async def _summarise(
             if event.kind == "text":
                 parts.append(event.text)
                 await ctx.on_text(event.text)
+            elif event.usage is not None:
+                ctx.record_usage(event.usage)
     except ProviderError as exc:
         return _template_summary(facts), "template", exc.reason
     text = "".join(parts).strip()[:MAX_SUMMARY_CHARS]
@@ -134,5 +136,11 @@ async def _handle(args: BaseModel, ctx: SkillContext) -> BaseModel:
     return await run_project_status(args, ctx)
 
 
+def _render(output: BaseModel) -> str:
+    if not isinstance(output, ProjectStatusReport):
+        raise TypeError("project-status rendered the wrong output model")
+    return render_markdown(output)
+
+
 def register(registry: SkillRegistry) -> None:
-    registry.register(manifest, _handle)
+    registry.register(manifest, _handle, _render)
