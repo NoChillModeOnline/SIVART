@@ -126,7 +126,9 @@ def write_private(path: Path, content: str) -> bool:
 
     Returns False if something (file or symlink, even a dangling one) already exists there.
     """
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    # O_EXCL alone refuses an existing path, symlinks included; O_NOFOLLOW is extra where it exists.
+    no_follow: int = getattr(os, "O_NOFOLLOW", 0)  # absent on Windows
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | no_follow
     try:
         descriptor = os.open(path, flags, OWNER_ONLY)
     except FileExistsError:

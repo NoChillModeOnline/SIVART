@@ -1,4 +1,5 @@
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,10 +43,16 @@ def mode_of(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
+def assert_owner_only(path: Path) -> None:
+    # Windows reports 0o666 for every file: access there is governed by ACLs, not POSIX modes.
+    if sys.platform != "win32":
+        assert mode_of(path) == 0o600
+
+
 def test_creates_env_with_owner_only_permissions(workspace: Path) -> None:
     assert gen_dev_secrets.main([]) == 0
 
-    assert mode_of(workspace / ".env") == 0o600
+    assert_owner_only(workspace / ".env")
 
 
 def test_fills_generated_values_and_leaves_external_credentials_blank(workspace: Path) -> None:
@@ -122,7 +129,7 @@ def test_upgrade_moves_the_owner_url_and_switches_the_app_to_its_own_role(
     assert OWNER_PASSWORD not in env["DATABASE_URL"]
     assert env["POSTGRES_PASSWORD"] == OWNER_PASSWORD
     assert env["OPENAI_API_KEY"] == "keep-me"  # pragma: allowlist secret
-    assert mode_of(target) == 0o600
+    assert_owner_only(target)
 
 
 def test_upgrade_is_idempotent(workspace: Path) -> None:
@@ -183,4 +190,4 @@ def test_upgrade_adds_an_owner_api_token_without_touching_the_database_urls(
     assert len(after["OWNER_API_TOKEN"]) >= 32
     assert after["DATABASE_URL"] == before["DATABASE_URL"]
     assert after["MIGRATION_DATABASE_URL"] == before["MIGRATION_DATABASE_URL"]
-    assert mode_of(target) == 0o600
+    assert_owner_only(target)
