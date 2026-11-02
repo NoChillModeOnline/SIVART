@@ -1,0 +1,171 @@
+"""Browser sessions: an httpOnly cookie minted from the owner token, with Host and CSRF checks."""
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from fastapi import APIRouter, Depends, FastAPI
+from pydantic import SecretStr
+
+from apps.api.auth import owner_guard
+from apps.api.login import build_session_router
+from apps.api.ratelimit import SlidingWindowLimiter
+from apps.api.session import SESSION_COOKIE, SessionSigner
+
+TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
+OTHER = "another-token-0123456789abcdef012345678"  # pragma: allowlist secret
+BEARER = {"Authorization": f"Bearer {TOKEN}"}
+START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+HOSTS = ("localhost", "127.0.0.1")
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = START
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def make_app(
+    clock: Clock, *, token: str | None = TOKEN, failures: SlidingWindowLimiter | None = None
+) -> FastAPI:
+    secret = SecretStr(token) if token else None
+    signer = SessionSigner(secret, ttl=timedelta(hours=1), clock=clock) if secret else None
+    guard = owner_guard(secret, failures=failures, sessions=signer, allowed_hosts=HOSTS)
+    protected = APIRouter(dependencies=[Depends(guard)])
+
+    @protected.get("/read")
+    async def read() -> dict[str, bool]:
+        return {"ok": True}
+
+    @protected.post("/write")
+    async def write() -> dict[str, bool]:
+        return {"ok": True}
+
+    app = FastAPI()
+    app.include_router(protected)
+    app.include_router(
+        build_session_router(secret, signer, allowed_hosts=HOSTS, failures=failures, clock=clock)
+    )
+    return app
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+async def client(clock: Clock) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=make_app(clock))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        yield http
+
+
+async def login(client: httpx.AsyncClient) -> httpx.Response:
+    return await client.post("/session", headers=BEARER)
+
+
+async def test_logging_in_sets_a_strict_httponly_cookie(client: httpx.AsyncClient) -> None:
+    response = await login(client)
+    assert response.status_code == 200
+    cookie = response.headers["set-cookie"].lower()
+    assert f"{SESSION_COOKIE}=" in cookie
+    assert "httponly" in cookie
+    assert "samesite=strict" in cookie
+    assert "max-age=3600" in cookie
+    assert TOKEN not in response.headers["set-cookie"]
+    assert TOKEN not in response.text
+
+
+async def test_a_wrong_token_cannot_log_in(client: httpx.AsyncClient) -> None:
+    response = await client.post("/session", headers={"Authorization": "Bearer nope"})
+    assert response.status_code == 401
+    assert "set-cookie" not in response.headers
+
+
+async def test_the_session_cookie_authenticates_reads(client: httpx.AsyncClient) -> None:
+    await login(client)
+    assert (await client.get("/read")).status_code == 200
+    assert (await client.get("/session")).status_code == 200
+
+
+async def test_without_a_cookie_or_token_is_unauthorized(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/read")).status_code == 401
+    assert (await client.get("/session")).status_code == 401
+
+
+async def test_cookie_writes_need_the_csrf_header(client: httpx.AsyncClient) -> None:
+    await login(client)
+    assert (await client.post("/write")).status_code == 403
+    assert (await client.post("/write", headers={"X-SIVART-CSRF": "1"})).status_code == 200
+
+
+async def test_bearer_clients_need_no_csrf_header(client: httpx.AsyncClient) -> None:
+    assert (await client.post("/write", headers=BEARER)).status_code == 200
+
+
+async def test_a_cookie_replayed_to_an_unlisted_host_is_refused(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as good:
+        await login(good)
+        cookie = good.cookies[SESSION_COOKIE]
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://rebound.example", cookies={SESSION_COOKIE: cookie}
+    ) as rebound:
+        assert (await rebound.get("/read")).status_code == 403
+
+
+async def test_a_tampered_cookie_is_unauthorized(client: httpx.AsyncClient) -> None:
+    await login(client)
+    good = client.cookies[SESSION_COOKIE]
+    expires, _, _signature = good.partition(".")
+    client.cookies.set(SESSION_COOKIE, f"{int(expires) + 99999}.deadbeef")
+    assert (await client.get("/read")).status_code == 401
+
+
+async def test_the_cookie_expires(client: httpx.AsyncClient, clock: Clock) -> None:
+    await login(client)
+    clock.now += timedelta(hours=1, seconds=1)
+    assert (await client.get("/read")).status_code == 401
+
+
+async def test_rotating_the_owner_token_ends_every_session(clock: Clock) -> None:
+    old = httpx.ASGITransport(app=make_app(clock))
+    async with httpx.AsyncClient(transport=old, base_url="http://localhost") as first:
+        await login(first)
+        cookie = first.cookies[SESSION_COOKIE]
+    rotated = httpx.ASGITransport(app=make_app(clock, token=OTHER))
+    async with httpx.AsyncClient(
+        transport=rotated, base_url="http://localhost", cookies={SESSION_COOKIE: cookie}
+    ) as second:
+        assert (await second.get("/read")).status_code == 401
+
+
+async def test_logging_out_clears_the_cookie(client: httpx.AsyncClient) -> None:
+    await login(client)
+    response = await client.delete("/session")
+    assert response.status_code == 200
+    assert f'{SESSION_COOKIE}=""' in response.headers["set-cookie"]
+
+
+async def test_bad_logins_lock_the_client_out_even_for_the_right_token(clock: Clock) -> None:
+    failures = SlidingWindowLimiter(limit=2, window_seconds=60.0)
+    transport = httpx.ASGITransport(app=make_app(clock, failures=failures))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        for _ in range(2):
+            assert (
+                await http.post("/session", headers={"Authorization": "Bearer nope"})
+            ).status_code == 401
+        locked = await login(http)
+    assert locked.status_code == 429
+    assert "retry-after" in locked.headers
+
+
+async def test_with_no_token_configured_everything_is_disabled(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock, token=None))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        assert (await http.get("/read")).status_code == 503
+        assert (await http.post("/session", headers=BEARER)).status_code == 503
