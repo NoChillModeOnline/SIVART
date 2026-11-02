@@ -25,7 +25,7 @@ def services() -> dict[str, dict[str, Any]]:
     }
     docker = shutil.which("docker")
     assert docker is not None
-    command = [docker, "compose", "--env-file", "/dev/null", "--profile", "app"]
+    command = [docker, "compose", "--env-file", os.devnull, "--profile", "app"]
     result = subprocess.run(  # noqa: S603
         [*command, "config", "--format", "json"],
         cwd=ROOT,
