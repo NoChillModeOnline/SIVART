@@ -1,0 +1,27 @@
+import type { HTMLAttributes } from "react";
+import type { NodeStatus } from "../../lib/types";
+import { cn } from "../../lib/utils";
+
+export function Badge({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-zinc-300",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+const STATUS_STYLE: Record<NodeStatus, string> = {
+  idle: "text-zinc-400",
+  running: "text-worker border-worker/50",
+  blocked_for_approval: "text-planner border-planner/50",
+  completed: "text-auditor border-auditor/50",
+  failed: "text-fault border-fault/50",
+};
+
+export function StatusBadge({ status }: { status: NodeStatus }) {
+  return <Badge className={STATUS_STYLE[status]}>{status.replaceAll("_", " ")}</Badge>;
+}

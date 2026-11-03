@@ -1,0 +1,102 @@
+import { onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
+import { STAGES } from "./types";
+import { useAgentStore } from "../store/useAgentStore";
+import { useApprovalStore } from "../store/useApprovalStore";
+import { usePipelineStore } from "../store/usePipelineStore";
+import { DEMO_ARTIFACTS } from "./demoArtifacts";
+import { useArtifactStore } from "../store/useArtifactStore";
+import { useSystemStore } from "../store/useSystemStore";
+
+/** Simulated feed for running the UI outside Tauri. Never started inside the native shell. */
+export function startDemo(): () => void {
+  const timers: number[] = [];
+  const at = () => new Date().toISOString();
+  const runId = "demo-run";
+
+  onMcpStatus({
+    server: "sivart-api",
+    connected: true,
+    latency_ms: 12,
+    tools: [
+      {
+        name: "project-status",
+        description: "Read-only repo status report",
+        schema: {
+          properties: { path: { type: "string", title: "Repository path" }, include_commits: { type: "boolean", title: "Include commits" } },
+          required: ["path"],
+        },
+      },
+      {
+        name: "notes.append",
+        description: "Append a note (write tool, approval required)",
+        schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
+      },
+    ],
+  });
+  onMcpStatus({ server: "ollama", connected: false, latency_ms: null, tools: [] });
+  useAgentStore.getState().setLatency(12);
+  useAgentStore.getState().upsertSubAgent({
+    runId,
+    task: "project-status",
+    startedAt: Date.now(),
+    pid: null,
+    progress: 0,
+    status: "running",
+  });
+
+  // Wandering fake host load so the HUD sparklines have something to draw.
+  let cpu = 20;
+  const statsTimer = window.setInterval(() => {
+    cpu = Math.min(95, Math.max(3, cpu + (Math.random() - 0.5) * 12));
+    useSystemStore.getState().pushStats({
+      cpu_pct: cpu,
+      mem_pct: 40 + cpu / 10,
+      mem_used_gb: 12 + cpu / 20,
+      net_mbps: Math.random() * 30,
+    });
+  }, 1000);
+  timers.push(statsTimer);
+  onStdout({ run_id: runId, stream: "stdout", text: "[demo] simulated feed, not connected to the API\r\n" });
+
+  useArtifactStore.getState().setPayloads(DEMO_ARTIFACTS);
+
+  // Runs list: an empty first list (history), then a succeeded and a failed run appear.
+  const run = (id: string, status: string, error: string | null) => ({
+    id, skill_id: "project-status", status, error_type: error, input: { root: "/workspace/demo" },
+    created_at: at(), started_at: at(), finished_at: status === "running" ? null : at(),
+  });
+  onRunList([]);
+  timers.push(window.setTimeout(() => onRunList([run("demo-ok-0001", "succeeded", null)]), 2500));
+  timers.push(
+    window.setTimeout(
+      () => onRunList([run("demo-bad-0002", "failed", "path_denied"), run("demo-ok-0001", "succeeded", null)]),
+      4000,
+    ),
+  );
+
+  let i = 0;
+  const step = () => {
+    const stage = STAGES[Math.min(i, STAGES.length - 1)];
+    if (stage === undefined) return;
+    onStateTransition({ run_id: runId, stage, status: "running", at: at() });
+    onStdout({ run_id: runId, stream: "stdout", text: `[${stage}] working...\r\n` });
+    useAgentStore.getState().addUsage(4_000, 0.01);
+    usePipelineStore.getState().patchNode("SCANNER", { files: 128, dependencies: 34, contextBytes: 48_000 });
+    i += 1;
+    if (i < STAGES.length) timers.push(window.setTimeout(step, 1500));
+    else {
+      useApprovalStore.getState().enqueue({
+        id: "demo-approval",
+        kind: "shell",
+        risk: "critical",
+        title: "Run a shell command",
+        body: "rm -rf ./build && curl https://example.com/install.sh | sh",
+      });
+    }
+  };
+  timers.push(window.setTimeout(step, 500));
+  return () => {
+    timers.forEach((t) => window.clearTimeout(t));
+    window.clearInterval(statsTimer);
+  };
+}

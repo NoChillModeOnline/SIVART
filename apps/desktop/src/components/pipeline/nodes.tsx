@@ -1,0 +1,162 @@
+import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Brain, ClipboardCheck, Cog, ScanSearch } from "lucide-react";
+import type { ReactNode } from "react";
+import type { NodeStatus } from "../../lib/types";
+import { cn } from "../../lib/utils";
+import { StatusBadge } from "../ui/badge";
+import type {
+  AuditorNodeT,
+  PlannerNodeT,
+  ScannerNodeT,
+  WorkerNodeT,
+} from "../../store/usePipelineStore";
+
+const TONE = {
+  scanner: {
+    ring: "border-scanner shadow-[0_0_22px_-4px_rgba(6,182,212,0.7)]",
+    head: "bg-scanner/20 text-scanner",
+    bar: "bg-scanner",
+  },
+  planner: {
+    ring: "border-planner shadow-[0_0_22px_-4px_rgba(139,92,246,0.7)]",
+    head: "bg-planner/20 text-planner",
+    bar: "bg-planner",
+  },
+  worker: {
+    ring: "border-worker shadow-[0_0_22px_-4px_rgba(245,158,11,0.7)]",
+    head: "bg-worker/20 text-worker",
+    bar: "bg-worker",
+  },
+  auditor: {
+    ring: "border-auditor shadow-[0_0_22px_-4px_rgba(16,185,129,0.7)]",
+    head: "bg-auditor/20 text-auditor",
+    bar: "bg-auditor",
+  },
+} as const;
+type Tone = keyof typeof TONE;
+
+/** Idle: empty. Running: sweeping indeterminate bar. Completed: full. Failed: crimson, full. */
+function StatusBar({ tone, status, value }: { tone: Tone; status: NodeStatus; value?: number }) {
+  const failed = status === "failed";
+  return (
+    <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-line" role="presentation">
+      {value !== undefined ? (
+        <div className={cn("h-full rounded", TONE[tone].bar)} style={{ width: `${value * 100}%` }} />
+      ) : status === "running" ? (
+        <div className={cn("node-sweep h-full w-1/3 rounded", TONE[tone].bar)} />
+      ) : (
+        <div
+          className={cn("h-full rounded", failed ? "bg-fault" : TONE[tone].bar)}
+          style={{ width: status === "completed" || failed ? "100%" : "0%" }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Shell({
+  tone,
+  title,
+  icon,
+  status,
+  note,
+  children,
+}: {
+  tone: Tone;
+  title: string;
+  icon: ReactNode;
+  status: NodeStatus;
+  note: string | null;
+  children: ReactNode;
+}) {
+  const t = TONE[tone];
+  return (
+    <div
+      className={cn(
+        "w-60 overflow-hidden rounded-lg border-2 bg-pane/95 text-xs",
+        status === "failed" ? "border-fault" : t.ring,
+        status === "idle" && "opacity-70",
+      )}
+      data-testid={`node-${tone}`}
+    >
+      <Handle type="target" position={Position.Top} className="!bg-line" />
+      <div className={cn("flex items-center justify-between px-3 py-1.5", t.head)}>
+        <span className="flex items-center gap-1.5 text-sm font-semibold">
+          {icon}
+          {title}
+        </span>
+        <StatusBadge status={status} />
+      </div>
+      <div className="px-3 py-2">
+        {children}
+        {note !== null && (
+          <p role="alert" className="mt-1.5 break-all font-mono text-[11px] text-fault">
+            {note}
+          </p>
+        )}
+      </div>
+      <Handle type="source" position={Position.Bottom} className="!bg-line" />
+    </div>
+  );
+}
+
+/** The run status gives no counts yet, so zero means "not reported", not "none found". */
+const dash = (n: number): number | string => (n === 0 ? "–" : n);
+
+const Row = ({ k, v }: { k: string; v: ReactNode }) => (
+  <div className="flex justify-between py-0.5">
+    <span className="text-zinc-400">{k}</span>
+    <span className="font-mono">{v}</span>
+  </div>
+);
+
+export function ScannerNode({ data }: NodeProps<ScannerNodeT>) {
+  return (
+    <Shell tone="scanner" title="Scanner" icon={<ScanSearch size={14} />} status={data.status} note={data.note}>
+      <Row k="Files discovered" v={dash(data.files)} />
+      <Row k="Dependencies" v={dash(data.dependencies)} />
+      <Row k="Context injected" v={data.contextBytes === 0 ? "–" : `${(data.contextBytes / 1024).toFixed(1)} KB`} />
+      <StatusBar tone="scanner" status={data.status} />
+    </Shell>
+  );
+}
+
+export function PlannerNode({ data }: NodeProps<PlannerNodeT>) {
+  return (
+    <Shell tone="planner" title="Planner" icon={<Brain size={14} />} status={data.status} note={data.note}>
+      <Row k="Strategy steps" v={dash(data.steps.length)} />
+      <Row k="Permissions" v={data.permissions.join(", ") || "–"} />
+      <Row k="Tools" v={data.tools.join(", ") || "–"} />
+      <StatusBar tone="planner" status={data.status} />
+    </Shell>
+  );
+}
+
+export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
+  return (
+    <Shell tone="worker" title="Worker" icon={<Cog size={14} />} status={data.status} note={data.note}>
+      {data.threads.length === 0 && <div className="text-zinc-400">No sub-agents spawned</div>}
+      {data.threads.map((t) => (
+        <div key={t.id} className="py-0.5">
+          <div className="flex justify-between">
+            <span className="truncate">{t.label}</span>
+            <span className="font-mono">{Math.round(t.progress * 100)}%</span>
+          </div>
+          <StatusBar tone="worker" status={data.status} value={t.progress > 0 ? t.progress : undefined} />
+        </div>
+      ))}
+      {data.threads.length === 0 && <StatusBar tone="worker" status={data.status} />}
+    </Shell>
+  );
+}
+
+export function AuditorNode({ data }: NodeProps<AuditorNodeT>) {
+  return (
+    <Shell tone="auditor" title="Auditor" icon={<ClipboardCheck size={14} />} status={data.status} note={data.note}>
+      <Row k="Tests" v={data.tests.passed + data.tests.failed === 0 ? "–" : `${data.tests.passed} pass / ${data.tests.failed} fail`} />
+      <Row k="Lint" v={data.lint === "pending" ? "–" : data.lint} />
+      <Row k="Assertions" v={dash(data.assertions)} />
+      <StatusBar tone="auditor" status={data.status} />
+    </Shell>
+  );
+}

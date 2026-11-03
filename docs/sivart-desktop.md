@@ -1,0 +1,78 @@
+# SIVART desktop (Tauri)
+
+`apps/desktop` is a native shell (Tauri 2, React 19, Vite, Tailwind 4) over the same local API that
+`apps/web` uses. It adds a dense three-pane layout, a pipeline graph, a Monaco diff viewer, an xterm
+output pane and an approval modal.
+
+## How it differs from the original brief
+
+The brief had Rust spawn processes and write patches. That would bypass `ActionGate`, so the Rust
+side is a thin client of the owner API instead:
+
+| Command | Behaviour |
+|---|---|
+| `connect(token)` | Logs in once; keeps only the session cookie in memory. Base URL must be loopback `http`. |
+| `spawn_subagent` | `POST /runs` for a registered skill. The API validates skill and input. |
+| `halt_all_agents` | `POST /runs/stop-all`. There are no local child processes to freeze. |
+| `read_project_context` | Metadata only for `CLAUDE.md`, `ARCHITECTURE.md`, `GEMINI.md`; only inside `SIVART_APPROVED_ROOTS`; symlinks not followed. |
+| `apply_file_patch` | Always refused (`denied_use_approved_run`). Writes happen only through an approved run. |
+| `emergency_halt` | Stops all runs, `DELETE /session` (revokes every session server-side), drops the local client and pollers. Local teardown happens even if the server is unreachable. |
+| `decide_approval` | `POST /approvals/{id}/approve` or `deny`. |
+
+HUD readings: CPU, memory and network come from the `sysinfo` crate (`system://stats`, every 2 s);
+FPS and TPS are measured in the webview. No placeholder numbers outside demo mode.
+
+Events: `agent://stdout` (run event text), `agent://state-transition`, `mcp://server-status`, polled
+from the API. Skills do not report SPWA stages yet, so the stage shown is derived from run status
+(`poll.rs::map_status`); replace it when the runtime emits real stage events.
+
+## Behaviour worth knowing
+
+- Connection: the top bar shows Connected, Reconnecting or Connect. If the API stops answering (a restart),
+  the app keeps its session and retries by itself. If the session itself ended (a restart revokes cookies),
+  polling stops and the sign-in dialog reopens with an explanation. The token is never stored.
+- Approvals: pending requests show a count in the top bar, a plain-language summary, the argument names (hidden
+  ones marked) and a live expiry countdown; Approve is disabled once expired. "Decide later" hides the dialog
+  without deciding; a new request brings it back.
+- Terminal: per-run filter, timestamps, pause (output keeps being recorded), copy as plain text, clear.
+- DAG: stages are inferred from run status, so the pane is labelled "derived" and counts that are not reported
+  show a dash instead of a misleading zero.
+- Layout: panel sizes and the context pane's open state are remembered. Below 1100 px wide the context pane
+  folds away and the right column hides; the top bar drops lower-priority telemetry as it narrows.
+- Themes (Dark, Light, High contrast) from the rail or the palette; Monaco and the terminal follow. `?` lists
+  shortcuts and F6 / Shift+F6 move between panes. Animations and transitions are off when the OS asks for
+  reduced motion.
+- Tray: the icon gets a dot (amber running, violet approval needed, crimson failed) and a matching tooltip.
+- Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on
+  connecting the app moves to one if the current folder is outside all of them. Two checks show what is
+  missing: the API's `REPO_ROOTS` (runs) and the app's `SIVART_APPROVED_ROOTS` (context files).
+- Runs tab (bottom pane): history with status and duration, the selected run's text report (first text
+  artifact, capped, shown as plain text) and Retry for failed runs. A finished run raises a toast; failures
+  persist until dismissed and add a "N failed" badge to the top bar until the Runs tab is opened. The first
+  list after connecting is history and raises nothing.
+- Run button (top bar, or palette "Start a run"): offers the API's skills with fields from their input
+  schema; the API validates skill and path (`REPO_ROOTS`). The terminal shows run output only; it is not a shell.
+- Every run first seen after connecting is streamed from its first event, even one that finished between
+  2 s polls. Runs already finished when you connect are history and are not replayed.
+- The project's `origin` remote is read from the repo config as text (no git process, no network), reduced to
+  a credential-free https URL, and shown with a Copy button. It is never rendered as a link.
+
+- Approval bypass exists only for low-risk kinds; medium and critical always prompt, at any autonomy level.
+- `Ctrl/Cmd+K` opens the palette. Double `Esc` (within 400 ms) halts all runs. The UI flips to halted
+  first, then tells the backend; if the backend is unreachable the top bar says so.
+- Tray menu: Show, Halt all agents, Quit. Global shortcut `Ctrl/Cmd+Shift+Space` shows the window.
+- Agent-streamed widgets are validated JSON rendered as React elements: no HTML, no iframe.
+- Outside Tauri (`npm run dev`) a simulated feed drives the UI.
+
+## Commands
+
+```bash
+cd apps/desktop
+npm install
+npm run typecheck && npm test && npm run build
+cd src-tauri && cargo test
+npm run tauri dev            # native window against a running API (make api)
+npm run tauri build -- --debug
+```
+
+Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching.

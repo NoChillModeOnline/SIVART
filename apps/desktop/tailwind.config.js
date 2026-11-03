@@ -1,0 +1,21 @@
+/** Theme tokens. The values live in src/index.css as CSS variables so themes can swap them. */
+export default {
+  content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  theme: {
+    extend: {
+      colors: {
+        canvas: "var(--c-canvas)",
+        pane: "var(--c-pane)",
+        line: "var(--c-line)",
+        scanner: "var(--c-scanner)",
+        planner: "var(--c-planner)",
+        worker: "var(--c-worker)",
+        auditor: "var(--c-auditor)",
+        fault: "var(--c-fault)",
+      },
+      fontFamily: {
+        mono: ["ui-monospace", "SFMono-Regular", "Cascadia Mono", "Consolas", "monospace"],
+      },
+    },
+  },
+};

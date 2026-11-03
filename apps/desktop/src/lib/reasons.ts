@@ -1,0 +1,13 @@
+/** Plain-language text for a run's reason code. Unknown codes are shown as-is (they are codes, not messages). */
+const REASONS: Record<string, string> = {
+  path_denied: "the folder is outside the API's REPO_ROOTS",
+  invalid_input: "the skill rejected its input",
+  timeout: "the run took too long",
+  cancelled: "cancelled",
+};
+
+export function reasonText(code: string | null): string {
+  if (code === null) return "unknown reason";
+  const hint = REASONS[code];
+  return hint === undefined ? code : `${code}: ${hint}`;
+}

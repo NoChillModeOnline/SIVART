@@ -1,0 +1,148 @@
+// Mirrors the Rust types in src-tauri/src/model.rs. Keep in sync by hand.
+
+export type Autonomy = "manual" | "semi-autonomous" | "full";
+export const AUTONOMY_LABEL: Record<Autonomy, string> = {
+  manual: "Manual",
+  "semi-autonomous": "Semi-Auto",
+  full: "Full",
+};
+
+export type Stage = "SCANNER" | "PLANNER" | "WORKER" | "AUDITOR";
+export const STAGES: readonly Stage[] = ["SCANNER", "PLANNER", "WORKER", "AUDITOR"];
+
+export type NodeStatus = "idle" | "running" | "blocked_for_approval" | "completed" | "failed";
+
+export type RiskGrade = "low" | "medium" | "critical";
+
+/** What the UI asks the backend to start. The backend maps it to a registered skill; never a shell. */
+export interface AgentTask {
+  skill_id: string;
+  input: Record<string, unknown>;
+}
+
+export interface AgentHandle {
+  run_id: string;
+  status: string;
+}
+
+export interface ContextFile {
+  name: string;
+  present: boolean;
+  size_bytes: number;
+  /** Rough estimate: bytes / 4. */
+  est_tokens: number;
+}
+
+export interface ContextManifest {
+  root: string;
+  /** Web URL of the origin remote, shown as text only. Null when there is none we can show. */
+  origin?: string | null;
+  files: ContextFile[];
+}
+
+// ---- IPC event payloads -------------------------------------------------------------------
+
+export interface StdoutEvent {
+  run_id: string;
+  stream: "stdout" | "stderr";
+  text: string;
+}
+
+export interface RunSummary {
+  id: string;
+  skill_id: string;
+  status: string;
+  /** Reason code or exception type of a failed run; never a message. */
+  error_type: string | null;
+  input: Record<string, unknown>;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunReport {
+  /** Plain text. Render it as text, never as HTML. */
+  text: string | null;
+  truncated: boolean;
+}
+
+export interface PendingApproval {
+  id: string;
+  tool: string;
+  arguments: unknown;
+  hidden_fields: string[];
+  expires_at: string;
+}
+
+export interface StateTransitionEvent {
+  run_id: string;
+  skill_id?: string | null;
+  /** Reason code or exception type of a failed run; never a message. */
+  detail?: string | null;
+  stage: Stage | null;
+  status: NodeStatus;
+  at: string;
+}
+
+export interface McpTool {
+  name: string;
+  description: string;
+  schema: Record<string, unknown>;
+}
+
+export interface McpServerStatusEvent {
+  server: string;
+  connected: boolean;
+  latency_ms: number | null;
+  tools: McpTool[];
+}
+
+export interface SystemStatsEvent {
+  cpu_pct: number;
+  mem_pct: number;
+  mem_used_gb: number;
+  net_mbps: number;
+}
+
+// ---- Approvals ----------------------------------------------------------------------------
+
+export type ApprovalKind = "shell" | "delete" | "network" | "patch" | "tool";
+
+export interface ApprovalRequest {
+  id: string;
+  kind: ApprovalKind;
+  /** Top-level argument names the API could not show in full. */
+  hidden?: string[];
+  /** ISO time after which the API will refuse a decision. */
+  expiresAt?: string;
+  risk: RiskGrade;
+  title: string;
+  /** Exact command or unified patch, shown verbatim as text (never rendered as HTML). */
+  body: string;
+}
+
+// ---- Generative UI ------------------------------------------------------------------------
+
+export interface ChartSeries {
+  label: string;
+  points: number[];
+}
+
+export type Widget =
+  | { type: "chart"; title: string; variant: "line" | "bar"; labels: string[]; series: ChartSeries[] }
+  | { type: "form"; title: string; fields: FormField[] }
+  | { type: "table"; title: string; columns: string[]; rows: string[][] }
+  | { type: "config"; title: string; options: ConfigOption[] };
+
+export interface FormField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "select";
+  options?: string[];
+}
+
+export interface ConfigOption {
+  key: string;
+  label: string;
+  value: boolean;
+}
