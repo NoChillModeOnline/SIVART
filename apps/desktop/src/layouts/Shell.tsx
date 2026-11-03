@@ -3,6 +3,8 @@ import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panel
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { cyclePane, isTyping } from "../lib/panes";
 import { useNarrow } from "../lib/useNarrow";
+import { useParallax } from "../lib/useParallax";
+import { Starfield } from "../components/ui/Starfield";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { RunDialog } from "../components/RunDialog";
 import { RunsPanel } from "../components/center/RunsPanel";
@@ -32,6 +34,7 @@ const VGutter = () => <Separator className="h-2 rounded transition-colors hover:
 
 export function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  useParallax();
   const narrow = useNarrow();
   const leftPref = useUiStore((s) => s.leftOpen);
   const toggleLeft = useUiStore((s) => s.toggleLeft);
@@ -72,6 +75,7 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">
+      <Starfield />
       <TopBar />
       <div className="flex min-h-0 flex-1 gap-1">
         <IconRail

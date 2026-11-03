@@ -51,8 +51,8 @@ export function ConnectDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1000] bg-black/70" />
-        <Dialog.Content className="fixed z-[1001] top-1/2 left-1/2 w-96 max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] backdrop-blur-[3px] bg-black/70" />
+        <Dialog.Content className="pop-in fixed z-[1001] top-1/2 left-1/2 w-96 max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">Connect to SIVART</Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-zinc-400">
             {envHasToken

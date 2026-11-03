@@ -47,7 +47,10 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
   Depth comes from raised, lightly translucent panes with a lit top edge, a stage-coloured title wash per pane,
   a perspective floor grid, and a soft glow tied to each theme. 3D effects: pointer tilt with a moving highlight
   on pipeline nodes and stat tiles (`useTilt`), keycap-style buttons, a bevelled gauge knob, a slowly turning
-  brand ring and a leaning entrance for panes. Everything animates `transform` and `opacity` only, and all motion
+  brand ring and a leaning entrance for panes. A depth field of stars drifts toward you behind the panes (a 30 fps
+  canvas that pauses when the window is hidden and scales with the theme's glow), the floor grid and backdrop shift
+  against the panes as the pointer moves, glowing packets travel along pipeline edges while data flows, and
+  dialogs and toasts pop out in perspective over a blurred backdrop. Everything animates `transform` and `opacity` only, and all motion
   and tilt switch off when the OS asks for reduced motion.
 - Tray: the icon gets a dot (amber running, violet approval needed, crimson failed) and a matching tooltip.
 - Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on

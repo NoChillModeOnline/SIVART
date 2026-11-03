@@ -22,7 +22,7 @@ function ToastItem({ toast }: { toast: Toast }) {
   return (
     <div
       role={toast.tone === "fail" ? "alert" : "status"}
-      className={cn("flex items-start gap-3 rounded-md border bg-pane px-3 py-2 text-xs shadow-xl", TONE[toast.tone])}
+      className={cn("toast-in flex items-start gap-3 rounded-md border bg-pane px-3 py-2 text-xs shadow-xl", TONE[toast.tone])}
     >
       <span className="min-w-0 flex-1 break-words">{toast.text}</span>
       {toast.onAction !== undefined && (

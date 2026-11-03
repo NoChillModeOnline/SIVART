@@ -8,8 +8,8 @@ export function ShortcutsDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[1000] bg-black/70" />
-        <Dialog.Content className="fixed z-[1001] top-1/2 left-1/2 w-[28rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] backdrop-blur-[3px] bg-black/70" />
+        <Dialog.Content className="pop-in fixed z-[1001] top-1/2 left-1/2 w-[28rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">Keyboard shortcuts</Dialog.Title>
           <Dialog.Description className="sr-only">Keys that work anywhere in the app.</Dialog.Description>
           <dl className="mt-3 space-y-2 text-xs">

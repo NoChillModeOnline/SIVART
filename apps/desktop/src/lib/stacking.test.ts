@@ -32,6 +32,8 @@ describe("dialog stacking", () => {
     (_file, kind, classes) => {
       const want = kind === "Overlay" ? "z-[1000]" : "z-[1001]";
       expect(classes).toContain(want);
+      // every dialog gets the 3D pop-in, and its backdrop is blurred
+      expect(classes).toContain(kind === "Overlay" ? "backdrop-blur" : "pop-in");
     },
   );
 

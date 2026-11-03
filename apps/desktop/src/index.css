@@ -110,6 +110,8 @@ body::before {
   background-image:
     linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px);
   background-size: 28px 28px;
+  translate: calc(var(--px, 0) * 12px) calc(var(--py, 0) * 9px);
+  scale: 1.04;
   mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 0%, transparent 100%);
 }
 #root {
@@ -129,8 +131,8 @@ pre {
 .surface {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, color-mix(in srgb, var(--c-pane) 90%, white 10%) 94%, transparent) 0%,
-    color-mix(in srgb, var(--c-pane) 94%, transparent) 42%
+    color-mix(in srgb, color-mix(in srgb, var(--c-pane) 90%, white 10%) 90%, transparent) 0%,
+    color-mix(in srgb, var(--c-pane) 89%, transparent) 42%
   );
   border: 1px solid var(--c-line);
   box-shadow:
@@ -228,7 +230,7 @@ pre {
     linear-gradient(90deg, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 50%), transparent) 1px, transparent 1px);
   background-size: 64px 64px;
   transform-origin: 50% 100%;
-  transform: perspective(520px) rotateX(66deg);
+  transform: translateX(calc(var(--px, 0) * -26px)) perspective(520px) rotateX(66deg);
   mask-image: linear-gradient(to top, #000 0%, transparent 82%);
   animation: floor-drift 7s linear infinite;
 }
@@ -249,6 +251,27 @@ pre {
 @keyframes brand-turn {
   to {
     transform: rotateY(360deg);
+  }
+}
+
+/* Dialogs and toasts pop out of the screen in perspective. Radix centres dialogs with the separate
+   `translate` property, so animating `transform` here does not fight it. */
+.pop-in {
+  animation: pop-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translateY(14px) rotateX(14deg) scale(0.95);
+  }
+}
+.toast-in {
+  animation: toast-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: perspective(700px) translateX(28px) rotateY(-20deg);
   }
 }
 
