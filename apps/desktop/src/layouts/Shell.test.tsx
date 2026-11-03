@@ -1,0 +1,134 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as halt from "../lib/halt";
+import { ipc } from "../lib/ipc";
+import { useAgentStore } from "../store/useAgentStore";
+import { useUiStore } from "../store/useUiStore";
+import { Shell } from "./Shell";
+
+// Heavy browser-only panes are replaced with stubs: this test is about the Shell's own key handling.
+vi.mock("../components/center/TerminalView", () => ({ TerminalView: () => <div data-testid="terminal-stub" /> }));
+vi.mock("../components/center/DiffView", () => ({ DiffView: () => <div data-testid="diff-stub" /> }));
+vi.mock("../components/pipeline/PipelineCanvas", () => ({ PipelineCanvas: () => <div data-testid="dag-stub" /> }));
+
+beforeAll(() => {
+  // jsdom has no layout engine; the resizable panels and charts need these.
+  class RO {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", RO);
+  window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+});
+
+beforeEach(() => {
+  setWidth(1400); // a normal desktop window unless a test says otherwise
+  useUiStore.setState({ shortcutsOpen: false });
+  useAgentStore.setState(useAgentStore.getInitialState(), true);
+  vi.spyOn(ipc, "haltAllAgents").mockResolvedValue();
+  vi.spyOn(ipc, "readProjectContext").mockRejectedValue("path_denied");
+});
+
+/** Set the window width and tell the app, as a real resize would. */
+function setWidth(px: number): void {
+  Object.defineProperty(window, "innerWidth", { value: px, configurable: true, writable: true });
+  window.dispatchEvent(new Event("resize"));
+}
+
+const press = (init: KeyboardEventInit & { timeStamp?: number }) =>
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+  });
+
+describe("global hotkeys", () => {
+  it("Ctrl+K opens the command palette and a second press closes it", async () => {
+    render(<Shell />);
+    expect(screen.queryByLabelText("Command")).toBeNull();
+    press({ key: "k", ctrlKey: true });
+    expect(await screen.findByLabelText("Command")).toBeInTheDocument();
+    press({ key: "K", ctrlKey: true });
+    await vi.waitFor(() => expect(screen.queryByLabelText("Command")).toBeNull());
+  });
+
+  it("Cmd+K works too", async () => {
+    render(<Shell />);
+    press({ key: "k", metaKey: true });
+    expect(await screen.findByLabelText("Command")).toBeInTheDocument();
+  });
+
+  it("two Escapes close together halt all runs; one does not", () => {
+    const halted = vi.spyOn(halt, "haltAll").mockResolvedValue(true);
+    render(<Shell />);
+    press({ key: "Escape" });
+    expect(halted).not.toHaveBeenCalled();
+    press({ key: "Escape" }); // a second press right after the first
+    expect(halted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a held-down Escape (auto-repeat) never halts", () => {
+    const halted = vi.spyOn(halt, "haltAll").mockResolvedValue(true);
+    render(<Shell />);
+    press({ key: "Escape" });
+    press({ key: "Escape", repeat: true });
+    press({ key: "Escape", repeat: true });
+    expect(halted).not.toHaveBeenCalled();
+  });
+
+  it("? opens the shortcuts list, but not while typing in a field", async () => {
+    render(<Shell />);
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+    field.focus();
+    fireEvent.keyDown(field, { key: "?", bubbles: true });
+    expect(useUiStore.getState().shortcutsOpen).toBe(false);
+    field.blur();
+    press({ key: "?" });
+    expect(useUiStore.getState().shortcutsOpen).toBe(true);
+    expect(await screen.findByText("Keyboard shortcuts")).toBeInTheDocument();
+    field.remove();
+  });
+
+  it("F6 and Shift+F6 move focus between panes and wrap", () => {
+    setWidth(1400);
+    render(<Shell />);
+    const panes = Array.from(document.querySelectorAll<HTMLElement>("[data-pane]"));
+    expect(panes.map((p) => p.dataset.pane)).toEqual(
+      expect.arrayContaining(["Top bar", "Project", "Pinned context files", "MCP servers", "Token memory gauge",
+        "Artifact canvas", "Monaco code diff", "Embedded terminal", "DAG pipeline", "Sub-agents and checkpoints"]),
+    );
+    press({ key: "F6" });
+    expect(document.activeElement).toBe(panes[0]);
+    press({ key: "F6" });
+    expect(document.activeElement).toBe(panes[1]);
+    press({ key: "F6", shiftKey: true });
+    expect(document.activeElement).toBe(panes[0]);
+    press({ key: "F6", shiftKey: true }); // backwards from the first wraps to the last
+    expect(document.activeElement).toBe(panes.at(-1));
+  });
+
+  it("below 1100px the context and right columns fold away, leaving four panes", () => {
+    setWidth(1000);
+    render(<Shell />);
+    const names = Array.from(document.querySelectorAll<HTMLElement>("[data-pane]")).map((p) => p.dataset.pane);
+    expect(names).toEqual(["Top bar", "Artifact canvas", "Monaco code diff", "Embedded terminal"]);
+    expect(screen.getByRole("button", { name: /Context pane \(window too narrow\)/ })).toBeDisabled();
+  });
+
+  it("widening the window brings the columns back", () => {
+    setWidth(1000);
+    render(<Shell />);
+    expect(screen.queryByLabelText("Context and tools")).toBeNull();
+    act(() => setWidth(1400));
+    expect(screen.getByLabelText("Context and tools")).toBeInTheDocument();
+  });
+
+  it("removes its listener on unmount", () => {
+    const halted = vi.spyOn(halt, "haltAll").mockResolvedValue(true);
+    const { unmount } = render(<Shell />);
+    unmount();
+    press({ key: "Escape" });
+    press({ key: "Escape" });
+    expect(halted).not.toHaveBeenCalled();
+  });
+});
