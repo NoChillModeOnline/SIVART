@@ -57,6 +57,29 @@ describe("projectChecks", () => {
   });
 });
 
+describe("an API without /roots", () => {
+  it("is explained, and a folder can be typed instead", async () => {
+    useProjectStore.setState({ apiRoots: null, apiRootsError: null, desktopRoots: [] });
+    vi.spyOn(ipc, "apiRoots").mockRejectedValueOnce("not_found");
+    await refreshProject();
+    expect(useProjectStore.getState().apiRootsError).toBe("not_found");
+    expect(projectChecks("F:/r", null, [], "not_found")[0]?.text).toContain("older than this app");
+
+    useAgentStore.setState({ projectPath: "" });
+    render(<ProjectSetup />);
+    expect(screen.getByText(/No project chosen/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: " F:/typed " } });
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
+    expect(useAgentStore.getState().projectPath).toBe("F:/typed");
+  });
+
+  it("an answer clears the error", () => {
+    useProjectStore.setState({ apiRootsError: "not_found" });
+    useProjectStore.getState().setApiRoots(["F:/r"]);
+    expect(useProjectStore.getState().apiRootsError).toBeNull();
+  });
+});
+
 describe("refreshProject", () => {
   it("moves to the API's first folder when the project is outside every one", async () => {
     useAgentStore.setState({ projectPath: "/workspace/sivart" });

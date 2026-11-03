@@ -1,4 +1,5 @@
 import { Check, X } from "lucide-react";
+import { useState } from "react";
 import { projectChecks } from "../../lib/project";
 import { cn } from "../../lib/utils";
 import { useAgentStore } from "../../store/useAgentStore";
@@ -14,7 +15,9 @@ export function ProjectSetup() {
   const setProject = useAgentStore((s) => s.setProjectPath);
   const apiRoots = useProjectStore((s) => s.apiRoots);
   const desktopRoots = useProjectStore((s) => s.desktopRoots);
-  const checks = projectChecks(project, apiRoots, desktopRoots);
+  const apiError = useProjectStore((s) => s.apiRootsError);
+  const [typed, setTyped] = useState("");
+  const checks = projectChecks(project, apiRoots, desktopRoots, apiError);
   const choices = apiRoots !== null && apiRoots.length > 0 ? apiRoots : desktopRoots;
 
   return (
@@ -38,7 +41,24 @@ export function ProjectSetup() {
           ))}
         </select>
       ) : (
-        <p className="text-xs text-zinc-400">No allowed folders known yet.</p>
+        <form
+          className="flex gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed.trim() !== "") setProject(typed.trim());
+          }}
+        >
+          <input
+            aria-label="Project folder path"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder="Type a project folder"
+            className="min-w-0 flex-1 rounded border border-line bg-canvas p-1.5 font-mono text-xs"
+          />
+          <button type="submit" className="shrink-0 rounded border border-line px-2 text-xs hover:bg-zinc-800">
+            Use
+          </button>
+        </form>
       )}
       <ul className="space-y-1" aria-label="Project checks">
         {checks.map((c) => (

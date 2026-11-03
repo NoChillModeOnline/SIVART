@@ -16,6 +16,15 @@ export function isInside(path: string, root: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+/** Why the API's folder list could not be read. 404 means an API older than this app. */
+export function apiErrorText(code: string): string {
+  if (code === "not_found") {
+    return "This API has no folder list (it is older than this app). Restart it from the current branch, or type a folder below.";
+  }
+  if (code === "unauthorized") return "Not signed in to the API. Use Connect.";
+  return "Could not ask the API for its folders. Type a folder below.";
+}
+
 export interface Check {
   ok: boolean;
   text: string;
@@ -29,12 +38,15 @@ export function projectChecks(
   project: string,
   apiRoots: string[] | null,
   desktopRoots: string[],
+  apiError: string | null = null,
 ): Check[] {
   const checks: Check[] = [];
   if (project === "") {
     return [{ ok: false, text: "No project chosen." }];
   }
-  if (apiRoots === null) {
+  if (apiRoots === null && apiError !== null) {
+    checks.push({ ok: false, text: apiErrorText(apiError) });
+  } else if (apiRoots === null) {
     checks.push({ ok: false, text: "Connect to check the API's allowed folders." });
   } else if (apiRoots.length === 0) {
     checks.push({ ok: false, text: "The API allows no folders. Set REPO_ROOTS in .env and restart the API and worker." });
@@ -61,8 +73,9 @@ export async function refreshProject(): Promise<void> {
   let roots: string[];
   try {
     roots = await ipc.apiRoots();
-  } catch {
-    return; // stays unknown; the checks keep saying so
+  } catch (err) {
+    useProjectStore.getState().setApiRootsError(typeof err === "string" ? err : "unknown");
+    return; // roots stay unknown; the pane says why and lets you type a folder
   }
   useProjectStore.getState().setApiRoots(roots);
   const agent = useAgentStore.getState();

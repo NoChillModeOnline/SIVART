@@ -5,6 +5,9 @@ interface ProjectState {
   apiRoots: string[] | null;
   /** Folders this app may read for context files (SIVART_APPROVED_ROOTS). */
   desktopRoots: string[];
+  /** Reason code when asking the API for its folders failed (not_found = an older API without /roots). */
+  apiRootsError: string | null;
+  setApiRootsError: (code: string | null) => void;
   setApiRoots: (roots: string[] | null) => void;
   setDesktopRoots: (roots: string[]) => void;
 }
@@ -12,6 +15,8 @@ interface ProjectState {
 export const useProjectStore = create<ProjectState>((set) => ({
   apiRoots: null,
   desktopRoots: [],
-  setApiRoots: (apiRoots) => set({ apiRoots }),
+  apiRootsError: null,
+  setApiRootsError: (apiRootsError) => set({ apiRootsError }),
+  setApiRoots: (apiRoots) => set({ apiRoots, apiRootsError: null }),
   setDesktopRoots: (desktopRoots) => set({ desktopRoots }),
 }));
