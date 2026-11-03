@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from packages.core.db import metadata
 from packages.core.settings import get_settings
 from packages.policy.db import approvals_table, audit_log_table
+from packages.runs.db import artifacts_table, run_events_table, runs_table
 from packages.tools.notes import notes_table
 
 config = context.config
@@ -19,7 +20,14 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Importing the table modules is what registers them on the shared metadata.
-REGISTERED_TABLES = (approvals_table, audit_log_table, notes_table)
+REGISTERED_TABLES = (
+    approvals_table,
+    audit_log_table,
+    notes_table,
+    runs_table,
+    run_events_table,
+    artifacts_table,
+)
 target_metadata = metadata
 
 

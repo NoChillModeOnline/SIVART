@@ -1,0 +1,141 @@
+# SIVART OS: GUI, skills, runs
+
+A local-first command center on top of SIVART's approval core. The GUI starts and watches **skill runs**;
+a separate **worker** executes them; everything is recorded in Postgres and the files a run produces are
+hashed. Nothing here can act outside this machine.
+
+## Status
+
+| Area | Implemented and verified | Disconnected / not configured | Deferred |
+|---|---|---|---|
+| GUI shell, Overview, Skills, Runs, live activity panel | Yes. Automated: 12 Playwright tests in real Chrome (phone width, themes, sign-out, CSP, a full run) | | Projects, Automations, Memory, Research, Content, Settings pages |
+| `project-status` skill (read-only) | Yes. Ran on this repository end to end | | Other starter skills |
+| Run lifecycle: queued, running, succeeded, failed, cancelling, cancelled | Yes (unit, contract and Postgres tests, live run) | `awaiting_approval` exists in the schema but nothing sets it | Approval-gated skills |
+| Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
+| Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
+| Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the no-model fallback | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
+| Scheduler | | | Phase 3 |
+| Memory / Obsidian search | | | Phase 2 |
+| Voice, Codex, connectors | | | Phase 4 |
+
+## How a run flows
+
+1. The GUI calls `POST /runs` (cookie session plus `X-SIVART-CSRF`). The API validates the input against the
+   skill's input model and stores a `queued` run pinned to the skill's **manifest hash**.
+2. The worker claims the oldest queued run (`FOR UPDATE SKIP LOCKED`, one at a time) and calls
+   `RunService.execute`. If the registered manifest no longer matches the pinned hash the run fails with
+   `manifest_changed`.
+3. The skill gathers facts with code, not a model: `resolve_within` confines the path to `REPO_ROOTS`, then the
+   collector runs fixed-argument `git` commands. The model (if any) writes only a short summary, given the facts as
+   quoted data and **no tools**. Without a model a deterministic summary is used and the run says so.
+4. The service writes `report.md` and `report.json` under `ARTIFACT_ROOT/<run id>/`, records each file's SHA-256, and
+   emits events. Events are written before the run turns terminal, so a stream never ends early.
+5. `GET /runs/{id}/events` streams events as SSE. A reconnect resumes after `Last-Event-ID`.
+   `GET /artifacts/{id}` re-checks the hash before serving and returns `409` if the file changed.
+
+## Security model
+
+- **Authorization is code, never a prompt.** The model has no tools and its text only ever lands in `summary` and
+  in events tagged `model`. Structured fields, Markdown structure and file names come from code.
+- **Filesystem:** `resolve_within` denies traversal, missing paths, symlinks and NTFS junctions, even ones that point
+  back inside the root. Errors carry a reason code and never echo the path.
+- **Git is untrusted input.** A repo's own `.git/config` can name programs git runs (`filter.*.clean`, `core.fsmonitor`,
+  gpg, credential helpers, includes). The collector refuses any repo whose local config has a key outside a short
+  inert allowlist (`unsafe_repo_config`), skips submodules, ignores system and global config, and runs with a scrubbed
+  environment. Repos using LFS or similar filters are therefore refused by design. The git directory git really
+  reads (and, for a linked worktree, its main repository) must also lie inside `REPO_ROOTS`
+  (`gitdir_outside_roots`), so a `.git` file cannot redirect a read to a repository outside the roots. Approve
+  the folder that contains the repository and its worktrees, not a worktree on its own.
+- **Failures** are recorded as a reason code plus the exception type. Exception messages, paths, prompts and upstream
+  text are never stored, logged or returned.
+- **Browser access:** the owner token is exchanged once at `POST /session` for a signed, `HttpOnly`,
+  `SameSite=Strict` cookie and is never kept by the page. Cookie requests must target an allowed Host
+  (`ALLOWED_HOSTS`, default localhost only), writes need the CSRF header, and any `Origin` must be allowed.
+  Rotating `OWNER_API_TOKEN` ends every session. Signing out also ends every session, including a copied
+  cookie (each cookie carries a generation number that sign-out raises), and so does restarting the API. Signing
+  out needs a valid session, so a stranger cannot use it to lock the owner out. Bearer-token clients are unchanged.
+- **GUI hosting:** same-origin only; `script-src 'self'`, no framing, `nosniff`. Reports and artifacts render as plain
+  text, never HTML.
+- **Database:** `sivart_app` can read and insert in `runs`, `run_events` and `artifacts`, and update only a run's
+  lifecycle columns. It cannot change a run's skill, manifest hash, input or requester, cannot delete anything, and
+  `run_events` is append-only by trigger. `tests/integration/test_db_privileges.py` asserts each denial.
+- **Rate limits:** the GUI routes have their own per-client budget (240 a minute) plus the shared failed-token lockout.
+
+### Residual limitations
+
+- The cookie is not `Secure` because the local GUI is plain `http://127.0.0.1`. Do not expose the API beyond
+  localhost without a separately reviewed design (TLS, a real identity provider).
+- Rate limiters, single-use tracking and the session generation live in the API process; run one API process.
+  Only one worker can run: it takes a Postgres advisory lock first, so a second one exits instead of failing the
+  first one's live run during startup recovery.
+- Cancelling stops the skill task, but a `git` process already started is allowed to finish (20 second cap).
+- On Windows `.env` has no POSIX mode 600; protect the folder with ACLs.
+- A hostile model reply cannot change structured output, but it can write misleading prose in `summary`. The GUI
+  labels model commentary as unverified.
+
+## Configuration
+
+Add these to `.env` (they are not yet in `.env.example`; add them there too when convenient):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `REPO_ROOTS` | empty (no access) | Folders skills may read, separated like `PATH` (`;` on Windows) |
+| `ARTIFACT_ROOT` | `var/artifacts` | Where reports are written (git-ignored) |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hosts a browser session may use |
+| `SESSION_TTL_MINUTES` | `480` | Cookie lifetime (5 to 1440) |
+| `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
+| `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
+
+## Operations
+
+**Run it:** see the README ("The GUI"). Two processes: the API and `python -m apps.worker.main --serve`.
+
+**Reason codes** shown in the GUI: `path_denied`, `unsafe_repo_config`, `not_a_git_repo`, `git_unavailable`,
+`git_timeout`, `manifest_changed`, `worker_restarted`, `invalid_input`, `timeout`, `internal_error`.
+
+**Backup and restore:** the database holds run history; artifacts are files. Back up both together:
+`pg_dump` the database and copy `ARTIFACT_ROOT`. After a restore, any artifact whose file is missing or edited is
+reported (`404` / `409`) instead of served. Do not put the live database on a network share.
+
+**Rollback:** `uv run alembic downgrade 0005` removes the three run tables and their grants (run history is lost).
+The GUI then shows API errors until you upgrade again or check out the earlier commit.
+
+**Worker exit codes** (`python -m apps.worker.main --serve`): `0` stopped normally, `2` no `DATABASE_URL`,
+`3` another worker already holds the lock.
+
+**Retention:** run rows and events are kept (the database is append-only); report files are the part that grows.
+`uv run python -m scripts.prune_artifacts --days 90` lists run folders whose newest file is older than 90 days;
+add `--apply` to delete them. It touches only folders named like a run id, and never follows links. A pruned
+report shows as "removed" in the GUI, and the run record keeps the hash it had. Cap on model text: a run records at
+most 1200 characters of model commentary, so one chatty reply cannot write unlimited events.
+
+**Windows:** use `127.0.0.1`, not `localhost`, in service URLs. A refused IPv6 connect takes about 2 seconds
+there, which made every `localhost` connection slow and the readiness check time out. A native PostgreSQL service
+often owns port 5432: set `POSTGRES_HOST_PORT` (for example `55432`) and put the same port in `DATABASE_URL` and
+`MIGRATION_DATABASE_URL`.
+
+**Restart behaviour:** on start the worker fails any run a dead worker left `running` or `cancelling`
+(`worker_restarted`) before taking new work. Queued runs are kept and run in order.
+
+**Time:** timestamps are stored in UTC and shown in the browser's time zone. There is no scheduler yet, so
+missed-run and daylight-saving rules do not apply until Phase 3.
+
+## Browser tests (Playwright)
+
+`cd apps/web && npm run e2e` drives a real Chrome against a **throwaway stack**: `scripts/e2e_stack.py` creates its
+own database and login role (inheriting only the app role's privileges), a temp git repo, an API and a worker, and
+removes all of it afterwards. Your dev data is never touched. It needs `MIGRATION_DATABASE_URL` (the owner role) in
+`.env` or the environment, like the integration tests, and a built GUI (`npm run build`). Set `E2E_CHANNEL=msedge`
+to use Edge. No browser is downloaded; CI runners already ship Chrome. The 12 tests cover sign-in and the
+no-token-in-storage rule, a full run with its report, a denied folder, emergency stop, the command palette,
+deferred modules, theme persistence, sign-out ending a copied cookie, the CSP headers, and the phone layout.
+
+## Writing a skill
+
+1. Define a `SkillManifest` (`packages/skills/manifest.py`): input model with `extra="forbid"`, risk tier, approval,
+   timeout. External effects must set `approval_required=True` (the manifest refuses otherwise).
+2. Register it explicitly in code (`register(registry)`). Markdown is never trusted as code.
+3. Read only through `resolve_within`; never run a shell. Any write or send must go through `ActionGate`, not a
+   direct call.
+4. Render repo- or model-authored text only inside code spans or a blockquote (see `render_markdown`).
+5. Tests: allow, deny and failure paths, and hostile input.

@@ -1,8 +1,10 @@
+import os
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_OWNER_TOKEN_LENGTH = 32
@@ -42,9 +44,17 @@ class Settings(BaseSettings):
 
     otel_exporter_otlp_endpoint: str | None = None
 
-    ollama_base_url: str = "http://localhost:11434"
+    ollama_base_url: str = "http://127.0.0.1:11434"
     planner_model: str | None = None
     ollama_model: str | None = None
+
+    # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
+    repo_roots: str = ""
+    artifact_root: Path = Path("var/artifacts")
+    web_dist: Path = Path("apps/web/dist")  # the built GUI; served only if it exists
+    # Hosts a browser session may reach the API as; guards against DNS rebinding.
+    allowed_hosts: str = "localhost,127.0.0.1,[::1]"
+    session_ttl_minutes: int = Field(default=480, ge=5, le=1440)
 
     @field_validator("app_timezone")
     @classmethod
@@ -66,6 +76,16 @@ class Settings(BaseSettings):
     def migration_url(self) -> SecretStr | None:
         """Owner connection for Alembic; falls back to DATABASE_URL until .env is upgraded."""
         return self.migration_database_url or self.database_url
+
+    @property
+    def repo_root_paths(self) -> tuple[Path, ...]:
+        parts = (part.strip() for part in self.repo_roots.split(os.pathsep))
+        return tuple(Path(part) for part in parts if part)
+
+    @property
+    def allowed_host_list(self) -> tuple[str, ...]:
+        hosts = (host.strip().strip("[]").lower() for host in self.allowed_hosts.split(","))
+        return tuple(host for host in hosts if host)
 
     @property
     def otel_enabled(self) -> bool:

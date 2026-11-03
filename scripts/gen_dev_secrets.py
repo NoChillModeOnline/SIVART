@@ -25,7 +25,7 @@ APPENDED_HEADER = "# Added by scripts/gen_dev_secrets.py (not in the template)"
 
 
 def _database_url(user: str, password: str) -> str:
-    return f"postgresql+asyncpg://{user}:{password}@localhost:5432/{DB_NAME}"
+    return f"postgresql+asyncpg://{user}:{password}@127.0.0.1:5432/{DB_NAME}"
 
 
 def _owner_api_token() -> str:
@@ -42,7 +42,7 @@ def build_values() -> dict[str, str]:
         "APP_DB_PASSWORD": app_password,
         "DATABASE_URL": _database_url(APP_DB_USER, app_password),
         "MIGRATION_DATABASE_URL": _database_url(DB_USER, owner_password),
-        "REDIS_URL": "redis://localhost:6379/0",
+        "REDIS_URL": "redis://127.0.0.1:6379/0",
         "OWNER_API_TOKEN": _owner_api_token(),
         # 32 random bytes, urlsafe-base64: valid Fernet key format.
         "ENCRYPTION_MASTER_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
@@ -126,7 +126,9 @@ def write_private(path: Path, content: str) -> bool:
 
     Returns False if something (file or symlink, even a dangling one) already exists there.
     """
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    # O_EXCL alone refuses an existing path, symlinks included; O_NOFOLLOW is extra where it exists.
+    no_follow: int = getattr(os, "O_NOFOLLOW", 0)  # absent on Windows
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | no_follow
     try:
         descriptor = os.open(path, flags, OWNER_ONLY)
     except FileExistsError:

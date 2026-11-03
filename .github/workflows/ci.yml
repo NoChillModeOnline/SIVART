@@ -108,6 +108,38 @@ jobs:
       # CI=true makes the integration fixtures fail instead of skip if services are unreachable.
       - run: uv run pytest -m integration --no-cov
 
+  # Real-browser tests of the GUI. The harness (scripts/e2e_stack.py) makes its own throwaway
+  # database, API and worker, so nothing here touches shared data. Chrome ships on the runner.
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      PGPASSWORD: ci-dummy  # pragma: allowlist secret
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: sivart
+          POSTGRES_PASSWORD: ci-dummy  # pragma: allowlist secret
+          POSTGRES_DB: sivart
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sivart -d sivart"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Write CI-only .env (owner credentials for the throwaway service container)
+        run: echo "MIGRATION_DATABASE_URL=postgresql+asyncpg://sivart:${PGPASSWORD}@127.0.0.1:5432/sivart" > .env
+      - name: Build the GUI
+        working-directory: apps/web
+        run: npm ci && npm run build
+      - name: Browser tests
+        working-directory: apps/web
+        run: npx playwright test
+
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

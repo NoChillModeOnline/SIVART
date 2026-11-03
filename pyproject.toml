@@ -18,6 +18,8 @@ dependencies = [
     "redis>=8.1.0",
     "sqlalchemy[asyncio]>=2.1.4",
     "structlog>=26.1.0",
+    # Windows ships no IANA timezone database; zoneinfo (Settings, Alembic) fails on "UTC" without it.
+    "tzdata ; sys_platform == 'win32'",
     "uvicorn[standard]>=0.54.0",
 ]
 
