@@ -13,7 +13,7 @@ import { useProjectStore } from "../store/useProjectStore";
 import { useToastStore } from "../store/useToastStore";
 import { applyTheme, monacoTheme, useThemeStore } from "../store/useThemeStore";
 import {
-  clearHistory, clock, formatChunk, plainText, pushChunk, resetTerminalQueue, useTerminalStore, visibleChunks,
+  clearHistory, clock, createFormatter, formatChunk, plainText, pushChunk, resetTerminalQueue, useTerminalStore, visibleChunks,
   type TermChunk,
 } from "../store/useTerminalStore";
 import { useUiStore } from "../store/useUiStore";
@@ -40,6 +40,17 @@ describe("terminal history", () => {
     expect(formatChunk(all[0]!, true)).toBe("[09:05:07] one\n");
     expect(formatChunk(all[1]!, false)).toBe("\x1b[31mtwo\n\x1b[0m");
     expect(plainText(all, "all", true)).toBe("[09:05:07] one\n[09:05:07] two\n"); // no escape codes
+  });
+
+  it("gives a sentence that arrives in pieces one timestamp, not one per piece", () => {
+    const at = new Date(2026, 0, 1, 9, 5, 7).getTime();
+    const piece = (text: string): TermChunk => ({ run_id: "a", stream: "stdout", text, at });
+    const pieces = [piece("The "), piece("repo "), piece("is clean.\n"), piece("succeeded\n")];
+    expect(plainText(pieces, "all", true)).toBe("[09:05:07] The repo is clean.\n[09:05:07] succeeded\n");
+    expect(plainText(pieces, "all", false)).toBe("The repo is clean.\nsucceeded\n");
+    const fmt = createFormatter(true);
+    expect(fmt(pieces[0]!)).toBe("[09:05:07] The ");
+    expect(fmt(pieces[1]!)).toBe("repo "); // still the same line
   });
 
   it("records every run id once and clears on request", () => {

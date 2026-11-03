@@ -206,28 +206,45 @@ async fn poll_runs(app: AppHandle, api: Arc<Api>) {
     }
 }
 
+/// Lay one run event out for the terminal. Model text arrives in small pieces, so commentary is joined
+/// onto the current line instead of getting a line break per piece. Everything else (status, errors)
+/// starts a fresh line and ends with one. Returns the text to show and whether a line is left open.
+pub fn layout_line(kind: &str, text: &str, mid_line: bool) -> (String, bool) {
+    if kind == "commentary" {
+        return (text.to_string(), !text.ends_with('\n'));
+    }
+    let lead = if mid_line { "\n" } else { "" };
+    (format!("{lead}{text}\n"), false)
+}
+
 async fn stream_run(app: AppHandle, api: Arc<Api>, run_id: String) {
     let Ok(mut resp) = api.open_events(&run_id, 0).await else { return };
+    let emit = |stream: &'static str, text: String| {
+        let _ = app.emit(
+            "agent://stdout",
+            StdoutEvent { run_id: run_id.clone(), stream, text },
+        );
+    };
     let mut buf = String::new();
+    let mut mid_line = false;
     while let Ok(Some(chunk)) = resp.chunk().await {
         buf.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(end) = buf.find("\n\n") {
             let frame: String = buf.drain(..end + 2).collect();
             let Some((name, payload)) = parse_frame(&frame) else { continue };
             if name == "end" {
+                if mid_line {
+                    emit("stdout", "\n".to_string()); // close the last line of model text
+                }
                 return;
             }
-            let stream = if payload.get("kind").and_then(Value::as_str) == Some("error") {
-                "stderr"
-            } else {
-                "stdout"
-            };
+            let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
+            let stream = if kind == "error" { "stderr" } else { "stdout" };
             if let Some(text) = payload.get("payload").and_then(event_text) {
                 let text = if stream == "stderr" { describe_error(&text) } else { text };
-                let _ = app.emit(
-                    "agent://stdout",
-                    StdoutEvent { run_id: run_id.clone(), stream, text: format!("{text}\n") },
-                );
+                let (shown, open) = layout_line(kind, &text, mid_line);
+                mid_line = open;
+                emit(stream, shown);
             }
         }
         if buf.len() > 1_000_000 {
@@ -291,6 +308,19 @@ mod tests {
         assert!(should_stream(true, "running", false));
         assert!(!should_stream(true, "succeeded", false)); // history on connect
         assert!(!should_stream(false, "running", true)); // never twice
+    }
+
+    #[test]
+    fn model_text_joins_one_line_and_other_events_break_it() {
+        // pieces of one sentence stay on one line
+        assert_eq!(layout_line("commentary", "The ", false), ("The ".into(), true));
+        assert_eq!(layout_line("commentary", "repo", true), ("repo".into(), true));
+        // a piece that ends a line closes it
+        assert_eq!(layout_line("commentary", "done.\n", true), ("done.\n".into(), false));
+        // a status after open model text starts on a fresh line; otherwise just ends with one
+        assert_eq!(layout_line("status", "succeeded", true), ("\nsucceeded\n".into(), false));
+        assert_eq!(layout_line("status", "queued", false), ("queued\n".into(), false));
+        assert_eq!(layout_line("error", "error: x", false), ("error: x\n".into(), false));
     }
 
     #[test]

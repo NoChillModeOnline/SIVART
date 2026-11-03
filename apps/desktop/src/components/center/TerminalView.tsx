@@ -7,7 +7,7 @@ import {
   ALL_RUNS,
   clearHistory,
   drainChunks,
-  formatChunk,
+  createFormatter,
   historySnapshot,
   onChunks,
   plainText,
@@ -36,14 +36,17 @@ export function TerminalView() {
   // The stream handler reads these through a ref so it never has to be re-subscribed.
   const view = useRef({ filter, stamps, paused });
   view.current = { filter, stamps, paused };
+  // Line-start state for streaming writes; reset whenever the screen is redrawn.
+  const fmt = useRef(createFormatter(stamps));
 
   const redraw = () => {
     const t = term.current;
     if (t === null) return;
     t.clear();
     t.reset();
+    fmt.current = createFormatter(view.current.stamps);
     for (const c of visibleChunks(historySnapshot(), view.current.filter)) {
-      t.write(formatChunk(c, view.current.stamps));
+      t.write(fmt.current(c));
     }
   };
 
@@ -75,7 +78,7 @@ export function TerminalView() {
       const fresh = drainChunks();
       if (view.current.paused) return; // still in history; shown on resume
       for (const c of visibleChunks(fresh, view.current.filter)) {
-        t.write(formatChunk(c, view.current.stamps));
+        t.write(fmt.current(c));
       }
     };
     const off = onChunks(write);
