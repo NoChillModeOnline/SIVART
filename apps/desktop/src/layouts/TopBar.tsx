@@ -1,86 +1,129 @@
-import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, OctagonX } from "lucide-react";
+import { AlertTriangle, OctagonX } from "lucide-react";
 import { useState } from "react";
-import { ConnectDialog } from "../components/ConnectDialog";
-import { haltAll } from "../lib/halt";
-import { isTauri } from "../lib/ipc";
-import { useConnectionStore } from "../store/useConnectionStore";
-import { AUTONOMY_LABEL, type Autonomy } from "../lib/types";
-import { runningCount, useAgentStore } from "../store/useAgentStore";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Sparkline } from "../components/ui/sparkline";
+import { emergencyHalt, haltAll } from "../lib/halt";
+import { AUTONOMY_LABEL, type Autonomy } from "../lib/types";
+import { useHudSampler } from "../lib/useHudSampler";
+import { cn } from "../lib/utils";
+import { useAgentStore } from "../store/useAgentStore";
+import { useConnectionStore } from "../store/useConnectionStore";
+import { useSystemStore } from "../store/useSystemStore";
+
+const LEVELS = Object.keys(AUTONOMY_LABEL) as Autonomy[];
+
+function Stat({
+  label,
+  value,
+  sub,
+  tone,
+  history,
+  max,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone: string;
+  history?: number[];
+  max?: number;
+}) {
+  return (
+    <div className="flex items-center gap-2" aria-label={label}>
+      <div className="leading-tight">
+        <div className="text-[10px] uppercase text-zinc-500">{label}</div>
+        <div className="font-mono text-xs" style={{ color: tone }}>
+          {value}
+        </div>
+        {sub !== undefined && <div className="font-mono text-[10px] text-zinc-500">{sub}</div>}
+      </div>
+      {history !== undefined && <Sparkline values={history} color={tone} max={max} />}
+    </div>
+  );
+}
 
 export function TopBar() {
+  useHudSampler();
   const projectPath = useAgentStore((s) => s.projectPath);
   const autonomy = useAgentStore((s) => s.autonomy);
   const setAutonomy = useAgentStore((s) => s.setAutonomy);
   const latency = useAgentStore((s) => s.latencyMs);
-  const workers = useAgentStore(runningCount);
-  const used = useAgentStore((s) => s.tokensUsed);
-  const total = useAgentStore((s) => s.tokensTotal);
   const halted = useAgentStore((s) => s.halted);
   const resume = useAgentStore((s) => s.resume);
-  const [haltFailed, setHaltFailed] = useState(false);
   const connection = useConnectionStore((s) => s.status);
-  // Native app starts disconnected, so ask for the token straight away.
-  const [connectOpen, setConnectOpen] = useState(isTauri());
-
-  const halt = async () => setHaltFailed(!(await haltAll()));
+  const sys = useSystemStore();
+  const [haltFailed, setHaltFailed] = useState(false);
+  const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
 
   return (
-    <header className="flex h-11 items-center gap-3 border-b border-line bg-pane px-3" role="banner">
-      <span className="font-mono text-xs text-zinc-300" title="Active project" data-testid="project-path">
-        {projectPath}
-      </span>
-
-      <Dropdown.Root>
-        <Dropdown.Trigger asChild>
-          <Button aria-label="Autonomy level">
-            Autonomy: {AUTONOMY_LABEL[autonomy]} <ChevronDown size={13} />
-          </Button>
-        </Dropdown.Trigger>
-        <Dropdown.Portal>
-          <Dropdown.Content className="z-50 min-w-36 rounded-md border border-line bg-pane p-1 shadow-xl">
-            <Dropdown.RadioGroup value={autonomy} onValueChange={(v) => setAutonomy(v as Autonomy)}>
-              {(Object.keys(AUTONOMY_LABEL) as Autonomy[]).map((level) => (
-                <Dropdown.RadioItem
-                  key={level}
-                  value={level}
-                  className="cursor-pointer rounded px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-zinc-800 data-[state=checked]:text-scanner"
-                >
-                  {AUTONOMY_LABEL[level]}
-                </Dropdown.RadioItem>
-              ))}
-            </Dropdown.RadioGroup>
-          </Dropdown.Content>
-        </Dropdown.Portal>
-      </Dropdown.Root>
-
-      <div className="ml-auto flex items-center gap-2" aria-label="Telemetry">
-        <Badge>{latency === null ? "– ms" : `${latency} ms`}</Badge>
-        <Badge>{workers} workers</Badge>
-        <Badge>
-          {Math.round(used / 1000)}k / {Math.round(total / 1000)}k tok
-        </Badge>
+    <header className="flex h-14 items-center gap-5 rounded-lg border border-line bg-pane px-4" role="banner">
+      <div className="min-w-0 leading-tight">
+        <div className="text-[10px] uppercase tracking-wider text-zinc-500">Project context</div>
+        <div className="truncate font-mono text-sm text-zinc-200" data-testid="project-path" title={projectPath}>
+          {projectPath}
+        </div>
       </div>
 
-      <Button
-        variant={connection === "connected" ? "ghost" : "primary"}
-        onClick={() => setConnectOpen(true)}
-        aria-label="Connection"
-      >
-        {connection === "connected" ? "Connected" : connection === "connecting" ? "Connecting..." : "Connect"}
-      </Button>
-      <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
+      <div>
+        <div className="mb-0.5 text-[10px] uppercase tracking-wider text-zinc-500">Autonomy level</div>
+        <div role="radiogroup" aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">
+          {LEVELS.map((level) => (
+            <button
+              key={level}
+              role="radio"
+              aria-checked={autonomy === level}
+              onClick={() => setAutonomy(level)}
+              className={cn(
+                "rounded px-3 py-0.5 text-xs transition-colors",
+                autonomy === level ? "bg-planner text-white" : "text-zinc-400 hover:text-zinc-100",
+              )}
+            >
+              {AUTONOMY_LABEL[level]}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      {halted ? (
-        <Button variant="ghost" onClick={resume}>
-          Halted. Resume UI
+      <div className="ml-auto flex items-center gap-5" aria-label="Telemetry">
+        <Stat label="CPU" value={`${sys.cpu.toFixed(1)}%`} tone="#06b6d4" history={sys.cpuHistory} max={100} />
+        <Stat
+          label="MEM"
+          value={`${sys.mem.toFixed(1)}%`}
+          sub={`${sys.memGb.toFixed(1)} GB`}
+          tone="#f59e0b"
+          history={sys.memHistory}
+          max={100}
+        />
+        <Stat label="NET" value={`${sys.net.toFixed(1)} Mb/s`} tone="#10b981" history={sys.netHistory} />
+        <Stat label="FPS" value={sys.fps === null ? "–" : String(sys.fps)} tone="#e4e4e7" />
+        <Stat label="TPS" value={sys.tps === null ? "–" : `${sys.tps}`} tone="#e4e4e7" />
+        <Stat label="API" value={latency === null ? "– ms" : `${latency} ms`} tone="#e4e4e7" />
+      </div>
+
+      <div className="flex items-center gap-2">
+        {halted && (
+          <Button variant="ghost" onClick={resume}>
+            Halted. Resume UI
+          </Button>
+        )}
+        <Button
+          variant={connection === "connected" ? "ghost" : "primary"}
+          onClick={() => setConnectOpen(true)}
+          aria-label="Connection"
+        >
+          {connection === "connected" ? "Connected" : connection === "connecting" ? "Connecting..." : "Connect"}
         </Button>
-      ) : null}
-      <Button variant="danger" onClick={() => void halt()} aria-label="Emergency halt">
-        <OctagonX size={14} /> Halt
-      </Button>
+        <Button variant="danger" onClick={() => void haltAll().then((ok) => setHaltFailed(!ok))} aria-label="Halt all">
+          <OctagonX size={14} /> HALT ALL
+        </Button>
+        <Button
+          variant="danger"
+          className="bg-fault text-white hover:bg-fault/80"
+          onClick={() => void emergencyHalt().then((ok) => setHaltFailed(!ok))}
+          aria-label="Emergency halt"
+        >
+          <AlertTriangle size={14} /> EMERGENCY HALT
+        </Button>
+      </div>
       {haltFailed && (
         <span role="alert" className="text-xs text-fault">
           Backend unreachable: runs may still be going.

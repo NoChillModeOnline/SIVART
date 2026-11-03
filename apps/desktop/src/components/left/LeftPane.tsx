@@ -1,36 +1,76 @@
 import * as Accordion from "@radix-ui/react-accordion";
-import { ChevronDown, FileText, Server } from "lucide-react";
+import { ChevronDown, FileText, Folder } from "lucide-react";
 import { useEffect } from "react";
 import { ipc } from "../../lib/ipc";
 import { cn } from "../../lib/utils";
 import { useAgentStore } from "../../store/useAgentStore";
 import { useToolStore } from "../../store/useToolStore";
-import { Badge } from "../ui/badge";
+import { Frame } from "../ui/frame";
 
 const PINNED = ["CLAUDE.md", "ARCHITECTURE.md", "GEMINI.md"];
 
-export function SaturationMeter({ used, total }: { used: number; total: number }) {
+/** Radial gauge: a 270-degree arc, green to violet to crimson as the context fills. */
+export function TokenGauge({ used, total }: { used: number; total: number }) {
   const pct = total === 0 ? 0 : Math.min(100, Math.round((used / total) * 100));
-  const tone = pct > 85 ? "bg-fault" : pct > 60 ? "bg-worker" : "bg-auditor";
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  const arc = C * 0.75;
+  const filled = arc * (pct / 100);
+  const k = (n: number) => `${Math.round(n / 1000)}k`;
   return (
-    <div data-testid="saturation">
-      <div className="mb-1 flex justify-between text-xs text-zinc-400">
-        <span>Context memory</span>
-        <span className="font-mono">{pct}%</span>
-      </div>
+    <div data-testid="saturation" className="flex flex-col items-center gap-3 p-3">
       <div
         role="progressbar"
         aria-valuenow={pct}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label="Context memory saturation"
-        className="h-2 rounded bg-line"
+        className="relative h-36 w-36"
       >
-        <div className={cn("h-2 rounded", tone)} style={{ width: `${pct}%` }} />
+        <svg viewBox="0 0 120 120" className="h-full w-full -rotate-[225deg]">
+          <defs>
+            <linearGradient id="gauge" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#ef4444" />
+              <stop offset="50%" stopColor="#8b5cf6" />
+              <stop offset="100%" stopColor="#10b981" />
+            </linearGradient>
+          </defs>
+          <circle cx="60" cy="60" r={R} fill="none" stroke="#27272a" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${arc} ${C}`} />
+          <circle
+            cx="60"
+            cy="60"
+            r={R}
+            fill="none"
+            stroke={pct > 85 ? "#ef4444" : "url(#gauge)"}
+            strokeWidth="9"
+            strokeLinecap="round"
+            strokeDasharray={`${filled} ${C}`}
+            style={{ transition: "stroke-dasharray 0.4s" }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-3xl font-light">{pct}%</span>
+          <span className="text-[11px] text-zinc-400">/ {k(total)} ctx</span>
+        </div>
       </div>
+      <dl className="w-full space-y-1 text-xs">
+        <Legend color="#8b5cf6" label="Tokens used" value={`${k(used)} ctx`} />
+        <Legend color="#06b6d4" label="Window" value={`${k(total)} ctx`} />
+        <Legend color="#52525b" label="Remaining" value={`${k(Math.max(0, total - used))} ctx`} />
+      </dl>
     </div>
   );
 }
+
+const Legend = ({ color, label, value }: { color: string; label: string; value: string }) => (
+  <div className="flex items-center justify-between">
+    <dt className="flex items-center gap-2 text-zinc-400">
+      <span className="h-2 w-2 rounded-full" style={{ background: color }} />
+      {label}
+    </dt>
+    <dd className="font-mono">{value}</dd>
+  </div>
+);
 
 export function LeftPane() {
   const projectPath = useAgentStore((s) => s.projectPath);
@@ -52,48 +92,50 @@ export function LeftPane() {
   }, [projectPath, setManifest]);
 
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-auto bg-pane p-3" aria-label="Context and tools">
-      <section>
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">Pinned context</h2>
-        <ul className="space-y-1">
+    <div className="flex h-full min-h-0 flex-col gap-2" aria-label="Context and tools">
+      <Frame title="Pinned context files" className="h-auto min-h-0 flex-[1.1]" bodyClassName="overflow-auto p-3">
+        <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-400">
+          <Folder size={14} /> context
+        </div>
+        <ul className="space-y-0.5 border-l border-line pl-3">
           {PINNED.map((name) => {
             const file = manifest?.files.find((f) => f.name === name);
             return (
-              <li key={name} className="flex items-center justify-between text-xs">
+              <li key={name} className="flex items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-zinc-800">
                 <span className="flex items-center gap-1.5">
                   <FileText size={13} className={file?.present ? "text-scanner" : "text-zinc-600"} />
-                  {name}
+                  <span className={file?.present ? "" : "text-zinc-500"}>{name}</span>
                 </span>
-                <span className="font-mono text-zinc-500">
+                <span className="font-mono text-[11px] text-zinc-500">
                   {file?.present ? `~${file.est_tokens} tok` : "missing"}
                 </span>
               </li>
             );
           })}
         </ul>
-      </section>
+      </Frame>
 
-      <section>
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">Tools / MCP</h2>
+      <Frame title="MCP servers" className="h-auto min-h-0 flex-1" bodyClassName="overflow-auto p-3">
         {Object.keys(servers).length === 0 && <p className="text-xs text-zinc-500">No servers reported.</p>}
-        <Accordion.Root type="multiple" className="space-y-1">
+        <Accordion.Root type="multiple" className="space-y-0.5">
           {Object.values(servers).map((srv) => (
-            <Accordion.Item key={srv.server} value={srv.server} className="rounded border border-line">
+            <Accordion.Item key={srv.server} value={srv.server}>
               <Accordion.Header>
-                <Accordion.Trigger className="group flex w-full items-center justify-between p-2 text-xs">
-                  <span className="flex items-center gap-1.5">
-                    <Server size={13} />
-                    {srv.server}
-                  </span>
+                <Accordion.Trigger className="group flex w-full items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-zinc-800">
                   <span className="flex items-center gap-2">
-                    <Badge className={srv.connected ? "text-auditor" : "text-fault"}>
+                    <span
+                      className={cn("h-2 w-2 rounded-full", srv.connected ? "bg-auditor shadow-[0_0_6px_#10b981]" : "bg-fault")}
+                      aria-hidden
+                    />
+                    {srv.server}:{" "}
+                    <span className={srv.connected ? "text-auditor" : "text-fault"}>
                       {srv.connected ? "connected" : "down"}
-                    </Badge>
-                    <ChevronDown size={13} className="transition-transform group-data-[state=open]:rotate-180" />
+                    </span>
                   </span>
+                  <ChevronDown size={13} className="transition-transform group-data-[state=open]:rotate-180" />
                 </Accordion.Trigger>
               </Accordion.Header>
-              <Accordion.Content className="border-t border-line p-2 text-xs">
+              <Accordion.Content className="ml-4 border-l border-line pl-2 text-xs">
                 {srv.tools.length === 0 && <span className="text-zinc-500">No tools.</span>}
                 {srv.tools.map((t) => (
                   <details key={t.name} className="mb-1">
@@ -108,11 +150,11 @@ export function LeftPane() {
             </Accordion.Item>
           ))}
         </Accordion.Root>
-      </section>
+      </Frame>
 
-      <div className="mt-auto">
-        <SaturationMeter used={used} total={total} />
-      </div>
-    </aside>
+      <Frame title="Token memory gauge" className="h-auto shrink-0">
+        <TokenGauge used={used} total={total} />
+      </Frame>
+    </div>
   );
 }

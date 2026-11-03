@@ -1,5 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Brain, ClipboardCheck, Cog, ScanSearch } from "lucide-react";
 import type { ReactNode } from "react";
+import type { NodeStatus } from "../../lib/types";
 import { cn } from "../../lib/utils";
 import { StatusBadge } from "../ui/badge";
 import type {
@@ -10,35 +12,81 @@ import type {
 } from "../../store/usePipelineStore";
 
 const TONE = {
-  scanner: "border-scanner/60",
-  planner: "border-planner/60",
-  worker: "border-worker/60",
-  auditor: "border-auditor/60",
+  scanner: {
+    ring: "border-scanner shadow-[0_0_22px_-4px_rgba(6,182,212,0.7)]",
+    head: "bg-scanner/20 text-scanner",
+    bar: "bg-scanner",
+  },
+  planner: {
+    ring: "border-planner shadow-[0_0_22px_-4px_rgba(139,92,246,0.7)]",
+    head: "bg-planner/20 text-planner",
+    bar: "bg-planner",
+  },
+  worker: {
+    ring: "border-worker shadow-[0_0_22px_-4px_rgba(245,158,11,0.7)]",
+    head: "bg-worker/20 text-worker",
+    bar: "bg-worker",
+  },
+  auditor: {
+    ring: "border-auditor shadow-[0_0_22px_-4px_rgba(16,185,129,0.7)]",
+    head: "bg-auditor/20 text-auditor",
+    bar: "bg-auditor",
+  },
 } as const;
+type Tone = keyof typeof TONE;
+
+/** Idle: empty. Running: sweeping indeterminate bar. Completed: full. Failed: crimson, full. */
+function StatusBar({ tone, status, value }: { tone: Tone; status: NodeStatus; value?: number }) {
+  const failed = status === "failed";
+  return (
+    <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-line" role="presentation">
+      {value !== undefined ? (
+        <div className={cn("h-full rounded", TONE[tone].bar)} style={{ width: `${value * 100}%` }} />
+      ) : status === "running" ? (
+        <div className={cn("node-sweep h-full w-1/3 rounded", TONE[tone].bar)} />
+      ) : (
+        <div
+          className={cn("h-full rounded", failed ? "bg-fault" : TONE[tone].bar)}
+          style={{ width: status === "completed" || failed ? "100%" : "0%" }}
+        />
+      )}
+    </div>
+  );
+}
 
 function Shell({
   tone,
   title,
+  icon,
   status,
   children,
 }: {
-  tone: keyof typeof TONE;
+  tone: Tone;
   title: string;
-  status: ScannerNodeT["data"]["status"];
+  icon: ReactNode;
+  status: NodeStatus;
   children: ReactNode;
 }) {
+  const t = TONE[tone];
   return (
     <div
-      className={cn("w-64 rounded-md border bg-pane p-3 text-xs shadow-lg", TONE[tone])}
+      className={cn(
+        "w-60 overflow-hidden rounded-lg border-2 bg-pane/95 text-xs",
+        status === "failed" ? "border-fault" : t.ring,
+        status === "idle" && "opacity-70",
+      )}
       data-testid={`node-${tone}`}
     >
-      <Handle type="target" position={Position.Left} className="!bg-line" />
-      <div className="mb-2 flex items-center justify-between">
-        <span className="font-semibold uppercase tracking-wide">{title}</span>
+      <Handle type="target" position={Position.Top} className="!bg-line" />
+      <div className={cn("flex items-center justify-between px-3 py-1.5", t.head)}>
+        <span className="flex items-center gap-1.5 text-sm font-semibold">
+          {icon}
+          {title}
+        </span>
         <StatusBadge status={status} />
       </div>
-      {children}
-      <Handle type="source" position={Position.Right} className="!bg-line" />
+      <div className="px-3 py-2">{children}</div>
+      <Handle type="source" position={Position.Bottom} className="!bg-line" />
     </div>
   );
 }
@@ -52,49 +100,51 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
 
 export function ScannerNode({ data }: NodeProps<ScannerNodeT>) {
   return (
-    <Shell tone="scanner" title="Scanner" status={data.status}>
+    <Shell tone="scanner" title="Scanner" icon={<ScanSearch size={14} />} status={data.status}>
       <Row k="Files discovered" v={data.files} />
-      <Row k="Dependencies matched" v={data.dependencies} />
+      <Row k="Dependencies" v={data.dependencies} />
       <Row k="Context injected" v={`${(data.contextBytes / 1024).toFixed(1)} KB`} />
+      <StatusBar tone="scanner" status={data.status} />
     </Shell>
   );
 }
 
 export function PlannerNode({ data }: NodeProps<PlannerNodeT>) {
   return (
-    <Shell tone="planner" title="Planner" status={data.status}>
+    <Shell tone="planner" title="Planner" icon={<Brain size={14} />} status={data.status}>
       <Row k="Strategy steps" v={data.steps.length} />
       <Row k="Permissions" v={data.permissions.join(", ") || "none"} />
       <Row k="Tools" v={data.tools.join(", ") || "none"} />
+      <StatusBar tone="planner" status={data.status} />
     </Shell>
   );
 }
 
 export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
   return (
-    <Shell tone="worker" title="Worker" status={data.status}>
+    <Shell tone="worker" title="Worker" icon={<Cog size={14} />} status={data.status}>
       {data.threads.length === 0 && <div className="text-zinc-500">No sub-agents spawned</div>}
       {data.threads.map((t) => (
-        <div key={t.id} className="py-1">
+        <div key={t.id} className="py-0.5">
           <div className="flex justify-between">
             <span className="truncate">{t.label}</span>
             <span className="font-mono">{Math.round(t.progress * 100)}%</span>
           </div>
-          <div className="mt-0.5 h-1 rounded bg-line">
-            <div className="h-1 rounded bg-worker" style={{ width: `${t.progress * 100}%` }} />
-          </div>
+          <StatusBar tone="worker" status={data.status} value={t.progress} />
         </div>
       ))}
+      {data.threads.length === 0 && <StatusBar tone="worker" status={data.status} />}
     </Shell>
   );
 }
 
 export function AuditorNode({ data }: NodeProps<AuditorNodeT>) {
   return (
-    <Shell tone="auditor" title="Auditor" status={data.status}>
+    <Shell tone="auditor" title="Auditor" icon={<ClipboardCheck size={14} />} status={data.status}>
       <Row k="Tests" v={`${data.tests.passed} pass / ${data.tests.failed} fail`} />
       <Row k="Lint" v={data.lint} />
       <Row k="Assertions" v={data.assertions} />
+      <StatusBar tone="auditor" status={data.status} />
     </Shell>
   );
 }

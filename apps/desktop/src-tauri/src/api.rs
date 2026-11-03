@@ -89,6 +89,13 @@ impl Api {
         Self::send(rb, Self::SHORT).await.map(|_| ())
     }
 
+    /// Revokes every session server-side, not just this client's cookie.
+    pub async fn logout(&self) -> Result<(), String> {
+        Self::send(self.req(Method::DELETE, "/session"), Self::SHORT)
+            .await
+            .map(|_| ())
+    }
+
     pub async fn get_json(&self, path: &str) -> Result<Value, String> {
         let resp = Self::send(self.req(Method::GET, path), Self::SHORT).await?;
         resp.json().await.map_err(|_| "bad_response".to_string())

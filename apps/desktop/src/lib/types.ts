@@ -66,6 +66,13 @@ export interface McpServerStatusEvent {
   tools: McpTool[];
 }
 
+export interface SystemStatsEvent {
+  cpu_pct: number;
+  mem_pct: number;
+  mem_used_gb: number;
+  net_mbps: number;
+}
+
 // ---- Approvals ----------------------------------------------------------------------------
 
 export type ApprovalKind = "shell" | "delete" | "network" | "patch";
@@ -81,7 +88,13 @@ export interface ApprovalRequest {
 
 // ---- Generative UI ------------------------------------------------------------------------
 
+export interface ChartSeries {
+  label: string;
+  points: number[];
+}
+
 export type Widget =
+  | { type: "chart"; title: string; variant: "line" | "bar"; labels: string[]; series: ChartSeries[] }
   | { type: "form"; title: string; fields: FormField[] }
   | { type: "table"; title: string; columns: string[]; rows: string[][] }
   | { type: "config"; title: string; options: ConfigOption[] };

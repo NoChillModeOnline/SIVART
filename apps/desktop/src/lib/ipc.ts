@@ -8,7 +8,9 @@ import type {
   McpServerStatusEvent,
   StateTransitionEvent,
   StdoutEvent,
+  SystemStatsEvent,
 } from "./types";
+import { useSystemStore } from "../store/useSystemStore";
 
 export const isTauri = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -43,6 +45,10 @@ export const ipc = {
           })),
         }),
 
+  /** Cancels every run, ends all sessions server-side and drops the local connection. */
+  emergencyHalt: (): Promise<void> =>
+    isTauri() ? invoke<void>("emergency_halt") : Promise.resolve(),
+
   /** Always refused by the backend: patches reach disk only through an approved run. */
   applyFilePatch: (patch: string): Promise<boolean> =>
     isTauri() ? invoke<boolean>("apply_file_patch", { patch }) : Promise.resolve(false),
@@ -58,6 +64,7 @@ export async function bindEvents(): Promise<() => void> {
     listen<StdoutEvent>("agent://stdout", (e) => onStdout(e.payload)),
     listen<StateTransitionEvent>("agent://state-transition", (e) => onStateTransition(e.payload)),
     listen<McpServerStatusEvent>("mcp://server-status", (e) => onMcpStatus(e.payload)),
+    listen<SystemStatsEvent>("system://stats", (e) => useSystemStore.getState().pushStats(e.payload)),
   ]);
   return () => unlisteners.forEach((u) => u());
 }

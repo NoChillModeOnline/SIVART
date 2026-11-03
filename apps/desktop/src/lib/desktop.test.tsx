@@ -4,7 +4,7 @@ import { ConnectDialog } from "../components/ConnectDialog";
 import { useConnectionStore } from "../store/useConnectionStore";
 import { parseWidget } from "../components/center/ArtifactCanvas";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
-import { createDoubleTap, haltAll } from "./halt";
+import { createDoubleTap, emergencyHalt, haltAll } from "./halt";
 import { onStateTransition } from "./events";
 import { ipc } from "./ipc";
 import { runningCount, useAgentStore } from "../store/useAgentStore";
@@ -43,6 +43,29 @@ describe("halt", () => {
     expect(useAgentStore.getState().halted).toBe(true);
     expect(runningCount(useAgentStore.getState())).toBe(0);
   });
+});
+
+describe("emergency halt", () => {
+  it("halts and drops to disconnected even when the backend call fails", async () => {
+    useConnectionStore.getState().setStatus("connected");
+    useAgentStore.getState().upsertSubAgent({
+      runId: "r1", task: "t", startedAt: 0, pid: null, progress: 0, status: "running",
+    });
+    vi.spyOn(ipc, "emergencyHalt").mockRejectedValueOnce(new Error("x"));
+    expect(await emergencyHalt()).toBe(false);
+    expect(useConnectionStore.getState().status).toBe("disconnected");
+    expect(runningCount(useAgentStore.getState())).toBe(0);
+  });
+});
+
+describe("chart widget", () => {
+  const chart = { type: "chart", title: "t", variant: "line", labels: ["a"], series: [{ label: "s", points: [1, 2] }] };
+  it("accepts numeric series", () => expect(parseWidget(chart)).not.toBeNull());
+  it.each([
+    { ...chart, variant: "pie" },
+    { ...chart, series: [{ label: "s", points: ["1"] }] },
+    { ...chart, series: [{ label: "s", points: [Number.NaN] }] },
+  ])("rejects %j", (bad) => expect(parseWidget(bad)).toBeNull());
 });
 
 describe("checkpoints", () => {

@@ -3,6 +3,7 @@ import { STAGES } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
+import { useSystemStore } from "../store/useSystemStore";
 
 /** Simulated feed for running the UI outside Tauri. Never started inside the native shell. */
 export function startDemo(): () => void {
@@ -33,6 +34,20 @@ export function startDemo(): () => void {
     status: "running",
   });
 
+  // Wandering fake host load so the HUD sparklines have something to draw.
+  let cpu = 20;
+  const statsTimer = window.setInterval(() => {
+    cpu = Math.min(95, Math.max(3, cpu + (Math.random() - 0.5) * 12));
+    useSystemStore.getState().pushStats({
+      cpu_pct: cpu,
+      mem_pct: 40 + cpu / 10,
+      mem_used_gb: 12 + cpu / 20,
+      net_mbps: Math.random() * 30,
+    });
+  }, 1000);
+  timers.push(statsTimer);
+  onStdout({ run_id: runId, stream: "stdout", text: "[demo] simulated feed, not connected to the API\r\n" });
+
   let i = 0;
   const step = () => {
     const stage = STAGES[Math.min(i, STAGES.length - 1)];
@@ -54,5 +69,8 @@ export function startDemo(): () => void {
     }
   };
   timers.push(window.setTimeout(step, 500));
-  return () => timers.forEach((t) => window.clearTimeout(t));
+  return () => {
+    timers.forEach((t) => window.clearTimeout(t));
+    window.clearInterval(statsTimer);
+  };
 }

@@ -16,7 +16,11 @@ side is a thin client of the owner API instead:
 | `halt_all_agents` | `POST /runs/stop-all`. There are no local child processes to freeze. |
 | `read_project_context` | Metadata only for `CLAUDE.md`, `ARCHITECTURE.md`, `GEMINI.md`; only inside `SIVART_APPROVED_ROOTS`; symlinks not followed. |
 | `apply_file_patch` | Always refused (`denied_use_approved_run`). Writes happen only through an approved run. |
+| `emergency_halt` | Stops all runs, `DELETE /session` (revokes every session server-side), drops the local client and pollers. Local teardown happens even if the server is unreachable. |
 | `decide_approval` | `POST /approvals/{id}/approve` or `deny`. |
+
+HUD readings: CPU, memory and network come from the `sysinfo` crate (`system://stats`, every 2 s);
+FPS and TPS are measured in the webview. No placeholder numbers outside demo mode.
 
 Events: `agent://stdout` (run event text), `agent://state-transition`, `mcp://server-status`, polled
 from the API. Skills do not report SPWA stages yet, so the stage shown is derived from run status

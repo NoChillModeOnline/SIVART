@@ -1,6 +1,6 @@
-import * as Tabs from "@radix-ui/react-tabs";
 import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
+import { ConnectDialog } from "../components/ConnectDialog";
 import { ArtifactCanvas } from "../components/center/ArtifactCanvas";
 import { DiffView } from "../components/center/DiffView";
 import { TerminalView } from "../components/center/TerminalView";
@@ -8,22 +8,24 @@ import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { LeftPane } from "../components/left/LeftPane";
 import { PipelineCanvas } from "../components/pipeline/PipelineCanvas";
 import { RightPane } from "../components/right/RightPane";
+import { Frame } from "../components/ui/frame";
 import { createDoubleTap, haltAll } from "../lib/halt";
-import { CommandPalette, type CenterTab } from "./CommandPalette";
+import { useConnectionStore } from "../store/useConnectionStore";
+import { CommandPalette } from "./CommandPalette";
+import { IconRail } from "./IconRail";
 import { TopBar } from "./TopBar";
-
-const TABS: { id: CenterTab; label: string }[] = [
-  { id: "artifacts", label: "GenUI / Artifacts" },
-  { id: "diff", label: "Unified Diff" },
-  { id: "terminal", label: "Live Terminal" },
-  { id: "pipeline", label: "Pipeline" },
-];
 
 const DOUBLE_ESC_MS = 400;
 
+// Thin gutters between cards; the whole 8px strip is the drag target.
+const HGutter = () => <Separator className="w-2 rounded transition-colors hover:bg-scanner/40 data-[separator=active]:bg-scanner/60" />;
+const VGutter = () => <Separator className="h-2 rounded transition-colors hover:bg-scanner/40 data-[separator=active]:bg-scanner/60" />;
+
 export function Shell() {
-  const [tab, setTab] = useState<CenterTab>("artifacts");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const connectOpen = useConnectionStore((s) => s.dialogOpen);
+  const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
 
   useEffect(() => {
     const onEsc = createDoubleTap(DOUBLE_ESC_MS, () => void haltAll());
@@ -40,46 +42,69 @@ export function Shell() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col gap-2 p-2">
       <TopBar />
-      <Group orientation="horizontal" className="min-h-0 flex-1">
-        <Panel defaultSize="18%" minSize="12%" maxSize="35%">
-          <LeftPane />
-        </Panel>
-        <Separator className="w-px bg-line transition-colors hover:bg-scanner data-[separator=active]:bg-scanner" />
-        <Panel minSize="30%">
-          <Tabs.Root value={tab} onValueChange={(v) => setTab(v as CenterTab)} className="flex h-full flex-col">
-            <Tabs.List className="flex border-b border-line bg-pane" aria-label="Execution surface">
-              {TABS.map((t) => (
-                <Tabs.Trigger
-                  key={t.id}
-                  value={t.id}
-                  className="border-b-2 border-transparent px-3 py-2 text-xs text-zinc-400 data-[state=active]:border-scanner data-[state=active]:text-zinc-100"
-                >
-                  {t.label}
-                </Tabs.Trigger>
-              ))}
-            </Tabs.List>
-            {/* forceMount keeps the terminal alive (and buffering) while another tab is showing. */}
-            <Tabs.Content value="artifacts" className="min-h-0 flex-1"><ArtifactCanvas /></Tabs.Content>
-            <Tabs.Content value="diff" className="min-h-0 flex-1"><DiffView /></Tabs.Content>
-            <Tabs.Content
-              value="terminal"
-              forceMount
-              hidden={tab !== "terminal"}
-              className="min-h-0 flex-1 data-[state=inactive]:hidden"
-            >
-              <TerminalView />
-            </Tabs.Content>
-            <Tabs.Content value="pipeline" className="min-h-0 flex-1"><PipelineCanvas /></Tabs.Content>
-          </Tabs.Root>
-        </Panel>
-        <Separator className="w-px bg-line transition-colors hover:bg-scanner data-[separator=active]:bg-scanner" />
-        <Panel defaultSize="22%" minSize="14%" maxSize="38%">
-          <RightPane />
-        </Panel>
-      </Group>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onTab={setTab} />
+      <div className="flex min-h-0 flex-1 gap-1">
+        <IconRail
+          leftOpen={leftOpen}
+          onToggleLeft={() => setLeftOpen((v) => !v)}
+          onPalette={() => setPaletteOpen(true)}
+          onConnect={() => setConnectOpen(true)}
+        />
+        <Group orientation="horizontal" className="min-h-0 flex-1">
+          {leftOpen && (
+            <>
+              <Panel id="left" defaultSize="20%" minSize="14%" maxSize="32%">
+                <LeftPane />
+              </Panel>
+              <HGutter />
+            </>
+          )}
+          <Panel id="center" minSize="30%">
+            <Group orientation="vertical">
+              <Panel id="surface" defaultSize="66%" minSize="25%">
+                <Group orientation="horizontal">
+                  <Panel id="canvas" defaultSize="50%" minSize="20%">
+                    <Frame title="Artifact canvas">
+                      <ArtifactCanvas />
+                    </Frame>
+                  </Panel>
+                  <HGutter />
+                  <Panel id="diff" minSize="20%">
+                    <Frame title="Monaco code diff">
+                      <DiffView />
+                    </Frame>
+                  </Panel>
+                </Group>
+              </Panel>
+              <VGutter />
+              <Panel id="terminal" minSize="12%">
+                <Frame title="Embedded terminal">
+                  <TerminalView />
+                </Frame>
+              </Panel>
+            </Group>
+          </Panel>
+          <HGutter />
+          <Panel id="right" defaultSize="24%" minSize="16%" maxSize="40%">
+            <Group orientation="vertical">
+              <Panel id="dag" defaultSize="68%" minSize="25%">
+                <Frame title="DAG pipeline">
+                  <PipelineCanvas />
+                </Frame>
+              </Panel>
+              <VGutter />
+              <Panel id="agents" minSize="12%">
+                <Frame title="Sub-agents and checkpoints">
+                  <RightPane />
+                </Frame>
+              </Panel>
+            </Group>
+          </Panel>
+        </Group>
+      </div>
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
       <ApprovalModal />
     </div>
   );

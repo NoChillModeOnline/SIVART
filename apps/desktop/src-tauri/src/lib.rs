@@ -6,6 +6,7 @@ mod api;
 mod context;
 mod model;
 mod poll;
+mod stats;
 
 use api::Api;
 use model::{AgentHandle, AgentTask, ContextManifest};
@@ -60,6 +61,23 @@ async fn spawn_subagent(state: State<'_, AppState>, task_spec: AgentTask) -> Res
 #[tauri::command]
 async fn halt_all_agents(state: State<'_, AppState>) -> Result<(), String> {
     state.api()?.stop_all().await
+}
+
+/// Emergency halt: cancel every run, end all sessions server-side, drop the local client and
+/// stop the pollers. Local teardown happens even if the server cannot be reached.
+#[tauri::command]
+async fn emergency_halt(state: State<'_, AppState>) -> Result<(), String> {
+    let api = state.api.lock().map_err(|_| "state_poisoned".to_string())?.take();
+    state
+        .pollers
+        .lock()
+        .map_err(|_| "state_poisoned".to_string())?
+        .drain(..)
+        .for_each(|h| h.abort());
+    let Some(api) = api else { return Ok(()) };
+    let stopped = api.stop_all().await;
+    let _ = api.logout().await; // best effort: the client is dropped either way
+    stopped
 }
 
 #[tauri::command]
@@ -133,6 +151,7 @@ pub fn run() {
         )
         .setup(|app| {
             build_tray(app)?;
+            stats::spawn(app.handle().clone());
             // Another app may already own this shortcut; that must not stop us starting.
             let _ = app.global_shortcut().register("CommandOrControl+Shift+Space");
             Ok(())
@@ -141,6 +160,7 @@ pub fn run() {
             connect,
             spawn_subagent,
             halt_all_agents,
+            emergency_halt,
             read_project_context,
             apply_file_patch,
             decide_approval

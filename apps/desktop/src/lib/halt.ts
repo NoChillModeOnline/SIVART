@@ -1,4 +1,5 @@
 import { useAgentStore } from "../store/useAgentStore";
+import { useConnectionStore } from "../store/useConnectionStore";
 import { ipc } from "./ipc";
 
 /**
@@ -9,6 +10,21 @@ export async function haltAll(): Promise<boolean> {
   useAgentStore.getState().markHalted();
   try {
     await ipc.haltAllAgents();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Harder stop: halt, then end every session and disconnect, so a stolen cookie dies too. The UI
+ * drops to disconnected regardless of whether the backend answered.
+ */
+export async function emergencyHalt(): Promise<boolean> {
+  useAgentStore.getState().markHalted();
+  useConnectionStore.getState().setStatus("disconnected");
+  try {
+    await ipc.emergencyHalt();
     return true;
   } catch {
     return false;

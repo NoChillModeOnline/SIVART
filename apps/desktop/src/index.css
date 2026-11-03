@@ -33,8 +33,21 @@ body {
   animation: stream-dash 0.8s linear infinite;
 }
 
+@keyframes node-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.node-sweep {
+  animation: node-sweep 1.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .edge-stream {
+  .edge-stream,
+  .node-sweep {
     animation: none;
   }
 }

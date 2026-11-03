@@ -4,8 +4,6 @@ import type { Autonomy } from "../lib/types";
 import { haltAll } from "../lib/halt";
 import { useAgentStore } from "../store/useAgentStore";
 
-export type CenterTab = "artifacts" | "diff" | "terminal" | "pipeline";
-
 interface Command {
   id: string;
   label: string;
@@ -15,33 +13,26 @@ interface Command {
 export function CommandPalette({
   open,
   onOpenChange,
-  onTab,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onTab: (tab: CenterTab) => void;
 }) {
   const [query, setQuery] = useState("");
   const setAutonomy = useAgentStore((s) => s.setAutonomy);
 
   const commands = useMemo<Command[]>(() => {
-    const tab = (id: CenterTab, label: string): Command => ({ id, label: `Go to ${label}`, run: () => onTab(id) });
     const level = (a: Autonomy, label: string): Command => ({
       id: `autonomy-${a}`,
       label: `Autonomy: ${label}`,
       run: () => setAutonomy(a),
     });
     return [
-      tab("artifacts", "Artifact canvas"),
-      tab("diff", "Diff view"),
-      tab("terminal", "Terminal"),
-      tab("pipeline", "Pipeline graph"),
       level("manual", "Manual"),
       level("semi-autonomous", "Semi-Auto"),
       level("full", "Full"),
       { id: "halt", label: "Halt all agents", run: () => void haltAll() },
     ];
-  }, [onTab, setAutonomy]);
+  }, [setAutonomy]);
 
   const shown = commands.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 

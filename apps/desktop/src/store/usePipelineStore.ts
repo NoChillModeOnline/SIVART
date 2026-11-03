@@ -44,25 +44,25 @@ export function initialNodes(): PipelineNode[] {
     {
       id: "scanner",
       type: "scanner",
-      position: { x: 0, y: 40 },
+      position: { x: 0, y: 0 },
       data: { status: "idle", files: 0, dependencies: 0, contextBytes: 0 },
     },
     {
       id: "planner",
       type: "planner",
-      position: { x: 300, y: 0 },
+      position: { x: 0, y: 160 },
       data: { status: "idle", steps: [], permissions: [], tools: [] },
     },
     {
       id: "worker",
       type: "worker",
-      position: { x: 620, y: 20 },
+      position: { x: 0, y: 320 },
       data: { status: "idle", threads: [] },
     },
     {
       id: "auditor",
       type: "auditor",
-      position: { x: 940, y: 40 },
+      position: { x: 0, y: 480 },
       data: { status: "idle", tests: { passed: 0, failed: 0 }, lint: "pending", assertions: 0 },
     },
   ];
