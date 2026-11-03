@@ -54,7 +54,7 @@ const MAX_CHECKPOINTS = 50;
 let nextCheckpoint = 1;
 
 export const useAgentStore = create<AgentState>((set) => ({
-  projectPath: "/workspace/sivart",
+  projectPath: "", // set from the first approved root at startup, or by starting a run
   autonomy: "manual",
   tokensUsed: 0,
   tokensTotal: 200_000,

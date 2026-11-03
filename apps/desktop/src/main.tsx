@@ -2,10 +2,21 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { startDemo } from "./lib/demo";
-import { bindEvents, isTauri } from "./lib/ipc";
+import { bindEvents, ipc, isTauri } from "./lib/ipc";
+import { useAgentStore } from "./store/useAgentStore";
 import { Shell } from "./layouts/Shell";
 
 function App() {
+  useEffect(() => {
+    // Start on a folder the app is actually allowed to read, not a made-up one.
+    void ipc.approvedRoots().then((roots) => {
+      const first = roots[0];
+      if (first !== undefined && useAgentStore.getState().projectPath === "") {
+        useAgentStore.getState().setProjectPath(first);
+      }
+    }).catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     let off: (() => void) | undefined;
     let cancelled = false;

@@ -41,6 +41,17 @@ pub fn parse_frame(frame: &str) -> Option<(String, Value)> {
     Some((event, serde_json::from_str(&data).ok()?))
 }
 
+/// Make a run's error reason code readable in the terminal. Unknown codes pass through as-is.
+pub fn describe_error(reason: &str) -> String {
+    let hint = match reason {
+        "path_denied" => " (the path is outside the API's REPO_ROOTS)",
+        "invalid_input" => " (the skill rejected its input)",
+        "timeout" => " (the run took too long)",
+        _ => "",
+    };
+    format!("error: {reason}{hint}")
+}
+
 /// Text to show for an event: only an explicit string field, capped. Never the whole payload.
 pub fn event_text(payload: &Value) -> Option<String> {
     let text = ["text", "message", "summary", "reason", "status"]
@@ -174,6 +185,7 @@ async fn stream_run(app: AppHandle, api: Arc<Api>, run_id: String) {
                 "stdout"
             };
             if let Some(text) = payload.get("payload").and_then(event_text) {
+                let text = if stream == "stderr" { describe_error(&text) } else { text };
                 let _ = app.emit(
                     "agent://stdout",
                     StdoutEvent { run_id: run_id.clone(), stream, text: format!("{text}\n") },
@@ -230,6 +242,12 @@ mod tests {
         assert!(should_stream(true, "running", false));
         assert!(!should_stream(true, "succeeded", false)); // history on connect
         assert!(!should_stream(false, "running", true)); // never twice
+    }
+
+    #[test]
+    fn error_reasons_get_hints_and_unknown_ones_pass_through() {
+        assert!(describe_error("path_denied").contains("REPO_ROOTS"));
+        assert_eq!(describe_error("weird"), "error: weird");
     }
 
     #[test]

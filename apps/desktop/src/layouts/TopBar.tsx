@@ -63,7 +63,7 @@ export function TopBar() {
       <div className="min-w-0 leading-tight">
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">Project context</div>
         <div className="truncate font-mono text-sm text-zinc-200" data-testid="project-path" title={projectPath}>
-          {projectPath}
+          {projectPath || "No project: set SIVART_APPROVED_ROOTS or start a run"}
         </div>
         {origin !== null && origin !== undefined && (
           <div className="flex items-center gap-1 font-mono text-[11px] text-zinc-500" data-testid="repo-origin">

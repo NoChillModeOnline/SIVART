@@ -82,6 +82,10 @@ export function LeftPane() {
 
   useEffect(() => {
     let live = true;
+    if (projectPath === "") {
+      setManifest(null);
+      return;
+    }
     ipc
       .readProjectContext(projectPath)
       .then((m) => live && setManifest(m))

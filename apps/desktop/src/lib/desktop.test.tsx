@@ -117,6 +117,7 @@ describe("run dialog", () => {
 
   it("maps backend reason codes to fixed text", async () => {
     vi.spyOn(ipc, "spawnSubagent").mockRejectedValueOnce("invalid_input");
+    useAgentStore.setState({ projectPath: "F:/repo" }); // prefilled into the path field
     render(<RunDialog />);
     fireEvent.click(screen.getByRole("button", { name: /Run$/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The skill rejected that input.");

@@ -33,6 +33,10 @@ export const ipc = {
   haltAllAgents: (): Promise<void> =>
     isTauri() ? invoke<void>("halt_all_agents") : Promise.resolve(),
 
+  /** Folders the desktop may read (SIVART_APPROVED_ROOTS); empty if unset. */
+  approvedRoots: (): Promise<string[]> =>
+    isTauri() ? invoke<string[]>("approved_roots") : Promise.resolve(["/workspace/demo"]),
+
   readProjectContext: (path: string): Promise<ContextManifest> =>
     isTauri()
       ? invoke<ContextManifest>("read_project_context", { path })

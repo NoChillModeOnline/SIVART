@@ -80,6 +80,12 @@ async fn emergency_halt(state: State<'_, AppState>) -> Result<(), String> {
     stopped
 }
 
+/// The folders the desktop may read (SIVART_APPROVED_ROOTS), so the UI can default to a real one.
+#[tauri::command]
+fn approved_roots() -> Vec<String> {
+    context::approved_roots().iter().map(|p| p.display().to_string()).collect()
+}
+
 #[tauri::command]
 fn read_project_context(path: String) -> Result<ContextManifest, String> {
     context::read_context(&path, &context::approved_roots())
@@ -161,6 +167,7 @@ pub fn run() {
             spawn_subagent,
             halt_all_agents,
             emergency_halt,
+            approved_roots,
             read_project_context,
             apply_file_patch,
             decide_approval
