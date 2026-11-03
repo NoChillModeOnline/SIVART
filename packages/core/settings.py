@@ -50,6 +50,8 @@ class Settings(BaseSettings):
 
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""
+    # An Obsidian vault folder. Empty = the obsidian.* tools are off. Not a secret.
+    obsidian_vault: str = ""
     artifact_root: Path = Path("var/artifacts")
     web_dist: Path = Path("apps/web/dist")  # the built GUI; served only if it exists
     # Hosts a browser session may reach the API as; guards against DNS rebinding.
@@ -81,6 +83,13 @@ class Settings(BaseSettings):
     def repo_root_paths(self) -> tuple[Path, ...]:
         parts = (part.strip() for part in self.repo_roots.split(os.pathsep))
         return tuple(Path(part) for part in parts if part)
+
+    @property
+    def obsidian_vault_path(self) -> Path | None:
+        """The vault folder if one is set and exists; otherwise None (the tools stay off)."""
+        value = self.obsidian_vault.strip()
+        path = Path(value) if value else None
+        return path if path is not None and path.is_dir() else None
 
     @property
     def allowed_host_list(self) -> tuple[str, ...]:
