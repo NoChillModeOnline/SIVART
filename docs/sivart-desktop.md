@@ -42,6 +42,13 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 - Themes (Dark, Light, High contrast) from the rail or the palette; Monaco and the terminal follow. `?` lists
   shortcuts and F6 / Shift+F6 move between panes. Animations and transitions are off when the OS asks for
   reduced motion.
+- Look and feel: IBM Plex Sans for text and JetBrains Mono for figures, bundled with `@fontsource` packages
+  (the app's CSP forbids remote fonts and it must work offline; these are the only two added dependencies).
+  Depth comes from raised, lightly translucent panes with a lit top edge, a stage-coloured title wash per pane,
+  a perspective floor grid, and a soft glow tied to each theme. 3D effects: pointer tilt with a moving highlight
+  on pipeline nodes and stat tiles (`useTilt`), keycap-style buttons, a bevelled gauge knob, a slowly turning
+  brand ring and a leaning entrance for panes. Everything animates `transform` and `opacity` only, and all motion
+  and tilt switch off when the OS asks for reduced motion.
 - Tray: the icon gets a dot (amber running, violet approval needed, crimson failed) and a matching tooltip.
 - Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on
   connecting the app moves to one if the current folder is outside all of them. Two checks show what is

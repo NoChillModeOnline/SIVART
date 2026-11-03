@@ -101,13 +101,13 @@ export function Shell() {
               <Panel id="surface" defaultSize="66%" minSize="25%">
                 <Group orientation="horizontal" id="sivart-surface" defaultLayout={surfaceLayout.defaultLayout} onLayoutChanged={surfaceLayout.onLayoutChanged}>
                   <Panel id="canvas" defaultSize="50%" minSize="20%">
-                    <Frame title="Artifact canvas">
+                    <Frame title="Artifact canvas" accent="planner" order={2}>
                       <ArtifactCanvas />
                     </Frame>
                   </Panel>
                   <HGutter />
                   <Panel id="diff" minSize="20%">
-                    <Frame title="Monaco code diff">
+                    <Frame title="Monaco code diff" accent="worker" order={3}>
                       <DiffView />
                     </Frame>
                   </Panel>
@@ -117,6 +117,8 @@ export function Shell() {
               <Panel id="terminal" minSize="12%">
                 <Frame
                   title={bottomTab === "runs" ? "Runs" : "Embedded terminal"}
+                  accent="auditor"
+                  order={4}
                   actions={
                     <div role="tablist" aria-label="Bottom pane" className="flex gap-1 text-[11px]">
                       {(["terminal", "runs"] as const).map((t) => (
@@ -153,6 +155,8 @@ export function Shell() {
               <Panel id="dag" defaultSize="68%" minSize="25%">
                 <Frame
                   title="DAG pipeline"
+                  accent="scanner"
+                  order={2}
                   actions={
                     <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
                       derived
@@ -164,7 +168,7 @@ export function Shell() {
               </Panel>
               <VGutter />
               <Panel id="agents" minSize="12%">
-                <Frame title="Sub-agents and checkpoints">
+                <Frame title="Sub-agents and checkpoints" accent="worker" order={5}>
                   <RightPane />
                 </Frame>
               </Panel>

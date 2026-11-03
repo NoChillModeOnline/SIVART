@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Brain, ClipboardCheck, Cog, ScanSearch } from "lucide-react";
 import type { ReactNode } from "react";
 import type { NodeStatus } from "../../lib/types";
+import { useTilt } from "../../lib/useTilt";
 import { cn } from "../../lib/utils";
 import { StatusBadge } from "../ui/badge";
 import type {
@@ -70,14 +71,19 @@ function Shell({
   children: ReactNode;
 }) {
   const t = TONE[tone];
+  const tilt = useTilt<HTMLDivElement>(8);
   return (
     <div
       className={cn(
-        "w-60 overflow-hidden rounded-lg border-2 bg-pane/95 text-xs",
+        "tilt w-60 overflow-hidden rounded-lg border-2 bg-pane/95 text-xs",
         status === "failed" ? "border-fault" : t.ring,
         status === "idle" && "opacity-70",
+        status === "running" && "node-live",
       )}
       data-testid={`node-${tone}`}
+      ref={tilt.ref}
+      onPointerMove={tilt.onPointerMove}
+      onPointerLeave={tilt.onPointerLeave}
     >
       <Handle type="target" position={Position.Top} className="!bg-line" />
       <div className={cn("flex items-center justify-between px-3 py-1.5", t.head)}>

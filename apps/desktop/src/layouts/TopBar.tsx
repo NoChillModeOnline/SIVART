@@ -1,11 +1,13 @@
 import { AlertTriangle, Copy, OctagonX, Play, ShieldAlert } from "lucide-react";
 import { useApprovalStore } from "../store/useApprovalStore";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Button } from "../components/ui/button";
+import { Logo } from "../components/ui/logo";
 import { Sparkline } from "../components/ui/sparkline";
 import { emergencyHalt, haltAll } from "../lib/halt";
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS } from "../lib/types";
 import { useHudSampler } from "../lib/useHudSampler";
+import { useTilt } from "../lib/useTilt";
 import { cn } from "../lib/utils";
 import { useAgentStore } from "../store/useAgentStore";
 import { useConnectionStore } from "../store/useConnectionStore";
@@ -14,6 +16,13 @@ import { useRunsStore } from "../store/useRunsStore";
 import { useToolStore } from "../store/useToolStore";
 import { useUiStore } from "../store/useUiStore";
 
+
+const LED_COLOUR = {
+  connected: "var(--c-auditor)",
+  connecting: "var(--c-scanner)",
+  reconnecting: "var(--c-worker)",
+  disconnected: "var(--c-fault)",
+} as const;
 
 function Stat({
   label,
@@ -30,11 +39,21 @@ function Stat({
   history?: number[];
   max?: number;
 }) {
+  const tilt = useTilt<HTMLDivElement>(10);
   return (
-    <div className="flex shrink-0 items-center gap-2 whitespace-nowrap" aria-label={label}>
+    <div
+      className="tilt flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line/70 bg-canvas/40 px-2.5 py-1"
+      aria-label={label}
+      ref={tilt.ref}
+      onPointerMove={tilt.onPointerMove}
+      onPointerLeave={tilt.onPointerLeave}
+    >
       <div className="leading-tight">
-        <div className="text-[10px] uppercase text-zinc-400">{label}</div>
-        <div className="font-mono text-xs" style={{ color: tone }}>
+        <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">{label}</div>
+        <div
+          className="font-mono text-[13px] font-medium"
+          style={{ color: tone, textShadow: `0 0 12px color-mix(in srgb, ${tone} 45%, transparent)` }}
+        >
           {value}
         </div>
         {sub !== undefined && <div className="font-mono text-[10px] text-zinc-400">{sub}</div>}
@@ -70,13 +89,15 @@ export function TopBar() {
 
   return (
     <header
-      className="flex h-14 items-center gap-5 rounded-lg border border-line bg-pane px-4"
+      className="surface flex h-14 items-center gap-5 rounded-lg px-4"
       role="banner"
       data-pane="Top bar"
       tabIndex={-1}
     >
+      <Logo />
+      <span className="h-7 w-px shrink-0 bg-line" aria-hidden />
       <div className="min-w-0 leading-tight">
-        <div className="text-[10px] uppercase tracking-wider text-zinc-400">Project context</div>
+        <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">Project context</div>
         <div className="truncate font-mono text-sm text-zinc-200" data-testid="project-path" title={projectPath}>
           {projectPath || "No project: set SIVART_APPROVED_ROOTS or start a run"}
         </div>
@@ -99,7 +120,7 @@ export function TopBar() {
       </div>
 
       <div>
-        <div className="mb-0.5 text-[10px] uppercase tracking-wider text-zinc-400">Autonomy level</div>
+        <div className="mb-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">Autonomy level</div>
         <div role="radiogroup" aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">
           {AUTONOMY_LEVELS.map((level) => (
             <button
@@ -109,7 +130,9 @@ export function TopBar() {
               onClick={() => setAutonomy(level)}
               className={cn(
                 "whitespace-nowrap rounded px-3 py-0.5 text-xs transition-colors",
-                autonomy === level ? "bg-planner text-white" : "text-zinc-400 hover:text-zinc-100",
+                autonomy === level
+                  ? "bg-planner text-white shadow-[0_0_14px_-3px_var(--c-planner)]"
+                  : "text-zinc-400 hover:text-zinc-100",
               )}
             >
               {AUTONOMY_LABEL[level]}
@@ -120,16 +143,16 @@ export function TopBar() {
 
       {/* Hidden in a narrow window so the buttons on the right keep their room. */}
       <div className="ml-auto flex items-center gap-5 max-[1350px]:hidden" aria-label="Telemetry">
-        <Stat label="CPU" value={`${sys.cpu.toFixed(1)}%`} tone="#06b6d4" history={sys.cpuHistory} max={100} />
+        <Stat label="CPU" value={`${sys.cpu.toFixed(1)}%`} tone="var(--c-scanner)" history={sys.cpuHistory} max={100} />
         <Stat
           label="MEM"
           value={`${sys.mem.toFixed(1)}%`}
           sub={`${sys.memGb.toFixed(1)} GB`}
-          tone="#f59e0b"
+          tone="var(--c-worker)"
           history={sys.memHistory}
           max={100}
         />
-        <Stat label="NET" value={`${sys.net.toFixed(1)} Mb/s`} tone="#10b981" history={sys.netHistory} />
+        <Stat label="NET" value={`${sys.net.toFixed(1)} Mb/s`} tone="var(--c-auditor)" history={sys.netHistory} />
         <div className="flex items-center gap-5 max-[1500px]:hidden">
         <Stat label="FPS" value={sys.fps === null ? "–" : String(sys.fps)} tone="var(--c-text)" />
         <Stat label="TPS" value={sys.tps === null ? "–" : `${sys.tps}`} tone="var(--c-text)" />
@@ -174,6 +197,11 @@ export function TopBar() {
           onClick={() => setConnectOpen(true)}
           aria-label="Connection"
         >
+          <span
+            className={cn("led", connection === "connected" && "led-live")}
+            style={{ "--led": LED_COLOUR[connection] } as CSSProperties}
+            aria-hidden
+          />
           {{ connected: "Connected", connecting: "Connecting...", reconnecting: "Reconnecting...", disconnected: "Connect" }[connection]}
         </Button>
         <Button variant="danger" onClick={() => void haltAll().then((ok) => setHaltFailed(!ok))} aria-label="Halt all">

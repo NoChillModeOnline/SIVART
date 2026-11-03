@@ -14,7 +14,8 @@ export default {
         fault: "var(--c-fault)",
       },
       fontFamily: {
-        mono: ["ui-monospace", "SFMono-Regular", "Cascadia Mono", "Consolas", "monospace"],
+        sans: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
+        mono: ['"JetBrains Mono Variable"', "ui-monospace", "Cascadia Mono", "Consolas", "monospace"],
       },
     },
   },
