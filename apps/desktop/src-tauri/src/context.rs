@@ -160,7 +160,7 @@ mod tests {
     fn remotes_become_credential_free_https_urls() {
         for (raw, want) in [
             ("https://github.com/o/r.git", "https://github.com/o/r"),
-            ("https://user:ghp_secret@github.com/o/r.git", "https://github.com/o/r"),
+            ("https://user:ghp_secret@github.com/o/r.git", "https://github.com/o/r"), // pragma: allowlist secret
             ("git@github.com:o/r.git", "https://github.com/o/r"),
             ("ssh://git@github.com/o/r", "https://github.com/o/r"),
             ("http://host.example:8080/o/r/", "https://host.example/o/r"),
