@@ -75,4 +75,7 @@ npm run tauri dev            # native window against a running API (make api)
 npm run tauri build -- --debug
 ```
 
-Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching.
+Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching. The desktop does not
+read `.env` itself; `.\scripts\desktop-dev.ps1` copies just those two non-secret keys (falling back to
+`REPO_ROOTS`) from `.env` into the environment and runs `npm run tauri dev`. The token is never read from
+`.env`: paste it into the Connect dialog.
