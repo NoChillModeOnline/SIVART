@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { cyclePane, isTyping } from "../lib/panes";
@@ -16,7 +16,10 @@ import { DiffView } from "../components/center/DiffView";
 import { TerminalView } from "../components/center/TerminalView";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { LeftPane } from "../components/left/LeftPane";
+import { DagViewSwitch } from "../components/pipeline/DagViewSwitch";
 import { PipelineCanvas } from "../components/pipeline/PipelineCanvas";
+import { EmptyState } from "../components/ui/empty-state";
+import { Box } from "lucide-react";
 import { RightPane } from "../components/right/RightPane";
 import { Badge } from "../components/ui/badge";
 import { Frame } from "../components/ui/frame";
@@ -27,6 +30,9 @@ import { IconRail } from "./IconRail";
 import { TopBar } from "./TopBar";
 
 const DOUBLE_ESC_MS = 400;
+
+// three.js is large, so the 3D scene is its own chunk, fetched only when the 3D view is chosen.
+const Pipeline3D = lazy(() => import("../components/pipeline/Pipeline3D"));
 
 // Thin gutters between cards; the whole 8px strip is the drag target.
 const HGutter = () => <Separator className="w-2 rounded transition-colors hover:bg-scanner/40 data-[separator=active]:bg-scanner/60" />;
@@ -39,6 +45,7 @@ export function Shell() {
   const leftPref = useUiStore((s) => s.leftOpen);
   const toggleLeft = useUiStore((s) => s.toggleLeft);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
+  const dagView = useUiStore((s) => s.dagView);
   // A narrow window folds the context column away and hides the right column.
   const leftOpen = leftPref && !narrow;
   const showRight = !narrow;
@@ -162,12 +169,21 @@ export function Shell() {
                   accent="scanner"
                   order={2}
                   actions={
-                    <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
-                      derived
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <DagViewSwitch />
+                      <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
+                        derived
+                      </Badge>
+                    </div>
                   }
                 >
-                  <PipelineCanvas />
+                  {dagView === "3d" ? (
+                    <Suspense fallback={<EmptyState icon={Box}>Loading the 3D view...</EmptyState>}>
+                      <Pipeline3D />
+                    </Suspense>
+                  ) : (
+                    <PipelineCanvas />
+                  )}
                 </Frame>
               </Panel>
               <VGutter />

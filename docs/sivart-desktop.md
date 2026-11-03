@@ -52,6 +52,13 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
   against the panes as the pointer moves, glowing packets travel along pipeline edges while data flows, and
   dialogs and toasts pop out in perspective over a blurred backdrop. Everything animates `transform` and `opacity` only, and all motion
   and tilt switch off when the OS asks for reduced motion.
+- 3D pipeline view: the DAG pane has a 2D / 3D switch (remembered). 3D is a three.js scene: four glowing stage
+  solids on a curving column, joined by edges that carry packets while data flows; colour and pulse follow each
+  stage's status (violet while it waits on you, crimson on failure); the scene swings with the pointer. It reads
+  the same store as the 2D view. `three` (plus `@types/three`) is the one added dependency for this: WebGL by
+  hand is not reasonable, and it is loaded as its own lazy chunk (about 135 kB gzipped) only when 3D is chosen.
+  With no WebGL it says so and the 2D view stays available; reduced motion draws one still frame and redraws on
+  change; it pauses when the window is hidden and frees every GPU object on unmount.
 - Tray: the icon gets a dot (amber running, violet approval needed, crimson failed) and a matching tooltip.
 - Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on
   connecting the app moves to one if the current folder is outside all of them. Two checks show what is
