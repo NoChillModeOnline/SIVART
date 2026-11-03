@@ -49,8 +49,8 @@ export function CommandPalette({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60" />
-        <Dialog.Content className="fixed top-24 left-1/2 w-[28rem] max-w-[92vw] -translate-x-1/2 rounded-lg border border-line bg-pane p-2 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] bg-black/60" />
+        <Dialog.Content className="fixed z-[1001] top-24 left-1/2 w-[28rem] max-w-[92vw] -translate-x-1/2 rounded-lg border border-line bg-pane p-2 shadow-2xl">
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Dialog.Description className="sr-only">Type to filter commands, Enter to run.</Dialog.Description>
           <input

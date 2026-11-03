@@ -87,8 +87,8 @@ export function RunDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/70" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 w-[26rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] bg-black/70" />
+        <Dialog.Content className="fixed z-[1001] top-1/2 left-1/2 w-[26rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">Start a run</Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-zinc-400">
             Runs a registered skill through the API. The API checks the input and the path.
