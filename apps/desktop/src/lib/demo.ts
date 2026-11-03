@@ -17,6 +17,14 @@ export function startDemo(): () => void {
     latency_ms: 12,
     tools: [
       {
+        name: "project-status",
+        description: "Read-only repo status report",
+        schema: {
+          properties: { path: { type: "string", title: "Repository path" }, include_commits: { type: "boolean", title: "Include commits" } },
+          required: ["path"],
+        },
+      },
+      {
         name: "notes.append",
         description: "Append a note (write tool, approval required)",
         schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },

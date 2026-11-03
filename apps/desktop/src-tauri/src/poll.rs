@@ -4,7 +4,7 @@
 use crate::api::Api;
 use crate::model::{McpServerStatusEvent, McpTool, PendingApproval, StateTransitionEvent, StdoutEvent};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -88,12 +88,33 @@ async fn poll_approvals(app: AppHandle, api: Arc<Api>) {
     }
 }
 
+pub fn is_terminal(status: &str) -> bool {
+    matches!(status, "succeeded" | "failed" | "cancelled")
+}
+
+/// History found on the first poll is not replayed (it would look like live activity), but every
+/// run first seen afterwards is streamed from its first event, even one that is already finished:
+/// that is what makes a sub-poll-interval run still show its output.
+pub fn should_stream(first_poll: bool, status: &str, already: bool) -> bool {
+    !already && !(first_poll && is_terminal(status))
+}
+
+/// Aborts every stream task when the poller is stopped (disconnect, emergency halt).
+struct Streams(Vec<tauri::async_runtime::JoinHandle<()>>);
+impl Drop for Streams {
+    fn drop(&mut self) {
+        self.0.iter().for_each(|h| h.abort());
+    }
+}
+
 async fn poll_runs(app: AppHandle, api: Arc<Api>) {
     let mut seen: HashMap<String, String> = HashMap::new();
-    let mut streaming: HashMap<String, tauri::async_runtime::JoinHandle<()>> = HashMap::new();
+    let mut streamed: HashSet<String> = HashSet::new();
+    let mut streams = Streams(Vec::new());
+    let mut first_poll = true;
     loop {
         if let Ok(Value::Array(runs)) = api.get_json("/runs?limit=20").await {
-            for run in runs {
+            for run in runs.iter().rev() {
                 let (Some(id), Some(status)) = (
                     run.get("id").and_then(Value::as_str),
                     run.get("status").and_then(Value::as_str),
@@ -103,29 +124,35 @@ async fn poll_runs(app: AppHandle, api: Arc<Api>) {
                 if seen.get(id).map(String::as_str) == Some(status) {
                     continue;
                 }
+                let historical = first_poll && is_terminal(status);
                 seen.insert(id.to_string(), status.to_string());
-                if let Some((stage, mapped)) = map_status(status) {
-                    let _ = app.emit(
-                        "agent://state-transition",
-                        StateTransitionEvent {
-                            run_id: id.to_string(),
-                            skill_id: run.get("skill_id").and_then(Value::as_str).map(str::to_string),
-                            detail: run.get("error_type").and_then(Value::as_str).map(str::to_string),
-                            stage: Some(stage),
-                            status: mapped,
-                            at: run.get("created_at").and_then(Value::as_str).unwrap_or("").to_string(),
-                        },
-                    );
+                if !historical {
+                    if let Some((stage, mapped)) = map_status(status) {
+                        let _ = app.emit(
+                            "agent://state-transition",
+                            StateTransitionEvent {
+                                run_id: id.to_string(),
+                                skill_id: run.get("skill_id").and_then(Value::as_str).map(str::to_string),
+                                detail: run.get("error_type").and_then(Value::as_str).map(str::to_string),
+                                stage: Some(stage),
+                                status: mapped,
+                                at: run.get("created_at").and_then(Value::as_str).unwrap_or("").to_string(),
+                            },
+                        );
+                    }
                 }
-                if status == "running" && !streaming.contains_key(id) {
-                    streaming.insert(
+                if should_stream(first_poll, status, streamed.contains(id)) {
+                    streamed.insert(id.to_string());
+                    streams.0.retain(|h| !h.inner().is_finished());
+                    streams.0.push(tauri::async_runtime::spawn(stream_run(
+                        app.clone(),
+                        api.clone(),
                         id.to_string(),
-                        tauri::async_runtime::spawn(stream_run(app.clone(), api.clone(), id.to_string())),
-                    );
+                    )));
                 }
             }
+            first_poll = false;
         }
-        streaming.retain(|_, h| !h.inner().is_finished());
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 }
@@ -196,6 +223,14 @@ async fn poll_status(app: AppHandle, api: Arc<Api>) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn streams_new_runs_even_when_already_finished_but_not_history() {
+        assert!(should_stream(false, "succeeded", false)); // finished between polls
+        assert!(should_stream(true, "running", false));
+        assert!(!should_stream(true, "succeeded", false)); // history on connect
+        assert!(!should_stream(false, "running", true)); // never twice
+    }
 
     #[test]
     fn statuses_map_and_unknown_is_ignored() {

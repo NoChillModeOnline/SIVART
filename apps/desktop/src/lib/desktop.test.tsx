@@ -1,6 +1,10 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectDialog } from "../components/ConnectDialog";
+import { fieldsFor, RunDialog } from "../components/RunDialog";
+import { TopBar } from "../layouts/TopBar";
+import { useToolStore } from "../store/useToolStore";
+import { useUiStore } from "../store/useUiStore";
 import { useConnectionStore } from "../store/useConnectionStore";
 import { parseWidget } from "../components/center/ArtifactCanvas";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
@@ -50,6 +54,73 @@ describe("halt", () => {
     expect(await haltAll()).toBe(false);
     expect(useAgentStore.getState().halted).toBe(true);
     expect(runningCount(useAgentStore.getState())).toBe(0);
+  });
+});
+
+describe("repo origin", () => {
+  it("is shown as copyable text, never a link", () => {
+    useToolStore.setState({ manifest: { root: "r", origin: "https://github.com/o/r", files: [] } });
+    render(<TopBar />);
+    const box = screen.getByTestId("repo-origin");
+    expect(box).toHaveTextContent("github.com/o/r");
+    expect(box.querySelector("a")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy repository URL" })).toBeInTheDocument();
+  });
+
+  it("is absent when the project has no usable origin", () => {
+    useToolStore.setState({ manifest: { root: "r", origin: null, files: [] } });
+    render(<TopBar />);
+    expect(screen.queryByTestId("repo-origin")).toBeNull();
+  });
+});
+
+describe("run dialog", () => {
+  const schema = {
+    properties: { path: { type: "string", title: "Repository path" }, verbose: { type: "boolean" }, depth: { type: "integer" } },
+    required: ["path"],
+  };
+  beforeEach(() => {
+    useToolStore.setState({
+      servers: { "sivart-api": { server: "sivart-api", connected: true, latency_ms: 1, tools: [{ name: "project-status", description: "d", schema }] } },
+    });
+    useUiStore.setState({ runDialogOpen: true });
+  });
+
+  it("builds fields from the schema and flags required ones", () => {
+    expect(fieldsFor(schema)).toEqual([
+      { name: "path", type: "string", title: "Repository path", required: true },
+      { name: "verbose", type: "boolean", title: "verbose", required: false },
+      { name: "depth", type: "number", title: "depth", required: false },
+    ]);
+    expect(fieldsFor(null)).toEqual([]);
+  });
+
+  it("starts the skill with typed input, prefilled path, and follows the chosen path", async () => {
+    const spawn = vi.spyOn(ipc, "spawnSubagent").mockResolvedValueOnce({ run_id: "abcdef1234", status: "queued" });
+    render(<RunDialog />);
+    fireEvent.change(screen.getByLabelText("Repository path"), { target: { value: "F:/repo" } });
+    fireEvent.change(screen.getByLabelText("depth"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: /Run$/ }));
+    await waitFor(() => expect(useUiStore.getState().runDialogOpen).toBe(false));
+    expect(spawn).toHaveBeenCalledWith({ skill_id: "project-status", input: { path: "F:/repo", verbose: false, depth: 3 } });
+    expect(useAgentStore.getState().projectPath).toBe("F:/repo");
+  });
+
+  it("blocks an empty required field without calling the API", async () => {
+    const spawn = vi.spyOn(ipc, "spawnSubagent");
+    useAgentStore.setState({ projectPath: "" });
+    render(<RunDialog />);
+    fireEvent.click(screen.getByRole("button", { name: /Run$/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Repository path is required.");
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("maps backend reason codes to fixed text", async () => {
+    vi.spyOn(ipc, "spawnSubagent").mockRejectedValueOnce("invalid_input");
+    render(<RunDialog />);
+    fireEvent.click(screen.getByRole("button", { name: /Run$/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The skill rejected that input.");
+    expect(useUiStore.getState().runDialogOpen).toBe(true);
   });
 });
 

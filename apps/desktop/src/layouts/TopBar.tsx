@@ -1,4 +1,4 @@
-import { AlertTriangle, OctagonX } from "lucide-react";
+import { AlertTriangle, Copy, OctagonX, Play } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
 import { Sparkline } from "../components/ui/sparkline";
@@ -9,6 +9,8 @@ import { cn } from "../lib/utils";
 import { useAgentStore } from "../store/useAgentStore";
 import { useConnectionStore } from "../store/useConnectionStore";
 import { useSystemStore } from "../store/useSystemStore";
+import { useToolStore } from "../store/useToolStore";
+import { useUiStore } from "../store/useUiStore";
 
 const LEVELS = Object.keys(AUTONOMY_LABEL) as Autonomy[];
 
@@ -53,6 +55,8 @@ export function TopBar() {
   const sys = useSystemStore();
   const [haltFailed, setHaltFailed] = useState(false);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
+  const setRunOpen = useUiStore((s) => s.setRunDialogOpen);
+  const origin = useToolStore((s) => s.manifest?.origin ?? null);
 
   return (
     <header className="flex h-14 items-center gap-5 rounded-lg border border-line bg-pane px-4" role="banner">
@@ -61,6 +65,22 @@ export function TopBar() {
         <div className="truncate font-mono text-sm text-zinc-200" data-testid="project-path" title={projectPath}>
           {projectPath}
         </div>
+        {origin !== null && origin !== undefined && (
+          <div className="flex items-center gap-1 font-mono text-[11px] text-zinc-500" data-testid="repo-origin">
+            {/* Text, not an <a>: it is displayed and copyable, never navigated to. */}
+            <span className="truncate" title={origin}>
+              {origin.replace("https://", "")}
+            </span>
+            <button
+              aria-label="Copy repository URL"
+              title="Copy repository URL"
+              className="rounded p-0.5 hover:bg-zinc-800 hover:text-zinc-200"
+              onClick={() => void navigator.clipboard?.writeText(origin).catch(() => undefined)}
+            >
+              <Copy size={11} />
+            </button>
+          </div>
+        )}
       </div>
 
       <div>
@@ -105,6 +125,9 @@ export function TopBar() {
             Halted. Resume UI
           </Button>
         )}
+        <Button variant="primary" onClick={() => setRunOpen(true)} aria-label="Start a run">
+          <Play size={13} /> Run
+        </Button>
         <Button
           variant={connection === "connected" ? "ghost" : "primary"}
           onClick={() => setConnectOpen(true)}

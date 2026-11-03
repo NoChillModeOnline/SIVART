@@ -38,6 +38,7 @@ export const ipc = {
       ? invoke<ContextManifest>("read_project_context", { path })
       : Promise.resolve({
           root: path,
+          origin: "https://github.com/NoChillModeOnline/SIVART",
           files: ["CLAUDE.md", "ARCHITECTURE.md", "GEMINI.md"].map((name, i) => ({
             name,
             present: i === 0,

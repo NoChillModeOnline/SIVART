@@ -28,6 +28,8 @@ pub struct ContextFile {
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ContextManifest {
     pub root: String,
+    /// Display-only web URL of the `origin` remote, credentials stripped. Never fetched or opened.
+    pub origin: Option<String>,
     pub files: Vec<ContextFile>,
 }
 

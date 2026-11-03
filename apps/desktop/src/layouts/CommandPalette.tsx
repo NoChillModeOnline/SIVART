@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { Autonomy } from "../lib/types";
 import { haltAll } from "../lib/halt";
 import { useAgentStore } from "../store/useAgentStore";
+import { useUiStore } from "../store/useUiStore";
 
 interface Command {
   id: string;
@@ -19,6 +20,7 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState("");
   const setAutonomy = useAgentStore((s) => s.setAutonomy);
+  const setRunOpen = useUiStore((s) => s.setRunDialogOpen);
 
   const commands = useMemo<Command[]>(() => {
     const level = (a: Autonomy, label: string): Command => ({
@@ -27,12 +29,13 @@ export function CommandPalette({
       run: () => setAutonomy(a),
     });
     return [
+      { id: "run", label: "Start a run", run: () => setRunOpen(true) },
       level("manual", "Manual"),
       level("semi-autonomous", "Semi-Auto"),
       level("full", "Full"),
       { id: "halt", label: "Halt all agents", run: () => void haltAll() },
     ];
-  }, [setAutonomy]);
+  }, [setAutonomy, setRunOpen]);
 
   const shown = commands.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 

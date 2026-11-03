@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ConnectDialog } from "../components/ConnectDialog";
+import { RunDialog } from "../components/RunDialog";
 import { ArtifactCanvas } from "../components/center/ArtifactCanvas";
 import { DiffView } from "../components/center/DiffView";
 import { TerminalView } from "../components/center/TerminalView";
@@ -105,6 +106,7 @@ export function Shell() {
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
+      <RunDialog />
       <ApprovalModal />
     </div>
   );

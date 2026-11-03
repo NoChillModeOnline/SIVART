@@ -28,6 +28,13 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 
 ## Behaviour worth knowing
 
+- Run button (top bar, or palette "Start a run"): offers the API's skills with fields from their input
+  schema; the API validates skill and path (`REPO_ROOTS`). The terminal shows run output only; it is not a shell.
+- Every run first seen after connecting is streamed from its first event, even one that finished between
+  2 s polls. Runs already finished when you connect are history and are not replayed.
+- The project's `origin` remote is read from the repo config as text (no git process, no network), reduced to
+  a credential-free https URL, and shown with a Copy button. It is never rendered as a link.
+
 - Approval bypass exists only for low-risk kinds; medium and critical always prompt, at any autonomy level.
 - `Ctrl/Cmd+K` opens the palette. Double `Esc` (within 400 ms) halts all runs. The UI flips to halted
   first, then tells the backend; if the backend is unreachable the top bar says so.

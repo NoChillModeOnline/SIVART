@@ -35,6 +35,8 @@ export interface ContextFile {
 
 export interface ContextManifest {
   root: string;
+  /** Web URL of the origin remote, shown as text only. Null when there is none we can show. */
+  origin?: string | null;
   files: ContextFile[];
 }
 
