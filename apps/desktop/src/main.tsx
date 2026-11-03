@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import { startDemo } from "./lib/demo";
 import { bindEvents, ipc, isTauri } from "./lib/ipc";
+import { autoConnect } from "./lib/session";
 import { useTrayStatus } from "./lib/useTrayStatus";
 import { useAgentStore } from "./store/useAgentStore";
 import { useProjectStore } from "./store/useProjectStore";
@@ -11,6 +12,9 @@ import { Shell } from "./layouts/Shell";
 
 function App() {
   useTrayStatus();
+  useEffect(() => {
+    void autoConnect(); // sign in from .env if it has a token, else show the Connect dialog
+  }, []);
   useEffect(() => {
     // Start on a folder the app is actually allowed to read, not a made-up one.
     void ipc.approvedRoots().then((roots) => {

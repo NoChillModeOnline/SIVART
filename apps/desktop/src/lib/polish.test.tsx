@@ -106,11 +106,14 @@ describe("API health", () => {
     expect(useToastStore.getState().toasts.at(-1)?.text).toContain("Reconnected");
   });
 
-  it("an ended session signs out, reopens the dialog and stops polling", () => {
+  it("an ended session signs out, reopens the dialog and stops polling", async () => {
     const stop = vi.spyOn(ipc, "disconnect").mockResolvedValue();
+    useConnectionStore.setState({ envHasToken: false });
     useConnectionStore.getState().setStatus("connected");
     onApiHealth("unauthorized");
-    expect(useConnectionStore.getState()).toMatchObject({ status: "disconnected", error: "session_expired", dialogOpen: true });
+    await vi.waitFor(() =>
+      expect(useConnectionStore.getState()).toMatchObject({ status: "disconnected", error: "session_expired", dialogOpen: true }),
+    );
     expect(stop).toHaveBeenCalled();
   });
 

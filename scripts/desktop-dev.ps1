@@ -1,9 +1,9 @@
 <#
   Run the desktop app in dev mode with its settings taken from .env.
 
-  The desktop app does not read .env itself. This script copies only the two non-secret settings it
-  needs into the environment and starts `npm run tauri dev`. The owner token is never read here: you
-  paste it into the app's Connect dialog.
+  This script copies only the two non-secret settings below into the environment and starts
+  `npm run tauri dev`. It never reads the owner token: the app's Rust side reads OWNER_API_TOKEN from
+  .env itself at launch and signs in with it (see docs/sivart-desktop.md).
 
     SIVART_APPROVED_ROOTS  folders the app may read for context files (falls back to REPO_ROOTS)
     SIVART_API_URL         optional; must be plain http on this machine

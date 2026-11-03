@@ -4,6 +4,7 @@
 
 mod api;
 mod context;
+mod envfile;
 mod model;
 mod poll;
 mod stats;
@@ -33,18 +34,38 @@ impl AppState {
     }
 }
 
-/// Send the owner token once. Only the session cookie is kept, in memory.
-#[tauri::command]
-async fn connect(app: AppHandle, state: State<'_, AppState>, token: String) -> Result<(), String> {
-    let base = std::env::var("SIVART_API_URL").unwrap_or_else(|_| api::DEFAULT_BASE.to_string());
+/// Sign in with `token`, keep only the session cookie (in memory) and start the pollers. The token
+/// is not stored or logged; the caller drops it.
+async fn establish(app: AppHandle, state: &AppState, token: &str) -> Result<(), String> {
+    let base = envfile::api_url().unwrap_or_else(|| api::DEFAULT_BASE.to_string());
     let client = Arc::new(Api::new(&base)?);
-    client.login(&token).await?;
+    client.login(token).await?;
     let handles = poll::spawn_all(app, client.clone());
     *state.api.lock().map_err(|_| "state_poisoned".to_string())? = Some(client);
     let mut pollers = state.pollers.lock().map_err(|_| "state_poisoned".to_string())?;
     pollers.drain(..).for_each(|h| h.abort());
     *pollers = handles;
     Ok(())
+}
+
+/// Send a pasted owner token once.
+#[tauri::command]
+async fn connect(app: AppHandle, state: State<'_, AppState>, token: String) -> Result<(), String> {
+    establish(app, state.inner(), &token).await
+}
+
+/// Whether the repo's `.env` offers a token, and which file. Never the token itself.
+#[tauri::command]
+fn env_status() -> envfile::EnvStatus {
+    envfile::status()
+}
+
+/// Sign in with `OWNER_API_TOKEN` read from the repo's `.env`. The token is read here, used once and
+/// dropped; it never reaches the web view. Failures are short reason codes.
+#[tauri::command]
+async fn connect_from_env(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let token = envfile::token().map_err(str::to_string)?;
+    establish(app, state.inner(), &token).await
 }
 
 /// Start a registered skill. The API validates the skill and its input.
@@ -210,6 +231,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             connect,
+            env_status,
+            connect_from_env,
             spawn_subagent,
             halt_all_agents,
             emergency_halt,

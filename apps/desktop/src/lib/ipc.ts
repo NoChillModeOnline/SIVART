@@ -12,6 +12,7 @@ import type {
   AgentHandle,
   AgentTask,
   ContextManifest,
+  EnvStatus,
   McpServerStatusEvent,
   PendingApproval,
   RunReport,
@@ -33,6 +34,13 @@ export const ipc = {
   /** Sends the owner token once; the Rust side keeps only the session cookie in memory. */
   connect: (token: string): Promise<void> =>
     isTauri() ? invoke<void>("connect", { token }) : Promise.resolve(),
+
+  /** Whether .env offers OWNER_API_TOKEN, and which file. Never the token. */
+  envStatus: (): Promise<EnvStatus> =>
+    isTauri() ? invoke<EnvStatus>("env_status") : Promise.resolve({ found: false, has_token: false, path: null }),
+
+  /** Signs in with OWNER_API_TOKEN read from .env by the Rust side; the token never reaches the page. */
+  connectFromEnv: (): Promise<void> => (isTauri() ? invoke<void>("connect_from_env") : Promise.resolve()),
 
   spawnSubagent: (taskSpec: AgentTask): Promise<AgentHandle> =>
     isTauri()

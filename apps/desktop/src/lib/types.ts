@@ -48,6 +48,13 @@ export interface StdoutEvent {
   text: string;
 }
 
+/** What the desktop may know about the repo's .env. The token itself never leaves the Rust side. */
+export interface EnvStatus {
+  found: boolean;
+  has_token: boolean;
+  path: string | null;
+}
+
 export interface RunSummary {
   id: string;
   skill_id: string;

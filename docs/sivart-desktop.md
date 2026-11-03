@@ -77,5 +77,15 @@ npm run tauri build -- --debug
 
 Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching. The desktop does not
 read `.env` itself; `.\scripts\desktop-dev.ps1` copies just those two non-secret keys (falling back to
-`REPO_ROOTS`) from `.env` into the environment and runs `npm run tauri dev`. The token is never read from
-`.env`: paste it into the Connect dialog.
+`REPO_ROOTS`) from `.env` into the environment and runs `npm run tauri dev`.
+
+### Owner token from `.env`
+
+On launch the app signs in with `OWNER_API_TOKEN` from the repo's `.env`, so you do not paste it each
+time. The Rust side finds the nearest `.env` that sits beside a `pyproject.toml` (searching up from the
+working directory and the executable; `SIVART_ENV_FILE` overrides), reads only `OWNER_API_TOKEN` (and
+`SIVART_API_URL`), signs in and drops the token. The token is never sent to the web view, logged or
+returned: the UI only learns whether a token exists and the file's path. If the session later ends (an API
+restart revokes cookies) it renews itself the same way; the dialog appears only if that fails or `.env` has no
+token, and pasting a token still works. Other secrets in `.env` (model API keys) are for the API and worker,
+which read `.env` themselves; the desktop never touches them.

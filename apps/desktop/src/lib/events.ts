@@ -8,6 +8,7 @@ import { useConnectionStore } from "../store/useConnectionStore";
 import { useRunsStore } from "../store/useRunsStore";
 import { ipc } from "./ipc";
 import { refreshProject } from "./project";
+import { signInFromEnv } from "./session";
 import { useToastStore } from "../store/useToastStore";
 import { useUiStore } from "../store/useUiStore";
 import { reasonText } from "./reasons";
@@ -82,10 +83,24 @@ export function onApiHealth(state: string): void {
       toasts.push({ tone: "info", text: "The API is not answering. Retrying automatically." });
     }
   } else if (state === "unauthorized") {
-    conn.setStatus("disconnected", "session_expired");
-    conn.setDialogOpen(true);
-    toasts.push({ tone: "fail", text: "Signed out: the session ended. Sign in again." });
-    void ipc.disconnect().catch(() => undefined);
+    // The session is gone (a restart revokes cookies). Stop polling, then sign in again from .env if
+    // it has a token; only ask the owner when it does not or that fails.
+    const askForToken = () => {
+      conn.setStatus("disconnected", "session_expired");
+      conn.setDialogOpen(true);
+      toasts.push({ tone: "fail", text: "Signed out: the session ended. Sign in again." });
+    };
+    void ipc
+      .disconnect()
+      .catch(() => undefined)
+      .then(async () => {
+        if (!conn.envHasToken) return askForToken();
+        if ((await signInFromEnv()) === null) {
+          toasts.push({ tone: "info", text: "Session renewed from .env." });
+        } else {
+          askForToken();
+        }
+      });
   }
 }
 
