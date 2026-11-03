@@ -115,7 +115,7 @@ development run `npm run dev` in `apps/web` (port 5173, proxied to the API on 80
 | `make audit` | pip-audit on locked dependencies |
 
 Pre-commit runs ruff, pyright and detect-secrets. CI (`.github/workflows/ci.yml`) runs lint, type check, tests,
-secret scan, dependency audit, dependency review (pull requests) and Compose validation.
+secret scan, dependency audit (pip-audit), `npm audit` for the GUI, browser tests and Compose validation.
 
 ## Troubleshooting (Docker Desktop on Apple Silicon)
 
