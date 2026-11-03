@@ -90,6 +90,7 @@ def _inherited_autocrlf(git: str) -> str | None:
         try:
             done = subprocess.run(  # noqa: S603 - fixed argv, no shell
                 [git, "config", scope, "--get", "core.autocrlf"],
+                stdin=subprocess.DEVNULL,  # never share our stdin with git (hangs on Windows)
                 capture_output=True,
                 text=True,
                 timeout=_GIT_TIMEOUT_SECONDS,
@@ -110,6 +111,7 @@ def _run_git(git: str, root: Path, *args: str, autocrlf: str | None = None) -> s
     try:
         done = subprocess.run(  # noqa: S603 - fixed argv, no shell, scrubbed environment
             argv,
+            stdin=subprocess.DEVNULL,  # never share our stdin with git (hangs on Windows)
             capture_output=True,
             text=True,
             encoding="utf-8",

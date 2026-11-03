@@ -15,6 +15,7 @@ export default defineConfig({
   },
   build: { outDir: "dist", sourcemap: false },
   test: {
+    include: ["src/**/*.test.{ts,tsx}"], // e2e/*.spec.ts belongs to Playwright, not Vitest
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     css: false,

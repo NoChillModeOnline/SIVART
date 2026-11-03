@@ -213,3 +213,13 @@ async def test_with_no_token_configured_everything_is_disabled(clock: Clock) -> 
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
         assert (await http.get("/read")).status_code == 503
         assert (await http.post("/session", headers=BEARER)).status_code == 503
+
+
+async def test_requests_with_no_credentials_never_lock_the_client_out(clock: Clock) -> None:
+    # The login page probes GET /session before anyone has signed in; that is not a guess.
+    failures = SlidingWindowLimiter(limit=2, window_seconds=60.0)
+    transport = httpx.ASGITransport(app=make_app(clock, failures=failures))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        for _ in range(10):
+            assert (await http.get("/session")).status_code == 401
+        assert (await login(http)).status_code == 200

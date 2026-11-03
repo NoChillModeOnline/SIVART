@@ -41,3 +41,7 @@ pgdata/
 
 # SIVART OS runtime output (artifacts)
 var/
+
+# Playwright output
+apps/web/test-results/
+apps/web/playwright-report/

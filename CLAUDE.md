@@ -65,7 +65,8 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   refuses repos whose local git config can name a program; widen its allowlist only with a test that the key is inert.
 - GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
   tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
-  `npm test` and `npm run build`, and look at the result in a real browser before calling UI work done.
+  `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from
+  `scripts/e2e_stack.py`; never point it at dev data). Add a spec for each new screen or security behavior.
 - Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
   local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
   prompt, the tool descriptions or the model, and add a case for every real failure you find.

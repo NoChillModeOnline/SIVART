@@ -84,7 +84,13 @@ def owner_guard(
             if cookie is not None:
                 admit_cookie(request, sessions, cookie, client)
                 return
-        supplied = credentials.credentials if credentials is not None else ""
+        if credentials is None:
+            # Nothing was presented, so nothing was guessed: it must not count toward the lockout
+            # (the login page probes for a session before anyone signs in).
+            raise HTTPException(
+                401, "invalid or missing owner token", headers={"WWW-Authenticate": "Bearer"}
+            )
+        supplied = credentials.credentials
         expected = owner_token.get_secret_value()
         if not hmac.compare_digest(supplied.encode(), expected.encode()):
             log.warning("owner_api.authentication_failed")

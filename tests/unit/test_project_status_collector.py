@@ -215,3 +215,22 @@ def test_a_worktree_inside_the_roots_whose_main_repo_is_outside_is_refused(
         collect_facts(linked, allowed_roots=[approved])
 
     assert caught.value.reason == "gitdir_outside_roots"
+
+
+def test_git_never_inherits_this_processs_stdin(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On Windows a child that inherits a pipe another thread is blocked reading can hang forever.
+    real_run = subprocess.run
+    seen: list[object] = []
+
+    def spy(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(kwargs.get("stdin"))
+        return real_run(*args, **kwargs)  # type: ignore[call-overload, no-any-return]
+
+    monkeypatch.setattr(subprocess, "run", spy)
+
+    collect_facts(repo, allowed_roots=[repo.parent])
+
+    assert seen, "git was never called"
+    assert all(stdin is subprocess.DEVNULL for stdin in seen)

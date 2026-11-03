@@ -8,7 +8,7 @@ hashed. Nothing here can act outside this machine.
 
 | Area | Implemented and verified | Disconnected / not configured | Deferred |
 |---|---|---|---|
-| GUI shell, Overview, Skills, Runs, live activity panel | Yes. Real browser, desktop and 375 px, both themes | | Projects, Automations, Memory, Research, Content, Settings pages |
+| GUI shell, Overview, Skills, Runs, live activity panel | Yes. Automated: 12 Playwright tests in real Chrome (phone width, themes, sign-out, CSP, a full run) | | Projects, Automations, Memory, Research, Content, Settings pages |
 | `project-status` skill (read-only) | Yes. Ran on this repository end to end | | Other starter skills |
 | Run lifecycle: queued, running, succeeded, failed, cancelling, cancelled | Yes (unit, contract and Postgres tests, live run) | `awaiting_approval` exists in the schema but nothing sets it | Approval-gated skills |
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
@@ -119,6 +119,16 @@ often owns port 5432: set `POSTGRES_HOST_PORT` (for example `55432`) and put the
 
 **Time:** timestamps are stored in UTC and shown in the browser's time zone. There is no scheduler yet, so
 missed-run and daylight-saving rules do not apply until Phase 3.
+
+## Browser tests (Playwright)
+
+`cd apps/web && npm run e2e` drives a real Chrome against a **throwaway stack**: `scripts/e2e_stack.py` creates its
+own database and login role (inheriting only the app role's privileges), a temp git repo, an API and a worker, and
+removes all of it afterwards. Your dev data is never touched. It needs `MIGRATION_DATABASE_URL` (the owner role) in
+`.env` or the environment, like the integration tests, and a built GUI (`npm run build`). Set `E2E_CHANNEL=msedge`
+to use Edge. No browser is downloaded; CI runners already ship Chrome. The 12 tests cover sign-in and the
+no-token-in-storage rule, a full run with its report, a denied folder, emergency stop, the command palette,
+deferred modules, theme persistence, sign-out ending a copied cookie, the CSP headers, and the phone layout.
 
 ## Writing a skill
 
