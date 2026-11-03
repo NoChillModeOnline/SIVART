@@ -46,9 +46,23 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
             strokeWidth="9"
             strokeLinecap="round"
             strokeDasharray={`${filled} ${C}`}
-            style={{ transition: "stroke-dasharray 0.4s" }}
+            style={{
+              transition: "stroke-dasharray 0.4s",
+              filter: "drop-shadow(0 0 6px color-mix(in srgb, var(--c-planner) 70%, transparent))",
+            }}
           />
         </svg>
+        {/* A glossy, bevelled knob under the figure: highlight top-left, shade bottom, cast shadow. */}
+        <span
+          className="absolute inset-[19%] rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle at 30% 22%, rgb(255 255 255 / 0.16), transparent 55%), linear-gradient(180deg, var(--c-pane), var(--c-canvas))",
+            boxShadow:
+              "inset 0 2px 3px rgb(255 255 255 / 0.1), inset 0 -7px 12px rgb(0 0 0 / 0.5), 0 8px 16px -6px rgb(0 0 0 / 0.7)",
+          }}
+          aria-hidden
+        />
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-3xl font-light">{pct}%</span>
           <span className="text-[11px] text-zinc-400">/ {k(total)} ctx</span>
@@ -100,7 +114,7 @@ export function LeftPane() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2" aria-label="Context and tools">
       <ProjectSetup />
-      <Frame title="Pinned context files" className="h-auto min-h-0 flex-[1.1]" bodyClassName="overflow-auto p-3">
+      <Frame title="Pinned context files" accent="scanner" order={2} className="h-auto min-h-0 flex-[1.1]" bodyClassName="overflow-auto p-3">
         <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-400">
           <Folder size={14} /> context
         </div>
@@ -130,7 +144,7 @@ export function LeftPane() {
         </ul>
       </Frame>
 
-      <Frame title="MCP servers" className="h-auto min-h-0 flex-1" bodyClassName="overflow-auto p-3">
+      <Frame title="MCP servers" accent="auditor" order={3} className="h-auto min-h-0 flex-1" bodyClassName="overflow-auto p-3">
         {Object.keys(servers).length === 0 && <p className="text-xs text-zinc-400">No servers reported.</p>}
         <Accordion.Root type="multiple" className="space-y-0.5">
           {Object.values(servers).map((srv) => (
@@ -167,7 +181,7 @@ export function LeftPane() {
         </Accordion.Root>
       </Frame>
 
-      <Frame title="Token memory gauge" className="h-auto shrink-0">
+      <Frame title="Token memory gauge" accent="planner" order={4} className="h-auto shrink-0">
         <TokenGauge used={used} total={total} />
       </Frame>
     </div>

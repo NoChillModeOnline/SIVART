@@ -22,7 +22,7 @@ function ToastItem({ toast }: { toast: Toast }) {
   return (
     <div
       role={toast.tone === "fail" ? "alert" : "status"}
-      className={cn("flex items-start gap-3 rounded-md border bg-pane px-3 py-2 text-xs shadow-xl", TONE[toast.tone])}
+      className={cn("toast-in flex items-start gap-3 rounded-md border bg-pane px-3 py-2 text-xs shadow-xl", TONE[toast.tone])}
     >
       <span className="min-w-0 flex-1 break-words">{toast.text}</span>
       {toast.onAction !== undefined && (
@@ -46,7 +46,7 @@ function ToastItem({ toast }: { toast: Toast }) {
 export function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-96 max-w-[92vw] flex-col gap-2 [&>*]:pointer-events-auto">
+    <div className="pointer-events-none fixed right-4 bottom-4 z-[1100] flex w-96 max-w-[92vw] flex-col gap-2 [&>*]:pointer-events-auto">
       {toasts.map((t) => (
         <ToastItem key={t.id} toast={t} />
       ))}

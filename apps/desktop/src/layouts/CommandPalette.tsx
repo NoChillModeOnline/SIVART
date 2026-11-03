@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMemo, useState } from "react";
 import type { Autonomy } from "../lib/types";
 import { haltAll } from "../lib/halt";
+import { EFFECTS, usePerfStore } from "../lib/perf";
 import { useAgentStore } from "../store/useAgentStore";
 import { THEMES, THEME_LABEL, useThemeStore } from "../store/useThemeStore";
 import { useUiStore } from "../store/useUiStore";
@@ -25,6 +26,8 @@ export function CommandPalette({
   const toggleLeft = useUiStore((s) => s.toggleLeft);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const setEffects = usePerfStore((s) => s.setEffects);
+  const setPerfOpen = usePerfStore((s) => s.setDialogOpen);
 
   const commands = useMemo<Command[]>(() => {
     const level = (a: Autonomy, label: string): Command => ({
@@ -37,20 +40,22 @@ export function CommandPalette({
       { id: "left", label: "Toggle context pane", run: toggleLeft },
       { id: "keys", label: "Show keyboard shortcuts", run: () => setShortcutsOpen(true) },
       ...THEMES.map((t): Command => ({ id: `theme-${t}`, label: `Theme: ${THEME_LABEL[t]}`, run: () => setTheme(t) })),
+      { id: "perf", label: "Performance settings", run: () => setPerfOpen(true) },
+      ...EFFECTS.map((e): Command => ({ id: `fx-${e}`, label: `Effects: ${e.charAt(0).toUpperCase()}${e.slice(1)}`, run: () => setEffects(e) })),
       level("manual", "Manual"),
       level("semi-autonomous", "Semi-Auto"),
       level("full", "Full"),
       { id: "halt", label: "Halt all agents", run: () => void haltAll() },
     ];
-  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme]);
+  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme, setEffects, setPerfOpen]);
 
   const shown = commands.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60" />
-        <Dialog.Content className="fixed top-24 left-1/2 w-[28rem] max-w-[92vw] -translate-x-1/2 rounded-lg border border-line bg-pane p-2 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] backdrop-blur-[3px] bg-black/60" />
+        <Dialog.Content className="pop-in fixed z-[1001] top-24 left-1/2 w-[28rem] max-w-[92vw] -translate-x-1/2 rounded-lg border border-line bg-pane p-2 shadow-2xl">
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Dialog.Description className="sr-only">Type to filter commands, Enter to run.</Dialog.Description>
           <input

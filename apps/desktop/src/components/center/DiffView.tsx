@@ -1,5 +1,6 @@
 import { DiffEditor } from "@monaco-editor/react";
-import { Check, X } from "lucide-react";
+import { Check, GitCompareArrows, X } from "lucide-react";
+import { EmptyState } from "../ui/empty-state";
 import { useState } from "react";
 import "../../lib/monaco";
 import { ipc } from "../../lib/ipc";
@@ -35,8 +36,10 @@ export function DiffView() {
       {request === undefined && (
         // The editor below stays mounted: unmounting it disposes its models first and Monaco throws
         // "TextModel got disposed before DiffEditorWidget model got reset".
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-pane p-4 text-center text-xs text-zinc-400">
-          No pending approvals. Requests that need your decision appear here as a diff.
+        <div className="absolute inset-0 z-10 bg-pane">
+          <EmptyState icon={GitCompareArrows}>
+            No pending approvals. Requests that need your decision appear here as a diff.
+          </EmptyState>
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-1.5">
@@ -69,7 +72,7 @@ export function DiffView() {
           modified={request?.body ?? ""}
           language="json"
           theme={monacoTheme(theme)}
-          options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true }}
+          options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true, experimentalGpuAcceleration: "on" }}
         />
       </div>
     </div>

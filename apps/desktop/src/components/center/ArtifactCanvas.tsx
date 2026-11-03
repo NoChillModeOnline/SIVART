@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { useArtifactStore } from "../../store/useArtifactStore";
+import { LayoutDashboard } from "lucide-react";
+import { EmptyState } from "../ui/empty-state";
+import { isRecord } from "../../lib/guards";
 import type { ChartSeries, ConfigOption, FormField, Widget } from "../../lib/types";
 
 /** Structural check for agent-streamed JSON. Anything that fails is dropped, never rendered. */
 export function parseWidget(value: unknown): Widget | null {
-  if (typeof value !== "object" || value === null) return null;
-  const v = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const v = value;
   if (typeof v.title !== "string") return null;
   if (
     v.type === "chart" &&
@@ -37,8 +40,8 @@ function isStrings(x: unknown): x is string[] {
   return Array.isArray(x) && x.every((s) => typeof s === "string");
 }
 function isSeries(x: unknown): x is ChartSeries {
-  if (typeof x !== "object" || x === null) return false;
-  const s = x as Record<string, unknown>;
+  if (!isRecord(x)) return false;
+  const s = x;
   return (
     typeof s.label === "string" &&
     Array.isArray(s.points) &&
@@ -102,8 +105,8 @@ function Chart({ widget }: { widget: Extract<Widget, { type: "chart" }> }) {
 }
 
 function isField(x: unknown): x is FormField {
-  if (typeof x !== "object" || x === null) return false;
-  const f = x as Record<string, unknown>;
+  if (!isRecord(x)) return false;
+  const f = x;
   return (
     typeof f.name === "string" &&
     typeof f.label === "string" &&
@@ -112,8 +115,8 @@ function isField(x: unknown): x is FormField {
   );
 }
 function isOption(x: unknown): x is ConfigOption {
-  if (typeof x !== "object" || x === null) return false;
-  const o = x as Record<string, unknown>;
+  if (!isRecord(x)) return false;
+  const o = x;
   return typeof o.key === "string" && typeof o.label === "string" && typeof o.value === "boolean";
 }
 
@@ -206,9 +209,13 @@ export function ArtifactCanvas({ payloads }: { payloads?: unknown[] }) {
   const widgets = (payloads ?? stored).map(parseWidget).filter((w): w is Widget => w !== null);
   return (
     <div className="grid h-full auto-rows-min gap-3 overflow-auto p-3 md:grid-cols-2" data-testid="artifact-canvas">
-      {widgets.length === 0 && <p className="col-span-full self-center text-center text-zinc-400">
-          No artifacts yet. Charts, tables and forms streamed by agents appear here.
-        </p>}
+      {widgets.length === 0 && (
+        <div className="col-span-full min-h-[14rem]">
+          <EmptyState icon={LayoutDashboard}>
+            No artifacts yet. Charts, tables and forms streamed by agents appear here.
+          </EmptyState>
+        </div>
+      )}
       {widgets.map((w, i) => (
         <WidgetView key={i} widget={w} />
       ))}

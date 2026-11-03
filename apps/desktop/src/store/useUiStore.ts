@@ -1,14 +1,24 @@
 import { create } from "zustand";
 
 export type BottomTab = "terminal" | "runs";
+export type DagView = "2d" | "3d";
 
 const LEFT_KEY = "sivart.leftOpen";
+const DAG_KEY = "sivart.dagView";
 
 function readLeftOpen(): boolean {
   try {
     return localStorage.getItem(LEFT_KEY) !== "0";
   } catch {
     return true; // storage blocked: default open, just not remembered
+  }
+}
+
+function readDagView(): DagView {
+  try {
+    return localStorage.getItem(DAG_KEY) === "3d" ? "3d" : "2d";
+  } catch {
+    return "2d";
   }
 }
 
@@ -22,6 +32,9 @@ interface UiState {
   /** The context column; remembered between launches. */
   leftOpen: boolean;
   toggleLeft: () => void;
+  /** Flat 2D graph or the WebGL scene; remembered between launches. */
+  dagView: DagView;
+  setDagView: (view: DagView) => void;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -40,5 +53,14 @@ export const useUiStore = create<UiState>((set, get) => ({
       // not remembered
     }
     set({ leftOpen: next });
+  },
+  dagView: readDagView(),
+  setDagView: (dagView) => {
+    try {
+      localStorage.setItem(DAG_KEY, dagView);
+    } catch {
+      // not remembered
+    }
+    set({ dagView });
   },
 }));

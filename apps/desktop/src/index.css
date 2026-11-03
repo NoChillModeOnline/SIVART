@@ -1,3 +1,8 @@
+/* Fonts are bundled (the app's CSP forbids remote fonts and it must work offline). */
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 @import "@xyflow/react/dist/style.css";
@@ -5,7 +10,8 @@
 
 /* ---- Themes -------------------------------------------------------------------------------
    Components use the token classes (canvas, pane, line, scanner...) and Tailwind's zinc scale.
-   Tailwind v4 emits the zinc scale as CSS variables, so a theme only has to redefine variables. */
+   Tailwind v4 emits the zinc scale as CSS variables, so a theme only has to redefine variables.
+   Depth tokens (--edge-hi, --shadow-pane, --c-grid) let each theme set its own light and shadow. */
 
 :root,
 :root[data-theme="dark"] {
@@ -19,6 +25,10 @@
   --c-worker: #f59e0b;
   --c-auditor: #10b981;
   --c-fault: #ef4444;
+  --edge-hi: rgb(255 255 255 / 0.06);
+  --shadow-pane: 0 14px 32px -18px rgb(0 0 0 / 0.85);
+  --c-grid: rgb(255 255 255 / 0.035);
+  --glow: 0.5;
 }
 
 /* Dark, with stronger borders and brighter secondary text. */
@@ -33,6 +43,10 @@
   --c-worker: #fbbf24;
   --c-auditor: #34d399;
   --c-fault: #f87171;
+  --edge-hi: rgb(255 255 255 / 0.1);
+  --shadow-pane: none;
+  --c-grid: rgb(255 255 255 / 0.05);
+  --glow: 0.25;
   --color-zinc-300: #ffffff;
   --color-zinc-400: #e4e4e7;
   --color-zinc-500: #d4d4d8;
@@ -52,6 +66,10 @@
   --c-worker: #b45309;
   --c-auditor: #047857;
   --c-fault: #b91c1c;
+  --edge-hi: rgb(255 255 255 / 0.9);
+  --shadow-pane: 0 8px 22px -14px rgb(24 24 27 / 0.28);
+  --c-grid: rgb(24 24 27 / 0.05);
+  --glow: 0.18;
   --color-zinc-100: #18181b;
   --color-zinc-200: #27272a;
   --color-zinc-300: #3f3f46;
@@ -70,12 +88,242 @@ body,
   margin: 0;
 }
 
+/* Atmosphere: three soft stage-coloured glows and a faint grid that fades out downwards. */
 body {
-  background: var(--c-canvas);
+  background:
+    radial-gradient(900px 480px at 12% -8%, color-mix(in srgb, var(--c-planner) calc(var(--glow) * 26%), transparent), transparent 65%),
+    radial-gradient(800px 420px at 100% 0%, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 22%), transparent), transparent 60%),
+    radial-gradient(700px 400px at 50% 112%, color-mix(in srgb, var(--c-auditor) calc(var(--glow) * 16%), transparent), transparent 60%),
+    var(--c-canvas);
   color: var(--c-text);
-  font-family: system-ui, sans-serif;
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
   font-size: 13px;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+#root {
+  position: relative;
+}
+
+/* Numbers in telemetry line up and do not jitter as they change. */
+.font-mono,
+code,
+pre {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Surfaces -------------------------------------------------------------------------------- */
+
+/* A raised card: a lit top edge, a faint gradient and a soft shadow give panes depth. */
+.surface {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, color-mix(in srgb, var(--c-pane) 90%, white 10%) 90%, transparent) 0%,
+    color-mix(in srgb, var(--c-pane) 89%, transparent) 42%
+  );
+  border: 1px solid var(--c-line);
+  box-shadow:
+    inset 0 1px 0 var(--edge-hi),
+    var(--shadow-pane);
+}
+
+/* Pane title bar: a wash of the pane's accent colour fading across, and a glowing marker dot. */
+.pane-head {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent, var(--c-scanner)) 12%, transparent), transparent 60%);
+}
+.pane-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent, var(--c-scanner));
+  box-shadow: 0 0 calc(var(--glow) * 16px) var(--accent, var(--c-scanner));
+}
+
+/* Brand ring (the four stages), used in the top bar. */
+.brand-ring {
+  background: conic-gradient(
+    from 0deg,
+    var(--c-scanner) 0 23%, transparent 23% 25%,
+    var(--c-planner) 25% 48%, transparent 48% 50%,
+    var(--c-worker) 50% 73%, transparent 73% 75%,
+    var(--c-auditor) 75% 98%, transparent 98%
+  );
+  mask-image: radial-gradient(circle, transparent 46%, #000 48%);
+  filter: drop-shadow(0 0 calc(var(--glow) * 10px) color-mix(in srgb, var(--c-planner) 60%, transparent));
+}
+
+/* A status light. --led sets the colour; .led-live adds a slow ping (a scaled ring: GPU-composited). */
+.led {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--led, var(--c-line));
+  box-shadow: 0 0 calc(var(--glow) * 12px) var(--led, transparent);
+}
+.led-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--led);
+  animation: led-ping 2s ease-out infinite;
+}
+@keyframes led-ping {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+/* ---- 3D ------------------------------------------------------------------------------------- */
+
+/* Pointer tilt: useTilt sets --rx/--ry/--mx/--my. A specular highlight follows the pointer. */
+.tilt {
+  position: relative;
+  transform: perspective(800px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s;
+  will-change: transform;
+}
+.tilt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / 0.18), transparent 62%);
+}
+.tilt[data-tilting="1"] {
+  transition: transform 0.06s linear;
+  box-shadow: 0 18px 28px -14px rgb(0 0 0 / 0.65);
+}
+.tilt[data-tilting="1"]::after {
+  opacity: 1;
+}
+
+/* Backdrop: a faint grid and a perspective floor behind the panes. Real elements, so the pointer offset
+   (--px/--py) is set on this subtree only. Everything moves with transform/translate, which the GPU
+   composites without repainting. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.backdrop-grid {
+  position: absolute;
+  inset: -4%;
+  background-image:
+    linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  translate: calc(var(--px, 0) * 12px) calc(var(--py, 0) * 9px);
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 0%, transparent 100%);
+  will-change: translate;
+}
+.backdrop-floor {
+  position: absolute;
+  left: -35%;
+  right: -35%;
+  bottom: 0;
+  height: 52vh;
+  overflow: hidden;
+  mask-image: linear-gradient(to top, #000 0%, transparent 82%);
+  transform-origin: 50% 100%;
+  transform: perspective(520px) rotateX(66deg);
+  translate: calc(var(--px, 0) * -26px) 0;
+}
+.backdrop-floor::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -64px;
+  bottom: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--c-planner) calc(var(--glow) * 60%), transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 50%), transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+  animation: floor-drift 7s linear infinite;
+  will-change: transform;
+}
+@keyframes floor-drift {
+  to {
+    transform: translateY(64px);
+  }
+}
+
+/* The brand ring turns on its vertical axis. */
+.brand-spin {
+  perspective: 160px;
+}
+.brand-spin > .brand-turn {
+  animation: brand-turn 10s linear infinite;
+  transform-style: preserve-3d;
+}
+@keyframes brand-turn {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+/* Dialogs and toasts pop out of the screen in perspective. Radix centres dialogs with the separate
+   `translate` property, so animating `transform` here does not fight it. */
+.pop-in {
+  animation: pop-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translateY(14px) rotateX(14deg) scale(0.95);
+  }
+}
+.toast-in {
+  animation: toast-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: perspective(700px) translateX(28px) rotateY(-20deg);
+  }
+}
+
+/* ---- Motion ---------------------------------------------------------------------------------- */
+
+/* Panes rise into place once, staggered by --i, tipping up from a slight forward lean. The final
+   state has no transform, so text stays crisp afterwards. */
+.rise {
+  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: perspective(1100px) translateY(14px) rotateX(9deg) translateZ(-24px);
+  }
+}
+
+/* A running pipeline node breathes. */
+.node-live {
+  animation: node-breathe 2.4s ease-in-out infinite;
+}
+@keyframes node-breathe {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.16) saturate(1.1);
+  }
 }
 
 /* Animated data-stream edge: the dash offset advances while tokens flow. */
@@ -101,6 +349,30 @@ body {
   animation: node-sweep 1.2s ease-in-out infinite;
 }
 
+/* Effects level (Performance dialog; data-fx on the root). "off" shows no decoration and no motion;
+   "balanced" keeps status feedback but drops the starfield, tilt and parallax (handled in code). */
+:root[data-fx="off"] .backdrop,
+:root[data-fx="off"] .starfield {
+  display: none;
+}
+:root[data-fx="off"] *,
+:root[data-fx="off"] *::before,
+:root[data-fx="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-fx="balanced"] .backdrop-floor::before,
+:root[data-fx="balanced"] .brand-turn {
+  animation-play-state: paused;
+}
+
+/* While the window is unfocused or hidden, pause purely decorative motion (not status animations). */
+:root[data-idle="1"] .backdrop-floor::before,
+:root[data-idle="1"] .brand-turn,
+:root[data-idle="1"] .led-live::after {
+  animation-play-state: paused;
+}
+
 /* Respect the OS setting: no animation or transitions at all. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -112,7 +384,7 @@ body {
 }
 
 .react-flow {
-  --xy-background-color: var(--c-canvas);
+  --xy-background-color: transparent;
 }
 
 /* Visible keyboard focus everywhere, including panes reached with F6. */
@@ -122,4 +394,10 @@ body {
 }
 [data-pane]:focus-visible {
   outline-offset: -2px;
+}
+
+/* Thin themed scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--c-text) 22%, transparent) transparent;
 }

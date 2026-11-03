@@ -19,10 +19,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Loopback HTTP only (no TLS feature): the desktop app is a thin client of the local SIVART API.
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies"] }
-# reqwest already requires tokio; this only names it to use `time::sleep` in the pollers.
 # Host CPU/memory/network readings for the HUD (cross-platform; no shell-outs).
 sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
-tokio ={ version = "1", features = ["time"] }
+# reqwest already requires tokio; this only names it to use `time::sleep` in the pollers.
+tokio = { version = "1", features = ["time"] }
 
 [profile.release]
 panic = "abort"

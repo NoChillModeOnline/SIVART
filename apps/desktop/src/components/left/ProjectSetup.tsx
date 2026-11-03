@@ -21,7 +21,7 @@ export function ProjectSetup() {
   const choices = apiRoots !== null && apiRoots.length > 0 ? apiRoots : desktopRoots;
 
   return (
-    <Frame title="Project" className="h-auto shrink-0" bodyClassName="space-y-2 p-3">
+    <Frame title="Project" accent="scanner" order={1} className="h-auto shrink-0" bodyClassName="space-y-2 p-3">
       {choices.length > 0 ? (
         <select
           aria-label="Project folder"

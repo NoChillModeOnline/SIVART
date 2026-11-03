@@ -42,6 +42,23 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 - Themes (Dark, Light, High contrast) from the rail or the palette; Monaco and the terminal follow. `?` lists
   shortcuts and F6 / Shift+F6 move between panes. Animations and transitions are off when the OS asks for
   reduced motion.
+- Look and feel: IBM Plex Sans for text and JetBrains Mono for figures, bundled with `@fontsource` packages
+  (the app's CSP forbids remote fonts and it must work offline; these are the only two added dependencies).
+  Depth comes from raised, lightly translucent panes with a lit top edge, a stage-coloured title wash per pane,
+  a perspective floor grid, and a soft glow tied to each theme. 3D effects: pointer tilt with a moving highlight
+  on pipeline nodes and stat tiles (`useTilt`), keycap-style buttons, a bevelled gauge knob, a slowly turning
+  brand ring and a leaning entrance for panes. A depth field of stars drifts toward you behind the panes (a 30 fps
+  canvas that pauses when the window is hidden and scales with the theme's glow), the floor grid and backdrop shift
+  against the panes as the pointer moves, glowing packets travel along pipeline edges while data flows, and
+  dialogs and toasts pop out in perspective over a blurred backdrop. Everything animates `transform` and `opacity` only, and all motion
+  and tilt switch off when the OS asks for reduced motion.
+- 3D pipeline view: the DAG pane has a 2D / 3D switch (remembered). 3D is a three.js scene: four glowing stage
+  solids on a curving column, joined by edges that carry packets while data flows; colour and pulse follow each
+  stage's status (violet while it waits on you, crimson on failure); the scene swings with the pointer. It reads
+  the same store as the 2D view. `three` (plus `@types/three`) is the one added dependency for this: WebGL by
+  hand is not reasonable, and it is loaded as its own lazy chunk (about 135 kB gzipped) only when 3D is chosen.
+  With no WebGL it says so and the 2D view stays available; reduced motion draws one still frame and redraws on
+  change; it pauses when the window is hidden and frees every GPU object on unmount.
 - Tray: the icon gets a dot (amber running, violet approval needed, crimson failed) and a matching tooltip.
 - Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on
   connecting the app moves to one if the current folder is outside all of them. Two checks show what is
@@ -75,4 +92,38 @@ npm run tauri dev            # native window against a running API (make api)
 npm run tauri build -- --debug
 ```
 
-Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching.
+Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching. The desktop does not
+read `.env` itself; `.\scripts\desktop-dev.ps1` copies just those two non-secret keys (falling back to
+`REPO_ROOTS`) from `.env` into the environment and runs `npm run tauri dev`.
+
+### Owner token from `.env`
+
+On launch the app signs in with `OWNER_API_TOKEN` from the repo's `.env`, so you do not paste it each
+time. The Rust side finds the nearest `.env` that sits beside a `pyproject.toml` (searching up from the
+working directory and the executable; `SIVART_ENV_FILE` overrides), reads only `OWNER_API_TOKEN` (and
+`SIVART_API_URL`), signs in and drops the token. The token is never sent to the web view, logged or
+returned: the UI only learns whether a token exists and the file's path. If the session later ends (an API
+restart revokes cookies) it renews itself the same way; the dialog appears only if that fails or `.env` has no
+token, and pasting a token still works. Other secrets in `.env` (model API keys) are for the API and worker,
+which read `.env` themselves; the desktop never touches them.
+
+## Performance
+
+Effects level (Full, Balanced, Off), graphics chip (High, Default, Low) and "Switch to Balanced on battery" live in
+the Performance dialog (gauge button in the rail, or the command palette) and are remembered in `localStorage`.
+The OS reduce-motion setting always wins. Every effect asks `may(feature)` (`src/lib/perf.ts`) at the moment it
+runs, so a change applies at once.
+
+- Full: starfield, pointer parallax and tilt, floor drift. Balanced: status animation only. Off: flat and still.
+- Idle (window hidden, or unfocused for 4 s): the starfield stops, decorative CSS animation pauses, the 3D view
+  drops to about 10 fps and the FPS probe stops. Status animation keeps its meaning.
+- The backdrop moves with `transform`/`translate` only (GPU-composited). Pointer parallax is module state, not a CSS
+  variable on the root. FPS is sampled in one-second bursts every five seconds. The top bar's live numbers are
+  their own component, so a sample does not re-render the bar.
+- GPU: xterm uses `@xterm/addon-webgl` (DOM renderer fallback on failure or context loss), Monaco's diff editor
+  sets `experimentalGpuAcceleration`, the window passes `--enable-gpu-rasterization --enable-zero-copy` to
+  WebView2, and the 3D view takes `powerPreference` from the graphics-chip choice. `--ignore-gpu-blocklist` is
+  deliberately not set: it forces acceleration on drivers Chromium blocklists for bugs. To pin the whole app to the
+  fast GPU, use Windows Settings, System, Display, Graphics, and set `sivart-desktop.exe` to High performance.
+- New dependency: `@xterm/addon-webgl` (exact pin, same release line as `@xterm/xterm`), for GPU text rendering
+  in the terminal. `npm audit` is clean.

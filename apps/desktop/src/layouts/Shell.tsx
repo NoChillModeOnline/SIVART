@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { cyclePane, isTyping } from "../lib/panes";
 import { useNarrow } from "../lib/useNarrow";
+import { useParallax } from "../lib/useParallax";
+import { usePerformance } from "../lib/usePerformance";
+import { Backdrop } from "../components/ui/Backdrop";
+import { PerformanceDialog } from "../components/PerformanceDialog";
+import { Starfield } from "../components/ui/Starfield";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { RunDialog } from "../components/RunDialog";
 import { RunsPanel } from "../components/center/RunsPanel";
@@ -14,7 +19,10 @@ import { DiffView } from "../components/center/DiffView";
 import { TerminalView } from "../components/center/TerminalView";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { LeftPane } from "../components/left/LeftPane";
+import { DagViewSwitch } from "../components/pipeline/DagViewSwitch";
 import { PipelineCanvas } from "../components/pipeline/PipelineCanvas";
+import { EmptyState } from "../components/ui/empty-state";
+import { Box } from "lucide-react";
 import { RightPane } from "../components/right/RightPane";
 import { Badge } from "../components/ui/badge";
 import { Frame } from "../components/ui/frame";
@@ -26,16 +34,22 @@ import { TopBar } from "./TopBar";
 
 const DOUBLE_ESC_MS = 400;
 
+// three.js is large, so the 3D scene is its own chunk, fetched only when the 3D view is chosen.
+const Pipeline3D = lazy(() => import("../components/pipeline/Pipeline3D"));
+
 // Thin gutters between cards; the whole 8px strip is the drag target.
 const HGutter = () => <Separator className="w-2 rounded transition-colors hover:bg-scanner/40 data-[separator=active]:bg-scanner/60" />;
 const VGutter = () => <Separator className="h-2 rounded transition-colors hover:bg-scanner/40 data-[separator=active]:bg-scanner/60" />;
 
 export function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
+  useParallax();
+  usePerformance();
   const narrow = useNarrow();
   const leftPref = useUiStore((s) => s.leftOpen);
   const toggleLeft = useUiStore((s) => s.toggleLeft);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
+  const dagView = useUiStore((s) => s.dagView);
   // A narrow window folds the context column away and hides the right column.
   const leftOpen = leftPref && !narrow;
   const showRight = !narrow;
@@ -72,6 +86,9 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">
+      <Backdrop />
+      <Starfield />
+      <PerformanceDialog />
       <TopBar />
       <div className="flex min-h-0 flex-1 gap-1">
         <IconRail
@@ -101,13 +118,13 @@ export function Shell() {
               <Panel id="surface" defaultSize="66%" minSize="25%">
                 <Group orientation="horizontal" id="sivart-surface" defaultLayout={surfaceLayout.defaultLayout} onLayoutChanged={surfaceLayout.onLayoutChanged}>
                   <Panel id="canvas" defaultSize="50%" minSize="20%">
-                    <Frame title="Artifact canvas">
+                    <Frame title="Artifact canvas" accent="planner" order={2}>
                       <ArtifactCanvas />
                     </Frame>
                   </Panel>
                   <HGutter />
                   <Panel id="diff" minSize="20%">
-                    <Frame title="Monaco code diff">
+                    <Frame title="Monaco code diff" accent="worker" order={3}>
                       <DiffView />
                     </Frame>
                   </Panel>
@@ -117,6 +134,8 @@ export function Shell() {
               <Panel id="terminal" minSize="12%">
                 <Frame
                   title={bottomTab === "runs" ? "Runs" : "Embedded terminal"}
+                  accent="auditor"
+                  order={4}
                   actions={
                     <div role="tablist" aria-label="Bottom pane" className="flex gap-1 text-[11px]">
                       {(["terminal", "runs"] as const).map((t) => (
@@ -153,18 +172,29 @@ export function Shell() {
               <Panel id="dag" defaultSize="68%" minSize="25%">
                 <Frame
                   title="DAG pipeline"
+                  accent="scanner"
+                  order={2}
                   actions={
-                    <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
-                      derived
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <DagViewSwitch />
+                      <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
+                        derived
+                      </Badge>
+                    </div>
                   }
                 >
-                  <PipelineCanvas />
+                  {dagView === "3d" ? (
+                    <Suspense fallback={<EmptyState icon={Box}>Loading the 3D view...</EmptyState>}>
+                      <Pipeline3D />
+                    </Suspense>
+                  ) : (
+                    <PipelineCanvas />
+                  )}
                 </Frame>
               </Panel>
               <VGutter />
               <Panel id="agents" minSize="12%">
-                <Frame title="Sub-agents and checkpoints">
+                <Frame title="Sub-agents and checkpoints" accent="worker" order={5}>
                   <RightPane />
                 </Frame>
               </Panel>

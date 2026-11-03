@@ -11,6 +11,10 @@ interface ConnectionState {
   /** Whether the connect dialog is showing; shared so the top bar and icon rail can both open it. */
   dialogOpen: boolean;
   setDialogOpen: (open: boolean) => void;
+  /** Whether the repo's .env offers a token (the token itself is never held here) and where from. */
+  envHasToken: boolean;
+  envPath: string | null;
+  setEnv: (hasToken: boolean, path: string | null) => void;
 }
 
 export const useConnectionStore = create<ConnectionState>((set) => ({
@@ -19,6 +23,9 @@ export const useConnectionStore = create<ConnectionState>((set) => ({
   setStatus: (status, error = null) => set({ status, error }),
   dialogOpen: typeof window !== "undefined" && "__TAURI_INTERNALS__" in window,
   setDialogOpen: (dialogOpen) => set({ dialogOpen }),
+  envHasToken: false,
+  envPath: null,
+  setEnv: (envHasToken, envPath) => set({ envHasToken, envPath }),
 }));
 
 const MESSAGES: Record<string, string> = {
@@ -28,6 +35,10 @@ const MESSAGES: Record<string, string> = {
   rate_limited: "Too many attempts. Wait a minute and try again.",
   base_not_loopback_http: "SIVART_API_URL must be plain http on this machine.",
   not_connected: "Not connected.",
+  env_not_found: "No .env found beside the project's pyproject.toml.",
+  token_missing: "OWNER_API_TOKEN is not set in .env.",
+  env_unreadable: "Could not read .env.",
+  env_too_large: "The .env file is unexpectedly large.",
 };
 
 export function connectMessage(code: string): string {

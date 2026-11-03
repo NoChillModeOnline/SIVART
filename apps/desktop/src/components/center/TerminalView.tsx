@@ -1,4 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { Copy, Pause, Play, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import {
   ALL_RUNS,
   clearHistory,
   drainChunks,
-  formatChunk,
+  createFormatter,
   historySnapshot,
   onChunks,
   plainText,
@@ -36,14 +37,17 @@ export function TerminalView() {
   // The stream handler reads these through a ref so it never has to be re-subscribed.
   const view = useRef({ filter, stamps, paused });
   view.current = { filter, stamps, paused };
+  // Line-start state for streaming writes; reset whenever the screen is redrawn.
+  const fmt = useRef(createFormatter(stamps));
 
   const redraw = () => {
     const t = term.current;
     if (t === null) return;
     t.clear();
     t.reset();
+    fmt.current = createFormatter(view.current.stamps);
     for (const c of visibleChunks(historySnapshot(), view.current.filter)) {
-      t.write(formatChunk(c, view.current.stamps));
+      t.write(fmt.current(c));
     }
   };
 
@@ -60,6 +64,14 @@ export function TerminalView() {
     const addon = new FitAddon();
     t.loadAddon(addon);
     t.open(el);
+    // GPU text rendering. Without WebGL (or after the context is lost) xterm keeps its DOM renderer.
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      t.loadAddon(gl);
+    } catch {
+      // no WebGL here: the DOM renderer is the fallback
+    }
     const refit = () => {
       try {
         addon.proposeDimensions(); // undefined while hidden; skip until laid out
@@ -75,7 +87,7 @@ export function TerminalView() {
       const fresh = drainChunks();
       if (view.current.paused) return; // still in history; shown on resume
       for (const c of visibleChunks(fresh, view.current.filter)) {
-        t.write(formatChunk(c, view.current.stamps));
+        t.write(fmt.current(c));
       }
     };
     const off = onChunks(write);
@@ -87,7 +99,7 @@ export function TerminalView() {
       t.dispose();
       term.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once: the terminal is created and torn down with the view. It reads live settings through refs.
   }, []);
 
   // Follow the app theme.
@@ -105,7 +117,7 @@ export function TerminalView() {
   // Filter, timestamps or resuming changes what is shown: draw it again from the history.
   useEffect(() => {
     if (!paused) redraw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `redraw` reads the current values through a ref, so only these three should trigger it.
   }, [filter, stamps, paused]);
 
   const copy = async () => {

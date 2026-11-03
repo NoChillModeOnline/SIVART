@@ -8,6 +8,7 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
+import { may } from "../../lib/perf";
 import { useThemeStore } from "../../store/useThemeStore";
 import { usePipelineStore, type PipelineEdge } from "../../store/usePipelineStore";
 import { AuditorNode, PlannerNode, ScannerNode, WorkerNode } from "./nodes";
@@ -23,19 +24,31 @@ export function StreamEdge(props: EdgeProps<PipelineEdge>) {
   const [path] = getBezierPath(props);
   const flowing = props.data?.flowing === true;
   const color = EDGE_COLOR[props.source] ?? "#52525b";
+  // SMIL motion ignores CSS `animation: none`, so respect reduced motion here, in code.
+  const packets = flowing && may("status");
   return (
-    <BaseEdge
-      id={props.id}
-      path={path}
-      className={flowing ? "edge-stream" : undefined}
-      style={{
-        stroke: flowing ? color : "var(--c-line)",
-        strokeWidth: 2.5,
-        filter: flowing ? `drop-shadow(0 0 4px ${color})` : undefined,
-      }}
-    />
+    <>
+      <BaseEdge
+        id={props.id}
+        path={path}
+        className={flowing ? "edge-stream" : undefined}
+        style={{
+          stroke: flowing ? color : "var(--c-line)",
+          strokeWidth: 2.5,
+          filter: flowing ? `drop-shadow(0 0 4px ${color})` : undefined,
+        }}
+      />
+      {packets &&
+        PACKET_OFFSETS.map((offset) => (
+          <circle key={offset} r={3.4} fill={color} style={{ filter: `drop-shadow(0 0 6px ${color})` }} data-testid="edge-packet">
+            <animateMotion dur="1.8s" begin={`${offset}s`} repeatCount="indefinite" path={path} />
+          </circle>
+        ))}
+    </>
   );
 }
+
+const PACKET_OFFSETS = [0, 0.6, 1.2] as const;
 
 // Declared once, outside render: React Flow warns when these objects change identity.
 const nodeTypes: NodeTypes = {

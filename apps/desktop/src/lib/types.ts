@@ -1,6 +1,7 @@
 // Mirrors the Rust types in src-tauri/src/model.rs. Keep in sync by hand.
 
 export type Autonomy = "manual" | "semi-autonomous" | "full";
+export const AUTONOMY_LEVELS: readonly Autonomy[] = ["manual", "semi-autonomous", "full"];
 export const AUTONOMY_LABEL: Record<Autonomy, string> = {
   manual: "Manual",
   "semi-autonomous": "Semi-Auto",
@@ -48,6 +49,13 @@ export interface StdoutEvent {
   text: string;
 }
 
+/** What the desktop may know about the repo's .env. The token itself never leaves the Rust side. */
+export interface EnvStatus {
+  found: boolean;
+  has_token: boolean;
+  path: string | null;
+}
+
 export interface RunSummary {
   id: string;
   skill_id: string;
@@ -87,7 +95,8 @@ export interface StateTransitionEvent {
 export interface McpTool {
   name: string;
   description: string;
-  schema: Record<string, unknown>;
+  /** The tool's JSON schema; null when the API gave none. */
+  schema: Record<string, unknown> | null;
 }
 
 export interface McpServerStatusEvent {

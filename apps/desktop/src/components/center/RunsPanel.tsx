@@ -1,4 +1,5 @@
-import { RotateCcw } from "lucide-react";
+import { ListChecks, RotateCcw } from "lucide-react";
+import { EmptyState } from "../ui/empty-state";
 import { useEffect, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { reasonText } from "../../lib/reasons";
@@ -53,7 +54,7 @@ export function RunsPanel() {
     return () => {
       live = false;
     };
-  }, [selected?.id, finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id, finished]); // keyed on the id and finish state on purpose: a poll replaces `selected` every 2 s
 
   const retry = async (run: RunSummary) => {
     try {
@@ -66,9 +67,7 @@ export function RunsPanel() {
 
   if (runs.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center p-4 text-center text-xs text-zinc-400">
-        No runs yet. Use Run in the top bar to start one.
-      </div>
+      <EmptyState icon={ListChecks}>No runs yet. Use Run in the top bar to start one.</EmptyState>
     );
   }
 

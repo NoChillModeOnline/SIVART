@@ -110,22 +110,40 @@ export function clock(ms: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/** The text a chunk shows: stderr in crimson, an optional [HH:MM:SS] prefix. */
-export function formatChunk(c: TermChunk, timestamps: boolean): string {
-  const body = timestamps ? `[${clock(c.at)}] ${c.text}` : c.text;
-  return c.stream === "stderr" ? `\x1b[31m${body}\x1b[0m` : body;
+const NEWLINE = "\n";
+const RED = "\x1b[31m";
+const RESET = "\x1b[0m";
+
+/** The text a chunk shows: stderr in crimson, an optional [HH:MM:SS] prefix at the start of a line. */
+export function formatChunk(c: TermChunk, timestamps: boolean, atLineStart = true): string {
+  const body = timestamps && atLineStart ? `[${clock(c.at)}] ${c.text}` : c.text;
+  return c.stream === "stderr" ? `${RED}${body}${RESET}` : body;
+}
+
+/**
+ * A formatter that remembers whether the last chunk ended a line, so a sentence that arrives in
+ * small pieces gets one timestamp, not one per piece. Use one per redraw or copy, in order.
+ */
+export function createFormatter(timestamps: boolean): (c: TermChunk) => string {
+  let atLineStart = true;
+  return (c) => {
+    const out = formatChunk(c, timestamps, atLineStart);
+    atLineStart = c.text.endsWith(NEWLINE);
+    return out;
+  };
 }
 
 export function visibleChunks(chunks: TermChunk[], runFilter: string): TermChunk[] {
   return runFilter === ALL_RUNS ? chunks : chunks.filter((c) => c.run_id === runFilter);
 }
 
-// eslint-disable-next-line no-control-regex
+// Matches the colour escape codes this file adds (ESC is a control character, on purpose).
 const ANSI = /\x1b\[[0-9;]*m/g;
 
 /** Plain text of what is shown, for the clipboard. */
 export function plainText(chunks: TermChunk[], runFilter: string, timestamps: boolean): string {
+  const fmt = createFormatter(timestamps);
   return visibleChunks(chunks, runFilter)
-    .map((c) => formatChunk(c, timestamps).replace(ANSI, "").replaceAll("\r\n", "\n"))
+    .map((c) => fmt(c).replace(ANSI, "").replaceAll("\r\n", NEWLINE))
     .join("");
 }

@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useState, type FormEvent } from "react";
 import { ipc, isTauri } from "../lib/ipc";
 import { refreshProject } from "../lib/project";
+import { signInFromEnv } from "../lib/session";
 import { connectMessage, useConnectionStore } from "../store/useConnectionStore";
 import { Button } from "./ui/button";
 
@@ -22,6 +23,14 @@ export function ConnectDialog({
   const error = useConnectionStore((s) => s.error);
   const setStatus = useConnectionStore((s) => s.setStatus);
   const native = isTauri();
+  const envHasToken = useConnectionStore((s) => s.envHasToken);
+  const envPath = useConnectionStore((s) => s.envPath);
+
+  const useEnv = async () => {
+    if (status === "connecting") return;
+    const failure = await signInFromEnv();
+    if (failure === null) onOpenChange(false);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,16 +51,28 @@ export function ConnectDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/70" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 w-96 max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] backdrop-blur-[3px] bg-black/70" />
+        <Dialog.Content className="pop-in fixed z-[1001] top-1/2 left-1/2 w-96 max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">Connect to SIVART</Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-zinc-400">
-            Paste the owner token. It is sent once and not stored.
+            {envHasToken
+              ? "Use the token from .env, or paste one. A pasted token is sent once and not stored."
+              : "Paste the owner token. It is sent once and not stored."}
           </Dialog.Description>
           {!native && (
             <p className="mt-2 text-xs text-worker" role="note">
               Running in a browser: this is the demo feed. Connecting works in the desktop app only.
             </p>
+          )}
+          {envHasToken && (
+            <div className="mt-3 space-y-1">
+              <Button variant="primary" className="w-full" onClick={() => void useEnv()} disabled={status === "connecting"}>
+                Use token from .env
+              </Button>
+              <p className="truncate font-mono text-[11px] text-zinc-400" title={envPath ?? undefined}>
+                {envPath}
+              </p>
+            </div>
           )}
           <form onSubmit={(e) => void submit(e)} className="mt-3 space-y-3">
             <input

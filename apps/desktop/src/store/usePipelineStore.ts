@@ -90,6 +90,10 @@ interface PipelineState {
   reset: () => void;
 }
 
+// shortcut: the two `as PipelineNode` casts below. Spreading a per-stage patch into a node picked by
+// `type` is sound at runtime (NODE_FOR_STAGE maps each stage to its own node type), but TypeScript
+// cannot relate a Partial of the data union to the matching union member. Upgrade to a per-stage
+// generic updater if more stages or fields are added.
 export const usePipelineStore = create<PipelineState>((set) => ({
   nodes: initialNodes(),
   edges: initialEdges(),

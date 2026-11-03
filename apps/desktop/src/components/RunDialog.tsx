@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Play } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
+import { isRecord } from "../lib/guards";
 import { ipc } from "../lib/ipc";
 import { useAgentStore } from "../store/useAgentStore";
 import { useToolStore } from "../store/useToolStore";
@@ -17,14 +18,14 @@ interface FieldSpec {
 
 /** Fields from a skill's JSON schema. Only flat string/number/boolean inputs are offered. */
 export function fieldsFor(schema: unknown): FieldSpec[] {
-  if (typeof schema !== "object" || schema === null) return [];
-  const s = schema as { properties?: Record<string, { type?: string; title?: string }>; required?: string[] };
-  return Object.entries(s.properties ?? {}).map(([name, p]) => ({
-    name,
-    type: p.type === "integer" || p.type === "number" ? "number" : p.type === "boolean" ? "boolean" : "string",
-    title: p.title ?? name,
-    required: s.required?.includes(name) ?? false,
-  }));
+  if (!isRecord(schema) || !isRecord(schema.properties)) return [];
+  const required = Array.isArray(schema.required) ? schema.required.filter((r) => typeof r === "string") : [];
+  // The schema comes from the API, so every property is checked rather than assumed to be an object.
+  return Object.entries(schema.properties).flatMap(([name, p]): FieldSpec[] => {
+    if (!isRecord(p)) return [];
+    const type = p.type === "integer" || p.type === "number" ? "number" : p.type === "boolean" ? "boolean" : "string";
+    return [{ name, type, title: typeof p.title === "string" ? p.title : name, required: required.includes(name) }];
+  });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -87,8 +88,8 @@ export function RunDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/70" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 w-[26rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
+        <Dialog.Overlay className="fixed inset-0 z-[1000] backdrop-blur-[3px] bg-black/70" />
+        <Dialog.Content className="pop-in fixed z-[1001] top-1/2 left-1/2 w-[26rem] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-pane p-4 shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">Start a run</Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-zinc-400">
             Runs a registered skill through the API. The API checks the input and the path.
