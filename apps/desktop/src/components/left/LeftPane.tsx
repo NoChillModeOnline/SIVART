@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { ipc } from "../../lib/ipc";
 import { cn } from "../../lib/utils";
 import { useAgentStore } from "../../store/useAgentStore";
-import { useToolStore } from "../../store/useToolStore";
+import { contextMessage, useToolStore } from "../../store/useToolStore";
 import { Frame } from "../ui/frame";
 
 const PINNED = ["CLAUDE.md", "ARCHITECTURE.md", "GEMINI.md"];
@@ -79,6 +79,7 @@ export function LeftPane() {
   const manifest = useToolStore((s) => s.manifest);
   const servers = useToolStore((s) => s.servers);
   const setManifest = useToolStore((s) => s.setManifest);
+  const manifestError = useToolStore((s) => s.manifestError);
 
   useEffect(() => {
     let live = true;
@@ -89,7 +90,7 @@ export function LeftPane() {
     ipc
       .readProjectContext(projectPath)
       .then((m) => live && setManifest(m))
-      .catch(() => live && setManifest(null));
+      .catch((err: unknown) => live && setManifest(null, typeof err === "string" ? err : "unknown"));
     return () => {
       live = false;
     };
@@ -101,6 +102,14 @@ export function LeftPane() {
         <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-400">
           <Folder size={14} /> context
         </div>
+        {manifestError !== null && (
+          <p role="alert" className="mb-2 text-xs text-worker">
+            {contextMessage(manifestError)}
+          </p>
+        )}
+        {manifestError === null && projectPath === "" && (
+          <p className="mb-2 text-xs text-zinc-500">No project selected.</p>
+        )}
         <ul className="space-y-0.5 border-l border-line pl-3">
           {PINNED.map((name) => {
             const file = manifest?.files.find((f) => f.name === name);
@@ -111,7 +120,7 @@ export function LeftPane() {
                   <span className={file?.present ? "" : "text-zinc-500"}>{name}</span>
                 </span>
                 <span className="font-mono text-[11px] text-zinc-500">
-                  {file?.present ? `~${file.est_tokens} tok` : "missing"}
+                  {file?.present ? `~${file.est_tokens} tok` : manifest === null ? "–" : "not found"}
                 </span>
               </li>
             );

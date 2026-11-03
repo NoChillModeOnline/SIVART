@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { fieldsFor, RunDialog } from "../components/RunDialog";
 import { TopBar } from "../layouts/TopBar";
+import { LeftPane } from "../components/left/LeftPane";
 import { useToolStore } from "../store/useToolStore";
 import { useUiStore } from "../store/useUiStore";
 import { useConnectionStore } from "../store/useConnectionStore";
@@ -54,6 +55,30 @@ describe("halt", () => {
     expect(await haltAll()).toBe(false);
     expect(useAgentStore.getState().halted).toBe(true);
     expect(runningCount(useAgentStore.getState())).toBe(0);
+  });
+});
+
+describe("context pane", () => {
+  beforeEach(() => useToolStore.setState({ manifest: null, manifestError: null, servers: {} }));
+
+  it("says why the folder could not be read instead of calling every file missing", async () => {
+    useAgentStore.setState({ projectPath: "F:/repo" });
+    vi.spyOn(ipc, "readProjectContext").mockRejectedValueOnce("path_denied");
+    render(<LeftPane />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("SIVART_APPROVED_ROOTS");
+    expect(screen.queryByText("missing")).toBeNull();
+    expect(screen.queryByText("not found")).toBeNull();
+  });
+
+  it("distinguishes present files from ones not found in a readable folder", async () => {
+    useAgentStore.setState({ projectPath: "F:/repo" });
+    vi.spyOn(ipc, "readProjectContext").mockResolvedValueOnce({
+      root: "F:/repo",
+      files: [{ name: "CLAUDE.md", present: true, size_bytes: 400, est_tokens: 100 }],
+    });
+    render(<LeftPane />);
+    expect(await screen.findByText("~100 tok")).toBeInTheDocument();
+    expect(screen.getAllByText("not found")).toHaveLength(2);
   });
 });
 
