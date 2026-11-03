@@ -150,6 +150,48 @@ jobs:
       - name: Audit the GUI's locked dependencies
         working-directory: apps/web
         run: npm audit --audit-level=low
+      - name: Audit the desktop app's locked dependencies
+        working-directory: apps/desktop
+        run: npm audit --audit-level=low
+
+  desktop-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  desktop-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Tauri's Linux build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libayatana-appindicator3-dev libsoup-3.0-dev
+      - name: Build the frontend (tauri::generate_context! needs apps/desktop/dist)
+        working-directory: apps/desktop
+        run: npm ci && npm run build
+      - name: Rust tests
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
+
+  desktop-cargo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Audit the desktop app's locked crates
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
 
   compose-config:
     runs-on: ubuntu-latest
