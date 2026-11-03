@@ -4,7 +4,17 @@ import { useToolStore } from "../store/useToolStore";
 import { pushChunk } from "../store/useTerminalStore";
 import { STAGES } from "./types";
 import { useApprovalStore } from "../store/useApprovalStore";
-import type { McpServerStatusEvent, PendingApproval, StateTransitionEvent, StdoutEvent } from "./types";
+import { useRunsStore } from "../store/useRunsStore";
+import { useToastStore } from "../store/useToastStore";
+import { useUiStore } from "../store/useUiStore";
+import { reasonText } from "./reasons";
+import type {
+  McpServerStatusEvent,
+  PendingApproval,
+  RunSummary,
+  StateTransitionEvent,
+  StdoutEvent,
+} from "./types";
 
 /** Pure reducers from IPC payloads into stores. Shared by the Tauri listeners and the demo feed. */
 
@@ -46,6 +56,37 @@ export function onStateTransition(event: StateTransitionEvent): void {
       .filter((a) => a.status === "running")
       .map((a) => ({ id: a.runId, label: a.task, progress: a.progress })),
   });
+}
+
+const FINISHED = ["succeeded", "failed", "cancelled"];
+
+/**
+ * The Runs list. The first list after connecting is history and raises nothing; after that, any
+ * run reaching a finished state (including one that finished between polls) gets a toast, and
+ * failures also count toward the top-bar badge until the Runs tab is opened.
+ */
+export function onRunList(list: RunSummary[]): void {
+  const runs = useRunsStore.getState();
+  const before = new Map(runs.runs.map((r) => [r.id, r.status]));
+  const firstList = !runs.loaded;
+  runs.setRuns(list);
+  if (firstList) return;
+  const toasts = useToastStore.getState();
+  const open = (id: string) => () => {
+    useUiStore.getState().setBottomTab("runs");
+    useRunsStore.getState().select(id);
+  };
+  for (const r of list) {
+    if (!FINISHED.includes(r.status) || before.get(r.id) === r.status) continue;
+    if (r.status === "failed") {
+      runs.addUnseenFailure(r.id);
+      toasts.push({ tone: "fail", text: `${r.skill_id} failed: ${reasonText(r.error_type)}`, actionLabel: "View", onAction: open(r.id) });
+    } else if (r.status === "succeeded") {
+      toasts.push({ tone: "ok", text: `${r.skill_id} finished`, actionLabel: "View report", onAction: open(r.id) });
+    } else {
+      toasts.push({ tone: "info", text: `${r.skill_id} cancelled` });
+    }
+  }
 }
 
 /** Approval requests from the API become queue items; their arguments are already redacted. */

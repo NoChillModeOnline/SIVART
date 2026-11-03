@@ -101,6 +101,20 @@ impl Api {
         resp.json().await.map_err(|_| "bad_response".to_string())
     }
 
+    /// GET a text body, reading at most `cap` bytes. Returns (text, truncated).
+    pub async fn get_text(&self, path: &str, cap: usize) -> Result<(String, bool), String> {
+        let mut resp = Self::send(self.req(Method::GET, path), Self::SHORT).await?;
+        let mut buf: Vec<u8> = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|_| "unreachable".to_string())? {
+            buf.extend_from_slice(&chunk);
+            if buf.len() > cap {
+                buf.truncate(cap);
+                return Ok((String::from_utf8_lossy(&buf).into_owned(), true));
+            }
+        }
+        Ok((String::from_utf8_lossy(&buf).into_owned(), false))
+    }
+
     pub async fn create_run(&self, skill_id: &str, input: &Value) -> Result<Value, String> {
         let rb = self
             .req(Method::POST, "/runs")

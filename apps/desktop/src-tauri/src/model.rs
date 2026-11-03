@@ -40,6 +40,27 @@ pub struct StdoutEvent {
     pub text: String,
 }
 
+/// One run as the Runs list shows it. `input` is echoed so a failed run can be retried.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct RunSummary {
+    pub id: String,
+    pub skill_id: String,
+    pub status: String,
+    /// Reason code or exception type; never a message.
+    pub error_type: Option<String>,
+    pub input: Value,
+    pub created_at: String,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+}
+
+/// A finished run's report: the first text artifact, shown as plain text and size-capped.
+#[derive(Debug, Serialize)]
+pub struct RunReport {
+    pub text: Option<String>,
+    pub truncated: bool,
+}
+
 /// A pending approval as the owner may see it: the API's redacted arguments, never raw values.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct PendingApproval {

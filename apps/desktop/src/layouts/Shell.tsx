@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { RunDialog } from "../components/RunDialog";
+import { RunsPanel } from "../components/center/RunsPanel";
+import { Toaster } from "../components/ui/toaster";
+import { cn } from "../lib/utils";
+import { useUiStore } from "../store/useUiStore";
 import { ArtifactCanvas } from "../components/center/ArtifactCanvas";
 import { DiffView } from "../components/center/DiffView";
 import { TerminalView } from "../components/center/TerminalView";
@@ -25,6 +29,8 @@ const VGutter = () => <Separator className="h-2 rounded transition-colors hover:
 export function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
+  const bottomTab = useUiStore((s) => s.bottomTab);
+  const setBottomTab = useUiStore((s) => s.setBottomTab);
   const connectOpen = useConnectionStore((s) => s.dialogOpen);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
 
@@ -80,8 +86,32 @@ export function Shell() {
               </Panel>
               <VGutter />
               <Panel id="terminal" minSize="12%">
-                <Frame title="Embedded terminal">
-                  <TerminalView />
+                <Frame
+                  title={bottomTab === "runs" ? "Runs" : "Embedded terminal"}
+                  actions={
+                    <div role="tablist" aria-label="Bottom pane" className="flex gap-1 text-[11px]">
+                      {(["terminal", "runs"] as const).map((t) => (
+                        <button
+                          key={t}
+                          role="tab"
+                          aria-selected={bottomTab === t}
+                          onClick={() => setBottomTab(t)}
+                          className={cn(
+                            "rounded px-2 py-0.5 capitalize",
+                            bottomTab === t ? "bg-zinc-800 text-zinc-100" : "text-zinc-500 hover:text-zinc-200",
+                          )}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                >
+                  {/* The terminal stays mounted (hidden) so output keeps buffering while Runs is open. */}
+                  <div className={cn("h-full", bottomTab !== "terminal" && "hidden")}>
+                    <TerminalView />
+                  </div>
+                  {bottomTab === "runs" && <RunsPanel />}
                 </Frame>
               </Panel>
             </Group>
@@ -108,6 +138,7 @@ export function Shell() {
       <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
       <RunDialog />
       <ApprovalModal />
+      <Toaster />
     </div>
   );
 }

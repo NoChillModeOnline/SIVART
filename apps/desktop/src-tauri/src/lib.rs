@@ -9,7 +9,7 @@ mod poll;
 mod stats;
 
 use api::Api;
-use model::{AgentHandle, AgentTask, ContextManifest};
+use model::{AgentHandle, AgentTask, ContextManifest, RunReport};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -78,6 +78,37 @@ async fn emergency_halt(state: State<'_, AppState>) -> Result<(), String> {
     let stopped = api.stop_all().await;
     let _ = api.logout().await; // best effort: the client is dropped either way
     stopped
+}
+
+/// The folders the API lets skills read (its REPO_ROOTS), so the UI can offer real ones.
+#[tauri::command]
+async fn api_roots(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let body = state.api()?.get_json("/roots").await?;
+    Ok(body
+        .get("roots")
+        .and_then(|r| r.as_array())
+        .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+        .unwrap_or_default())
+}
+
+const MAX_REPORT_BYTES: usize = 200_000;
+
+/// The finished run's text report (first text artifact), capped. Shown as plain text only.
+#[tauri::command]
+async fn run_report(state: State<'_, AppState>, run_id: String) -> Result<RunReport, String> {
+    if !api::is_id(&run_id) {
+        return Err("invalid_id".into());
+    }
+    let api = state.api()?;
+    let detail = api.get_json(&format!("/runs/{run_id}")).await?;
+    let Some(artifact) = poll::first_text_artifact(&detail) else {
+        return Ok(RunReport { text: None, truncated: false });
+    };
+    if !api::is_id(&artifact) {
+        return Err("bad_response".into());
+    }
+    let (text, truncated) = api.get_text(&format!("/artifacts/{artifact}"), MAX_REPORT_BYTES).await?;
+    Ok(RunReport { text: Some(text), truncated })
 }
 
 /// The folders the desktop may read (SIVART_APPROVED_ROOTS), so the UI can default to a real one.
@@ -167,6 +198,8 @@ pub fn run() {
             spawn_subagent,
             halt_all_agents,
             emergency_halt,
+            api_roots,
+            run_report,
             approved_roots,
             read_project_context,
             apply_file_patch,

@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { useAgentStore } from "../../store/useAgentStore";
 import { contextMessage, useToolStore } from "../../store/useToolStore";
 import { Frame } from "../ui/frame";
+import { ProjectSetup } from "./ProjectSetup";
 
 const PINNED = ["CLAUDE.md", "ARCHITECTURE.md", "GEMINI.md"];
 
@@ -98,6 +99,7 @@ export function LeftPane() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2" aria-label="Context and tools">
+      <ProjectSetup />
       <Frame title="Pinned context files" className="h-auto min-h-0 flex-[1.1]" bodyClassName="overflow-auto p-3">
         <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-400">
           <Folder size={14} /> context

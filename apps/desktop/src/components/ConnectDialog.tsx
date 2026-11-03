@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState, type FormEvent } from "react";
 import { ipc, isTauri } from "../lib/ipc";
+import { refreshProject } from "../lib/project";
 import { connectMessage, useConnectionStore } from "../store/useConnectionStore";
 import { Button } from "./ui/button";
 
@@ -31,6 +32,7 @@ export function ConnectDialog({
     try {
       await ipc.connect(value);
       setStatus("connected");
+      void refreshProject(); // learn the API's allowed folders and move to one
       onOpenChange(false);
     } catch (err) {
       setStatus("disconnected", typeof err === "string" ? err : "unknown");

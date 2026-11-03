@@ -9,6 +9,7 @@ import { cn } from "../lib/utils";
 import { useAgentStore } from "../store/useAgentStore";
 import { useConnectionStore } from "../store/useConnectionStore";
 import { useSystemStore } from "../store/useSystemStore";
+import { useRunsStore } from "../store/useRunsStore";
 import { useToolStore } from "../store/useToolStore";
 import { useUiStore } from "../store/useUiStore";
 
@@ -56,6 +57,9 @@ export function TopBar() {
   const [haltFailed, setHaltFailed] = useState(false);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
   const setRunOpen = useUiStore((s) => s.setRunDialogOpen);
+  const setBottomTab = useUiStore((s) => s.setBottomTab);
+  const failedCount = useRunsStore((s) => s.unseenFailed.length);
+  const markSeen = useRunsStore((s) => s.markFailuresSeen);
   const origin = useToolStore((s) => s.manifest?.origin ?? null);
 
   return (
@@ -123,6 +127,18 @@ export function TopBar() {
         {halted && (
           <Button variant="ghost" onClick={resume}>
             Halted. Resume UI
+          </Button>
+        )}
+        {failedCount > 0 && (
+          <Button
+            variant="danger"
+            onClick={() => {
+              setBottomTab("runs");
+              markSeen();
+            }}
+            aria-label={`${failedCount} failed runs, open Runs`}
+          >
+            <AlertTriangle size={13} /> {failedCount} failed
           </Button>
         )}
         <Button variant="primary" onClick={() => setRunOpen(true)} aria-label="Start a run">

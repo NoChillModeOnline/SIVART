@@ -2,7 +2,9 @@
 //! Display only: nothing here can start, approve or change anything.
 
 use crate::api::Api;
-use crate::model::{McpServerStatusEvent, McpTool, PendingApproval, StateTransitionEvent, StdoutEvent};
+use crate::model::{
+    McpServerStatusEvent, McpTool, PendingApproval, RunSummary, StateTransitionEvent, StdoutEvent,
+};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -118,13 +120,49 @@ impl Drop for Streams {
     }
 }
 
+/// The id of the first text artifact in a run detail, if any.
+pub fn first_text_artifact(detail: &Value) -> Option<String> {
+    detail
+        .get("artifacts")?
+        .as_array()?
+        .iter()
+        .find(|a| {
+            a.get("media_type")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.starts_with("text/"))
+        })?
+        .get("id")?
+        .as_str()
+        .map(str::to_string)
+}
+
+pub fn summary_from(run: &Value) -> Option<RunSummary> {
+    let text = |k: &str| run.get(k).and_then(Value::as_str).map(str::to_string);
+    Some(RunSummary {
+        id: text("id")?,
+        skill_id: text("skill_id")?,
+        status: text("status")?,
+        error_type: text("error_type"),
+        input: run.get("input").cloned().unwrap_or(Value::Null),
+        created_at: text("created_at").unwrap_or_default(),
+        started_at: text("started_at"),
+        finished_at: text("finished_at"),
+    })
+}
+
 async fn poll_runs(app: AppHandle, api: Arc<Api>) {
     let mut seen: HashMap<String, String> = HashMap::new();
+    let mut last_list: Vec<RunSummary> = Vec::new();
     let mut streamed: HashSet<String> = HashSet::new();
     let mut streams = Streams(Vec::new());
     let mut first_poll = true;
     loop {
         if let Ok(Value::Array(runs)) = api.get_json("/runs?limit=20").await {
+            let list: Vec<RunSummary> = runs.iter().filter_map(summary_from).collect();
+            if list != last_list {
+                let _ = app.emit("run://list", list.clone());
+                last_list = list;
+            }
             for run in runs.iter().rev() {
                 let (Some(id), Some(status)) = (
                     run.get("id").and_then(Value::as_str),
@@ -242,6 +280,32 @@ mod tests {
         assert!(should_stream(true, "running", false));
         assert!(!should_stream(true, "succeeded", false)); // history on connect
         assert!(!should_stream(false, "running", true)); // never twice
+    }
+
+    #[test]
+    fn picks_the_first_text_artifact_only() {
+        let detail = json!({"artifacts": [
+            {"id": "a1", "media_type": "application/octet-stream"},
+            {"id": "a2", "media_type": "text/markdown"},
+            {"id": "a3", "media_type": "text/plain"}
+        ]});
+        assert_eq!(first_text_artifact(&detail).as_deref(), Some("a2"));
+        assert_eq!(first_text_artifact(&json!({"artifacts": []})), None);
+        assert_eq!(first_text_artifact(&json!({})), None);
+    }
+
+    #[test]
+    fn run_summary_keeps_reason_codes_and_input_only() {
+        let v = json!({
+            "id": "r1", "skill_id": "project-status", "status": "failed", "error_type": "path_denied",
+            "input": {"root": "F:/x"}, "created_at": "t0", "started_at": "t1", "finished_at": null,
+            "requested_by": "owner", "manifest_hash": "h"
+        });
+        let s = summary_from(&v).unwrap();
+        assert_eq!(s.error_type.as_deref(), Some("path_denied"));
+        assert_eq!(s.input["root"], "F:/x");
+        assert_eq!(s.finished_at, None);
+        assert!(summary_from(&json!({"id": "r"})).is_none());
     }
 
     #[test]

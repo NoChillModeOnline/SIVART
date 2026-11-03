@@ -1,12 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { onApprovalsPending, onMcpStatus, onStateTransition, onStdout } from "./events";
+import { onApprovalsPending, onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
 import type {
   AgentHandle,
   AgentTask,
   ContextManifest,
   McpServerStatusEvent,
   PendingApproval,
+  RunReport,
+  RunSummary,
   StateTransitionEvent,
   StdoutEvent,
   SystemStatsEvent,
@@ -32,6 +34,16 @@ export const ipc = {
 
   haltAllAgents: (): Promise<void> =>
     isTauri() ? invoke<void>("halt_all_agents") : Promise.resolve(),
+
+  /** Folders the API lets skills read (its REPO_ROOTS). */
+  apiRoots: (): Promise<string[]> =>
+    isTauri() ? invoke<string[]>("api_roots") : Promise.resolve(["/workspace/demo"]),
+
+  /** A finished run's text report, or null text when it left none. */
+  runReport: (runId: string): Promise<RunReport> =>
+    isTauri()
+      ? invoke<RunReport>("run_report", { runId })
+      : Promise.resolve({ text: "# Demo report\n\nNo API connected.", truncated: false }),
 
   /** Folders the desktop may read (SIVART_APPROVED_ROOTS); empty if unset. */
   approvedRoots: (): Promise<string[]> =>
@@ -70,6 +82,7 @@ export async function bindEvents(): Promise<() => void> {
     listen<StdoutEvent>("agent://stdout", (e) => onStdout(e.payload)),
     listen<StateTransitionEvent>("agent://state-transition", (e) => onStateTransition(e.payload)),
     listen<McpServerStatusEvent>("mcp://server-status", (e) => onMcpStatus(e.payload)),
+    listen<RunSummary[]>("run://list", (e) => onRunList(e.payload)),
     listen<PendingApproval[]>("approval://pending", (e) => onApprovalsPending(e.payload)),
     listen<SystemStatsEvent>("system://stats", (e) => useSystemStore.getState().pushStats(e.payload)),
   ]);

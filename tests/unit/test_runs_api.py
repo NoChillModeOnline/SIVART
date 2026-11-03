@@ -41,6 +41,7 @@ def _app(
     repo: Path,
     provider: ModelProvider,
     requests: SlidingWindowLimiter | None = None,
+    repo_roots: tuple[Path, ...] | None = None,
 ) -> tuple[FastAPI, RunService, InMemoryRunStore]:
     store = InMemoryRunStore()
     registry = SkillRegistry()
@@ -64,6 +65,7 @@ def _app(
         registry=registry,
         artifact_root=artifacts,
         select_provider=select,
+        repo_roots=(repo,) if repo_roots is None else repo_roots,
         owner_token=SecretStr(TOKEN),
         requests=requests,
         poll_seconds=0.01,
@@ -116,6 +118,7 @@ def _sse(text: str) -> list[dict[str, str]]:
 async def test_every_route_needs_the_owner_token(env: Env) -> None:
     for method, path in (
         ("GET", "/skills"),
+        ("GET", "/roots"),
         ("GET", "/runs"),
         ("POST", "/runs"),
         ("GET", f"/runs/{uuid4()}"),
@@ -127,6 +130,15 @@ async def test_every_route_needs_the_owner_token(env: Env) -> None:
     ):
         response = await env.client.request(method, path)
         assert response.status_code == 401, (method, path)
+
+
+async def test_roots_lists_only_existing_approved_folders(env: Env, tmp_path: Path) -> None:
+    app, _, _ = _app(tmp_path, env.repo, FakeProvider([]), repo_roots=(env.repo, tmp_path / "gone"))
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/roots", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == {"roots": [str(env.repo.resolve())]}
 
 
 async def test_skills_list_describes_what_each_skill_may_do(env: Env) -> None:

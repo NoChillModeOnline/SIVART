@@ -80,6 +80,7 @@ def build_runs_router(
     registry: SkillRegistry,
     artifact_root: Path,
     select_provider: Callable[[], Awaitable[Selection]],
+    repo_roots: Sequence[Path] = (),
     owner_token: SecretStr | None,
     sessions: SessionSigner | None = None,
     allowed_hosts: Sequence[str] = (),
@@ -119,6 +120,14 @@ def build_runs_router(
             )
             for s in registry.all()
         ]
+
+    @router.get("/roots")
+    async def list_roots() -> dict[str, list[str]]:
+        """The folders skills may read (REPO_ROOTS), so a client can offer real ones.
+
+        Owner-only like every route here. Folders that no longer exist are left out.
+        """
+        return {"roots": [str(p.resolve()) for p in repo_roots if p.is_dir()]}
 
     @router.get("/status")
     async def provider_status() -> ProviderStatus:

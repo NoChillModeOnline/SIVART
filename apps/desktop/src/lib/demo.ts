@@ -1,4 +1,4 @@
-import { onMcpStatus, onStateTransition, onStdout } from "./events";
+import { onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
 import { STAGES } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
@@ -55,6 +55,20 @@ export function startDemo(): () => void {
   }, 1000);
   timers.push(statsTimer);
   onStdout({ run_id: runId, stream: "stdout", text: "[demo] simulated feed, not connected to the API\r\n" });
+
+  // Runs list: an empty first list (history), then a succeeded and a failed run appear.
+  const run = (id: string, status: string, error: string | null) => ({
+    id, skill_id: "project-status", status, error_type: error, input: { root: "/workspace/demo" },
+    created_at: at(), started_at: at(), finished_at: status === "running" ? null : at(),
+  });
+  onRunList([]);
+  timers.push(window.setTimeout(() => onRunList([run("demo-ok-0001", "succeeded", null)]), 2500));
+  timers.push(
+    window.setTimeout(
+      () => onRunList([run("demo-bad-0002", "failed", "path_denied"), run("demo-ok-0001", "succeeded", null)]),
+      4000,
+    ),
+  );
 
   let i = 0;
   const step = () => {

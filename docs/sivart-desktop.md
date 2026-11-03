@@ -28,6 +28,13 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 
 ## Behaviour worth knowing
 
+- Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on
+  connecting the app moves to one if the current folder is outside all of them. Two checks show what is
+  missing: the API's `REPO_ROOTS` (runs) and the app's `SIVART_APPROVED_ROOTS` (context files).
+- Runs tab (bottom pane): history with status and duration, the selected run's text report (first text
+  artifact, capped, shown as plain text) and Retry for failed runs. A finished run raises a toast; failures
+  persist until dismissed and add a "N failed" badge to the top bar until the Runs tab is opened. The first
+  list after connecting is history and raises nothing.
 - Run button (top bar, or palette "Start a run"): offers the API's skills with fields from their input
   schema; the API validates skill and path (`REPO_ROOTS`). The terminal shows run output only; it is not a shell.
 - Every run first seen after connecting is streamed from its first event, even one that finished between

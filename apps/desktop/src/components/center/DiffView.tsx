@@ -16,15 +16,8 @@ export function DiffView() {
   const resolve = useApprovalStore((s) => s.resolve);
   const [failed, setFailed] = useState(false);
 
-  if (request === undefined) {
-    return (
-      <div className="flex h-full items-center justify-center p-4 text-center text-xs text-zinc-500">
-        No pending approvals. Requests that need your decision appear here as a diff.
-      </div>
-    );
-  }
-
   const decide = async (approve: boolean) => {
+    if (request === undefined) return;
     try {
       await ipc.decideApproval(request.id, approve);
     } catch {
@@ -36,10 +29,18 @@ export function DiffView() {
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
+      {request === undefined && (
+        // The editor below stays mounted: unmounting it disposes its models first and Monaco throws
+        // "TextModel got disposed before DiffEditorWidget model got reset".
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-pane p-4 text-center text-xs text-zinc-500">
+          No pending approvals. Requests that need your decision appear here as a diff.
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-1.5">
         <span className="font-mono text-xs text-zinc-300">
-          {request.title} <span className="text-fault">[{request.risk}]</span>
+          {request === undefined ? "–" : request.title}{" "}
+          {request !== undefined && <span className="text-fault">[{request.risk}]</span>}
         </span>
         <div className="flex items-center gap-2">
           {failed && (
@@ -47,15 +48,15 @@ export function DiffView() {
               Decision could not be sent. Still pending.
             </span>
           )}
-          <Button variant="primary" size="sm" onClick={() => void decide(true)}>
+          <Button variant="primary" size="sm" disabled={request === undefined} onClick={() => void decide(true)}>
             <Check size={14} /> Approve Diff
           </Button>
-          <Button variant="danger" size="sm" onClick={() => void decide(false)}>
+          <Button variant="danger" size="sm" disabled={request === undefined} onClick={() => void decide(false)}>
             <X size={14} /> Reject
           </Button>
         </div>
       </div>
-      {request.hidden !== undefined && request.hidden.length > 0 && (
+      {request?.hidden !== undefined && request.hidden.length > 0 && (
         <p className="border-b border-line px-3 py-1 text-[11px] text-worker" role="note">
           Not shown in full: {request.hidden.join(", ")}. Approving covers the real values.
         </p>
@@ -63,7 +64,7 @@ export function DiffView() {
       <div className="min-h-0 flex-1">
         <DiffEditor
           original=""
-          modified={request.body}
+          modified={request?.body ?? ""}
           language="json"
           theme="vs-dark"
           options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true }}

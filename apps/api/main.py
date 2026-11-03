@@ -181,6 +181,7 @@ def _mount_runs_api(
             registry=runtime.registry,
             artifact_root=settings.artifact_root,
             select_provider=runtime.select_provider,
+            repo_roots=settings.repo_root_paths,
             owner_token=owner_token,
             sessions=signer,
             allowed_hosts=hosts,

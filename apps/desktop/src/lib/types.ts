@@ -48,6 +48,24 @@ export interface StdoutEvent {
   text: string;
 }
 
+export interface RunSummary {
+  id: string;
+  skill_id: string;
+  status: string;
+  /** Reason code or exception type of a failed run; never a message. */
+  error_type: string | null;
+  input: Record<string, unknown>;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunReport {
+  /** Plain text. Render it as text, never as HTML. */
+  text: string | null;
+  truncated: boolean;
+}
+
 export interface PendingApproval {
   id: string;
   tool: string;
