@@ -140,12 +140,16 @@ jobs:
         working-directory: apps/web
         run: npx playwright test
 
-  dependency-review:
-    if: github.event_name == 'pull_request'
+  # Replaces actions/dependency-review-action, which needs GitHub Advanced Security on this repo.
+  # pip-audit (dependency-audit above) covers Python; this covers the GUI's npm lockfile, dev tools
+  # included because they run in CI and in the build. Fails on any known vulnerability.
+  npm-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - name: Audit the GUI's locked dependencies
+        working-directory: apps/web
+        run: npm audit --audit-level=low
 
   compose-config:
     runs-on: ubuntu-latest
