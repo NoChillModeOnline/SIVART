@@ -1,5 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConnectDialog } from "../components/ConnectDialog";
+import { useConnectionStore } from "../store/useConnectionStore";
 import { parseWidget } from "../components/center/ArtifactCanvas";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { createDoubleTap, haltAll } from "./halt";
@@ -98,6 +100,54 @@ describe("generative widgets", () => {
     { type: "form", title: "t", fields: [{ name: "n", label: "l", kind: "file" }] },
   ])("rejects %j", (bad) => {
     expect(parseWidget(bad)).toBeNull();
+  });
+});
+
+describe("connect dialog", () => {
+  beforeEach(() => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
+    useConnectionStore.setState({ status: "disconnected", error: null });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the token once, clears the field and closes on success", async () => {
+    const connect = vi.spyOn(ipc, "connect").mockResolvedValueOnce();
+    const onOpenChange = vi.fn();
+    render(<ConnectDialog open onOpenChange={onOpenChange} />);
+    const input = screen.getByLabelText("Owner token");
+    fireEvent.change(input, { target: { value: " secret-token " } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(useConnectionStore.getState().status).toBe("connected"));
+    expect(connect).toHaveBeenCalledWith("secret-token");
+    expect(input).toHaveValue("");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows a fixed message for a rejected token and never echoes the error text", async () => {
+    vi.spyOn(ipc, "connect").mockRejectedValueOnce("unauthorized");
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Owner token"), { target: { value: "bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Token rejected.");
+    expect(useConnectionStore.getState().status).toBe("disconnected");
+  });
+
+  it("falls back to a generic message for unknown codes", async () => {
+    vi.spyOn(ipc, "connect").mockRejectedValueOnce("<script>x</script>");
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Owner token"), { target: { value: "t" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not connect.");
+  });
+
+  it("is disabled in a plain browser", () => {
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByLabelText("Owner token")).toBeDisabled();
   });
 });
 

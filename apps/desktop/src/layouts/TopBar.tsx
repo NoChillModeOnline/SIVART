@@ -1,7 +1,10 @@
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { ChevronDown, OctagonX } from "lucide-react";
 import { useState } from "react";
+import { ConnectDialog } from "../components/ConnectDialog";
 import { haltAll } from "../lib/halt";
+import { isTauri } from "../lib/ipc";
+import { useConnectionStore } from "../store/useConnectionStore";
 import { AUTONOMY_LABEL, type Autonomy } from "../lib/types";
 import { runningCount, useAgentStore } from "../store/useAgentStore";
 import { Badge } from "../components/ui/badge";
@@ -18,6 +21,9 @@ export function TopBar() {
   const halted = useAgentStore((s) => s.halted);
   const resume = useAgentStore((s) => s.resume);
   const [haltFailed, setHaltFailed] = useState(false);
+  const connection = useConnectionStore((s) => s.status);
+  // Native app starts disconnected, so ask for the token straight away.
+  const [connectOpen, setConnectOpen] = useState(isTauri());
 
   const halt = async () => setHaltFailed(!(await haltAll()));
 
@@ -57,6 +63,15 @@ export function TopBar() {
           {Math.round(used / 1000)}k / {Math.round(total / 1000)}k tok
         </Badge>
       </div>
+
+      <Button
+        variant={connection === "connected" ? "ghost" : "primary"}
+        onClick={() => setConnectOpen(true)}
+        aria-label="Connection"
+      >
+        {connection === "connected" ? "Connected" : connection === "connecting" ? "Connecting..." : "Connect"}
+      </Button>
+      <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
 
       {halted ? (
         <Button variant="ghost" onClick={resume}>
