@@ -90,7 +90,7 @@ export function TerminalView() {
       t.dispose();
       term.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs once: the terminal is created and torn down with the view. It reads live settings through refs.
   }, []);
 
   // Follow the app theme.
@@ -108,7 +108,7 @@ export function TerminalView() {
   // Filter, timestamps or resuming changes what is shown: draw it again from the history.
   useEffect(() => {
     if (!paused) redraw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `redraw` reads the current values through a ref, so only these three should trigger it.
   }, [filter, stamps, paused]);
 
   const copy = async () => {

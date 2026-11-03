@@ -53,7 +53,7 @@ export function RunsPanel() {
     return () => {
       live = false;
     };
-  }, [selected?.id, finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id, finished]); // keyed on the id and finish state on purpose: a poll replaces `selected` every 2 s
 
   const retry = async (run: RunSummary) => {
     try {

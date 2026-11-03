@@ -8,7 +8,7 @@ export function Sparkline({
   values: number[];
   color: string;
   /** Fixed ceiling (e.g. 100 for percentages). Defaults to the largest value seen. */
-  max?: number;
+  max?: number | undefined;
   width?: number;
   height?: number;
 }) {

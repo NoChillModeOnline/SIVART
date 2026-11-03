@@ -1,6 +1,7 @@
 // Mirrors the Rust types in src-tauri/src/model.rs. Keep in sync by hand.
 
 export type Autonomy = "manual" | "semi-autonomous" | "full";
+export const AUTONOMY_LEVELS: readonly Autonomy[] = ["manual", "semi-autonomous", "full"];
 export const AUTONOMY_LABEL: Record<Autonomy, string> = {
   manual: "Manual",
   "semi-autonomous": "Semi-Auto",
@@ -94,7 +95,8 @@ export interface StateTransitionEvent {
 export interface McpTool {
   name: string;
   description: string;
-  schema: Record<string, unknown>;
+  /** The tool's JSON schema; null when the API gave none. */
+  schema: Record<string, unknown> | null;
 }
 
 export interface McpServerStatusEvent {

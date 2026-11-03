@@ -137,7 +137,7 @@ export function visibleChunks(chunks: TermChunk[], runFilter: string): TermChunk
   return runFilter === ALL_RUNS ? chunks : chunks.filter((c) => c.run_id === runFilter);
 }
 
-// eslint-disable-next-line no-control-regex
+// Matches the colour escape codes this file adds (ESC is a control character, on purpose).
 const ANSI = /\x1b\[[0-9;]*m/g;
 
 /** Plain text of what is shown, for the clipboard. */

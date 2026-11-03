@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "../components/ui/button";
 import { Sparkline } from "../components/ui/sparkline";
 import { emergencyHalt, haltAll } from "../lib/halt";
-import { AUTONOMY_LABEL, type Autonomy } from "../lib/types";
+import { AUTONOMY_LABEL, AUTONOMY_LEVELS } from "../lib/types";
 import { useHudSampler } from "../lib/useHudSampler";
 import { cn } from "../lib/utils";
 import { useAgentStore } from "../store/useAgentStore";
@@ -14,7 +14,6 @@ import { useRunsStore } from "../store/useRunsStore";
 import { useToolStore } from "../store/useToolStore";
 import { useUiStore } from "../store/useUiStore";
 
-const LEVELS = Object.keys(AUTONOMY_LABEL) as Autonomy[];
 
 function Stat({
   label,
@@ -102,7 +101,7 @@ export function TopBar() {
       <div>
         <div className="mb-0.5 text-[10px] uppercase tracking-wider text-zinc-400">Autonomy level</div>
         <div role="radiogroup" aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">
-          {LEVELS.map((level) => (
+          {AUTONOMY_LEVELS.map((level) => (
             <button
               key={level}
               role="radio"

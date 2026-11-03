@@ -36,7 +36,7 @@ const TONE = {
 type Tone = keyof typeof TONE;
 
 /** Idle: empty. Running: sweeping indeterminate bar. Completed: full. Failed: crimson, full. */
-function StatusBar({ tone, status, value }: { tone: Tone; status: NodeStatus; value?: number }) {
+function StatusBar({ tone, status, value }: { tone: Tone; status: NodeStatus; value?: number | undefined }) {
   const failed = status === "failed";
   return (
     <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-line" role="presentation">

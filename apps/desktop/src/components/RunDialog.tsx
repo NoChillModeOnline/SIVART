@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Play } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
+import { isRecord } from "../lib/guards";
 import { ipc } from "../lib/ipc";
 import { useAgentStore } from "../store/useAgentStore";
 import { useToolStore } from "../store/useToolStore";
@@ -17,14 +18,14 @@ interface FieldSpec {
 
 /** Fields from a skill's JSON schema. Only flat string/number/boolean inputs are offered. */
 export function fieldsFor(schema: unknown): FieldSpec[] {
-  if (typeof schema !== "object" || schema === null) return [];
-  const s = schema as { properties?: Record<string, { type?: string; title?: string }>; required?: string[] };
-  return Object.entries(s.properties ?? {}).map(([name, p]) => ({
-    name,
-    type: p.type === "integer" || p.type === "number" ? "number" : p.type === "boolean" ? "boolean" : "string",
-    title: p.title ?? name,
-    required: s.required?.includes(name) ?? false,
-  }));
+  if (!isRecord(schema) || !isRecord(schema.properties)) return [];
+  const required = Array.isArray(schema.required) ? schema.required.filter((r) => typeof r === "string") : [];
+  // The schema comes from the API, so every property is checked rather than assumed to be an object.
+  return Object.entries(schema.properties).flatMap(([name, p]): FieldSpec[] => {
+    if (!isRecord(p)) return [];
+    const type = p.type === "integer" || p.type === "number" ? "number" : p.type === "boolean" ? "boolean" : "string";
+    return [{ name, type, title: typeof p.title === "string" ? p.title : name, required: required.includes(name) }];
+  });
 }
 
 const MESSAGES: Record<string, string> = {
