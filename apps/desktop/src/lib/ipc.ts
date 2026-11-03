@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { onMcpStatus, onStateTransition, onStdout } from "./events";
+import { onApprovalsPending, onMcpStatus, onStateTransition, onStdout } from "./events";
 import type {
   AgentHandle,
   AgentTask,
   ContextManifest,
   McpServerStatusEvent,
+  PendingApproval,
   StateTransitionEvent,
   StdoutEvent,
   SystemStatsEvent,
@@ -64,6 +65,7 @@ export async function bindEvents(): Promise<() => void> {
     listen<StdoutEvent>("agent://stdout", (e) => onStdout(e.payload)),
     listen<StateTransitionEvent>("agent://state-transition", (e) => onStateTransition(e.payload)),
     listen<McpServerStatusEvent>("mcp://server-status", (e) => onMcpStatus(e.payload)),
+    listen<PendingApproval[]>("approval://pending", (e) => onApprovalsPending(e.payload)),
     listen<SystemStatsEvent>("system://stats", (e) => useSystemStore.getState().pushStats(e.payload)),
   ]);
   return () => unlisteners.forEach((u) => u());

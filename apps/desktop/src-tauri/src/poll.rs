@@ -2,7 +2,7 @@
 //! Display only: nothing here can start, approve or change anything.
 
 use crate::api::Api;
-use crate::model::{McpServerStatusEvent, McpTool, StateTransitionEvent, StdoutEvent};
+use crate::model::{McpServerStatusEvent, McpTool, PendingApproval, StateTransitionEvent, StdoutEvent};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -43,7 +43,7 @@ pub fn parse_frame(frame: &str) -> Option<(String, Value)> {
 
 /// Text to show for an event: only an explicit string field, capped. Never the whole payload.
 pub fn event_text(payload: &Value) -> Option<String> {
-    let text = ["text", "message", "summary", "status"]
+    let text = ["text", "message", "summary", "reason", "status"]
         .iter()
         .find_map(|k| payload.get(*k).and_then(Value::as_str))?;
     Some(text.chars().take(MAX_LINE).collect())
@@ -52,8 +52,40 @@ pub fn event_text(payload: &Value) -> Option<String> {
 pub fn spawn_all(app: AppHandle, api: Arc<Api>) -> Vec<tauri::async_runtime::JoinHandle<()>> {
     vec![
         tauri::async_runtime::spawn(poll_runs(app.clone(), api.clone())),
+        tauri::async_runtime::spawn(poll_approvals(app.clone(), api.clone())),
         tauri::async_runtime::spawn(poll_status(app, api)),
     ]
+}
+
+/// Read the fields an approver needs from one API approval. Anything malformed is skipped.
+pub fn pending_from(v: &Value) -> Option<PendingApproval> {
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    Some(PendingApproval {
+        id: text("id")?,
+        tool: text("tool")?,
+        arguments: v.get("arguments_redacted").cloned().unwrap_or(Value::Null),
+        hidden_fields: v
+            .get("hidden_fields")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
+        expires_at: text("expires_at").unwrap_or_default(),
+    })
+}
+
+/// Emits the full pending set whenever it changes, so approved or expired ones drop away.
+async fn poll_approvals(app: AppHandle, api: Arc<Api>) {
+    let mut last: Option<Vec<PendingApproval>> = None;
+    loop {
+        if let Ok(Value::Array(items)) = api.get_json("/approvals?status=pending").await {
+            let pending: Vec<PendingApproval> = items.iter().filter_map(pending_from).collect();
+            if last.as_ref() != Some(&pending) {
+                let _ = app.emit("approval://pending", pending.clone());
+                last = Some(pending);
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
 }
 
 async fn poll_runs(app: AppHandle, api: Arc<Api>) {
@@ -77,6 +109,8 @@ async fn poll_runs(app: AppHandle, api: Arc<Api>) {
                         "agent://state-transition",
                         StateTransitionEvent {
                             run_id: id.to_string(),
+                            skill_id: run.get("skill_id").and_then(Value::as_str).map(str::to_string),
+                            detail: run.get("error_type").and_then(Value::as_str).map(str::to_string),
                             stage: Some(stage),
                             status: mapped,
                             at: run.get("created_at").and_then(Value::as_str).unwrap_or("").to_string(),
@@ -177,6 +211,20 @@ mod tests {
         assert_eq!(v["kind"], "status");
         assert!(parse_frame(": keepalive\n\n").is_none());
         assert!(parse_frame("data: not json\n\n").is_none());
+    }
+
+    #[test]
+    fn pending_approval_carries_only_redacted_fields() {
+        let v = json!({
+            "id": "abc", "tool": "notes.append", "arguments_redacted": {"text": "[redacted]"},
+            "hidden_fields": ["text"], "expires_at": "2026-01-01T00:00:00Z",
+            "sealed_arguments": "ciphertext", "fingerprint": "f"
+        });
+        let p = pending_from(&v).unwrap();
+        assert_eq!(p.tool, "notes.append");
+        assert_eq!(p.hidden_fields, vec!["text"]);
+        assert!(!format!("{p:?}").contains("ciphertext"));
+        assert!(pending_from(&json!({"tool": "x"})).is_none());
     }
 
     #[test]

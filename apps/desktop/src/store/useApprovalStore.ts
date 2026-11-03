@@ -7,6 +7,8 @@ interface ApprovalState {
   trustedKinds: string[];
   enqueue: (request: ApprovalRequest) => void;
   resolve: (id: string) => void;
+  /** Replace the queue with the API's current pending set (drops ones decided elsewhere). */
+  setPending: (items: ApprovalRequest[]) => void;
   trust: (kind: string) => void;
 }
 
@@ -23,6 +25,7 @@ export const useApprovalStore = create<ApprovalState>((set) => ({
       s.queue.some((r) => r.id === request.id) ? s : { queue: [...s.queue, request] },
     ),
   resolve: (id) => set((s) => ({ queue: s.queue.filter((r) => r.id !== id) })),
+  setPending: (queue) => set({ queue }),
   trust: (kind) =>
     set((s) => (s.trustedKinds.includes(kind) ? s : { trustedKinds: [...s.trustedKinds, kind] })),
 }));

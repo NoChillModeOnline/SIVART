@@ -38,9 +38,22 @@ pub struct StdoutEvent {
     pub text: String,
 }
 
+/// A pending approval as the owner may see it: the API's redacted arguments, never raw values.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PendingApproval {
+    pub id: String,
+    pub tool: String,
+    pub arguments: Value,
+    pub hidden_fields: Vec<String>,
+    pub expires_at: String,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct StateTransitionEvent {
     pub run_id: String,
+    pub skill_id: Option<String>,
+    /// Exception type or reason code from the run (`error_type`); never a message.
+    pub detail: Option<String>,
     pub stage: Option<&'static str>,
     pub status: &'static str,
     pub at: String,

@@ -5,12 +5,20 @@ import { useConnectionStore } from "../store/useConnectionStore";
 import { parseWidget } from "../components/center/ArtifactCanvas";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { createDoubleTap, emergencyHalt, haltAll } from "./halt";
-import { onStateTransition } from "./events";
+import { DiffView } from "../components/center/DiffView";
+import { onApprovalsPending, onStateTransition } from "./events";
 import { ipc } from "./ipc";
 import { runningCount, useAgentStore } from "../store/useAgentStore";
 import { canBypass, useApprovalStore } from "../store/useApprovalStore";
 import { initialEdges, initialNodes, usePipelineStore } from "../store/usePipelineStore";
 import { drainChunks, pushChunk, resetTerminalQueue } from "../store/useTerminalStore";
+
+// Monaco needs a real browser (matchMedia, workers); the diff view's own logic is what's under test.
+vi.mock("@monaco-editor/react", () => ({
+  DiffEditor: ({ modified }: { modified: string }) => <pre data-testid="diff-modified">{modified}</pre>,
+  loader: { config: () => undefined },
+}));
+vi.mock("./monaco", () => ({}));
 
 beforeEach(() => {
   useAgentStore.setState(useAgentStore.getInitialState(), true);
@@ -99,6 +107,64 @@ describe("state transitions", () => {
     expect(edges.find((e) => e.source === "worker")?.data?.flowing).toBe(true);
     expect(edges.find((e) => e.source === "scanner")?.data?.flowing).toBe(false);
     expect(useAgentStore.getState().stage).toBe("WORKER");
+  });
+});
+
+describe("failed runs on the DAG", () => {
+  it("shows the failure reason on the node, finishes earlier stages and tracks the run", () => {
+    onStateTransition({ run_id: "r9", skill_id: "project-status", detail: "TimeoutError", stage: "WORKER", status: "failed", at: "" });
+    const nodes = usePipelineStore.getState().nodes;
+    expect(nodes.find((n) => n.id === "scanner")?.data.status).toBe("completed");
+    expect(nodes.find((n) => n.id === "worker")?.data.status).toBe("failed");
+    expect(nodes.find((n) => n.id === "worker")?.data.note).toBe("TimeoutError");
+    expect(useAgentStore.getState().subAgents["r9"]).toMatchObject({ task: "project-status", status: "failed" });
+  });
+
+  it("clears the note when the node recovers", () => {
+    onStateTransition({ run_id: "r", stage: "WORKER", status: "failed", detail: "X", at: "" });
+    onStateTransition({ run_id: "r", stage: "WORKER", status: "running", at: "" });
+    expect(usePipelineStore.getState().nodes.find((n) => n.id === "worker")?.data.note).toBeNull();
+  });
+
+  it("lists running runs as worker threads", () => {
+    onStateTransition({ run_id: "r1", skill_id: "a", stage: "WORKER", status: "running", at: "" });
+    const worker = usePipelineStore.getState().nodes.find((n) => n.id === "worker");
+    expect(worker?.type === "worker" && worker.data.threads.map((t) => t.label)).toEqual(["a"]);
+  });
+});
+
+describe("real approvals", () => {
+  const pending = { id: "p1", tool: "notes.append", arguments: { text: "[redacted]" }, hidden_fields: ["text"], expires_at: "" };
+
+  it("are graded critical so they always prompt and never bypass", () => {
+    onApprovalsPending([pending]);
+    const item = useApprovalStore.getState().queue[0];
+    expect(item).toMatchObject({ id: "p1", risk: "critical", kind: "tool", hidden: ["text"] });
+    expect(item && canBypass(item)).toBe(false);
+  });
+
+  it("drop away when the API no longer lists them", () => {
+    onApprovalsPending([pending]);
+    onApprovalsPending([]);
+    expect(useApprovalStore.getState().queue).toHaveLength(0);
+  });
+
+  it("can be approved from the diff view, which calls the API and clears the item", async () => {
+    onApprovalsPending([pending]);
+    const decide = vi.spyOn(ipc, "decideApproval").mockResolvedValueOnce();
+    render(<DiffView />);
+    fireEvent.click(screen.getByRole("button", { name: /Approve Diff/ }));
+    await waitFor(() => expect(useApprovalStore.getState().queue).toHaveLength(0));
+    expect(decide).toHaveBeenCalledWith("p1", true);
+  });
+
+  it("stay pending and say so when the decision cannot be sent", async () => {
+    onApprovalsPending([pending]);
+    vi.spyOn(ipc, "decideApproval").mockRejectedValueOnce("unreachable");
+    render(<DiffView />);
+    fireEvent.click(screen.getByRole("button", { name: /Reject/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be sent");
+    expect(useApprovalStore.getState().queue).toHaveLength(1);
   });
 });
 

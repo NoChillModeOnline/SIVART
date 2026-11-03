@@ -46,8 +46,19 @@ export interface StdoutEvent {
   text: string;
 }
 
+export interface PendingApproval {
+  id: string;
+  tool: string;
+  arguments: unknown;
+  hidden_fields: string[];
+  expires_at: string;
+}
+
 export interface StateTransitionEvent {
   run_id: string;
+  skill_id?: string | null;
+  /** Reason code or exception type of a failed run; never a message. */
+  detail?: string | null;
   stage: Stage | null;
   status: NodeStatus;
   at: string;
@@ -75,11 +86,13 @@ export interface SystemStatsEvent {
 
 // ---- Approvals ----------------------------------------------------------------------------
 
-export type ApprovalKind = "shell" | "delete" | "network" | "patch";
+export type ApprovalKind = "shell" | "delete" | "network" | "patch" | "tool";
 
 export interface ApprovalRequest {
   id: string;
   kind: ApprovalKind;
+  /** Top-level argument names the API could not show in full. */
+  hidden?: string[];
   risk: RiskGrade;
   title: string;
   /** Exact command or unified patch, shown verbatim as text (never rendered as HTML). */

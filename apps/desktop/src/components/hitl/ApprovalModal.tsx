@@ -65,6 +65,12 @@ export function ApprovalModal() {
             </span>
           </div>
 
+          {request.hidden !== undefined && request.hidden.length > 0 && (
+            <p className="mt-2 text-xs text-worker" role="note">
+              Not shown in full: {request.hidden.join(", ")}. Approving covers the real values.
+            </p>
+          )}
+
           <pre
             className="mt-3 max-h-56 overflow-auto rounded border border-line bg-canvas p-2 font-mono text-xs whitespace-pre-wrap"
             data-testid="approval-body"

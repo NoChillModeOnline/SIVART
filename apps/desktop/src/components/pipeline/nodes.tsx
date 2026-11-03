@@ -59,12 +59,14 @@ function Shell({
   title,
   icon,
   status,
+  note,
   children,
 }: {
   tone: Tone;
   title: string;
   icon: ReactNode;
   status: NodeStatus;
+  note: string | null;
   children: ReactNode;
 }) {
   const t = TONE[tone];
@@ -85,7 +87,14 @@ function Shell({
         </span>
         <StatusBadge status={status} />
       </div>
-      <div className="px-3 py-2">{children}</div>
+      <div className="px-3 py-2">
+        {children}
+        {note !== null && (
+          <p role="alert" className="mt-1.5 break-all font-mono text-[11px] text-fault">
+            {note}
+          </p>
+        )}
+      </div>
       <Handle type="source" position={Position.Bottom} className="!bg-line" />
     </div>
   );
@@ -100,7 +109,7 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
 
 export function ScannerNode({ data }: NodeProps<ScannerNodeT>) {
   return (
-    <Shell tone="scanner" title="Scanner" icon={<ScanSearch size={14} />} status={data.status}>
+    <Shell tone="scanner" title="Scanner" icon={<ScanSearch size={14} />} status={data.status} note={data.note}>
       <Row k="Files discovered" v={data.files} />
       <Row k="Dependencies" v={data.dependencies} />
       <Row k="Context injected" v={`${(data.contextBytes / 1024).toFixed(1)} KB`} />
@@ -111,7 +120,7 @@ export function ScannerNode({ data }: NodeProps<ScannerNodeT>) {
 
 export function PlannerNode({ data }: NodeProps<PlannerNodeT>) {
   return (
-    <Shell tone="planner" title="Planner" icon={<Brain size={14} />} status={data.status}>
+    <Shell tone="planner" title="Planner" icon={<Brain size={14} />} status={data.status} note={data.note}>
       <Row k="Strategy steps" v={data.steps.length} />
       <Row k="Permissions" v={data.permissions.join(", ") || "none"} />
       <Row k="Tools" v={data.tools.join(", ") || "none"} />
@@ -122,7 +131,7 @@ export function PlannerNode({ data }: NodeProps<PlannerNodeT>) {
 
 export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
   return (
-    <Shell tone="worker" title="Worker" icon={<Cog size={14} />} status={data.status}>
+    <Shell tone="worker" title="Worker" icon={<Cog size={14} />} status={data.status} note={data.note}>
       {data.threads.length === 0 && <div className="text-zinc-500">No sub-agents spawned</div>}
       {data.threads.map((t) => (
         <div key={t.id} className="py-0.5">
@@ -130,7 +139,7 @@ export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
             <span className="truncate">{t.label}</span>
             <span className="font-mono">{Math.round(t.progress * 100)}%</span>
           </div>
-          <StatusBar tone="worker" status={data.status} value={t.progress} />
+          <StatusBar tone="worker" status={data.status} value={t.progress > 0 ? t.progress : undefined} />
         </div>
       ))}
       {data.threads.length === 0 && <StatusBar tone="worker" status={data.status} />}
@@ -140,7 +149,7 @@ export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
 
 export function AuditorNode({ data }: NodeProps<AuditorNodeT>) {
   return (
-    <Shell tone="auditor" title="Auditor" icon={<ClipboardCheck size={14} />} status={data.status}>
+    <Shell tone="auditor" title="Auditor" icon={<ClipboardCheck size={14} />} status={data.status} note={data.note}>
       <Row k="Tests" v={`${data.tests.passed} pass / ${data.tests.failed} fail`} />
       <Row k="Lint" v={data.lint} />
       <Row k="Assertions" v={data.assertions} />
