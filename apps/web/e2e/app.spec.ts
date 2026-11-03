@@ -51,15 +51,21 @@ test.describe("running a skill", () => {
     const activity = page.getByRole("complementary", { name: "Run activity" });
     await expect(activity.getByText(/not inside an approved root/)).toBeVisible();
     await expect(page.getByText("This run saved no files.")).toBeVisible();
-    expect(await page.locator("body").innerText()).not.toContain(stack.outside());
+    // The run card shows the folder the owner typed, which is their own input. What must never
+    // carry the path is the failure itself: the reason text, the activity feed, the error notice.
+    const failure = runRegion(page).getByRole("alert");
+    await expect(failure).toContainText("Failed: PathDeniedError");
+    await expect(failure).not.toContainText(stack.outside());
+    await expect(activity).not.toContainText(stack.outside());
   });
 
-  test("the runs list shows both runs with their final status", async ({ page }) => {
+  test("the runs list shows earlier runs with their final status", async ({ page }) => {
     await signedIn(page);
     await page.getByRole("link", { name: "Runs" }).click();
     const list = page.getByRole("list", { name: "Recent runs" });
-    await expect(list.getByText("succeeded")).toHaveCount(1);
-    await expect(list.getByText("failed")).toHaveCount(1);
+    // "At least one", not an exact count: a retried test legitimately adds more runs.
+    await expect(list.getByText("succeeded", { exact: true }).first()).toBeVisible();
+    await expect(list.getByText("failed", { exact: true }).first()).toBeVisible();
   });
 });
 
