@@ -67,16 +67,42 @@ function Stat({
   );
 }
 
+/** Live numbers. Its own component, with one selector per field, so a once-a-second sample re-renders
+ *  only this and not the whole top bar. */
+function Telemetry() {
+  const cpu = useSystemStore((s) => s.cpu);
+  const cpuHistory = useSystemStore((s) => s.cpuHistory);
+  const mem = useSystemStore((s) => s.mem);
+  const memGb = useSystemStore((s) => s.memGb);
+  const memHistory = useSystemStore((s) => s.memHistory);
+  const net = useSystemStore((s) => s.net);
+  const netHistory = useSystemStore((s) => s.netHistory);
+  const fps = useSystemStore((s) => s.fps);
+  const tps = useSystemStore((s) => s.tps);
+  const latency = useAgentStore((s) => s.latencyMs);
+  // Hidden in a narrow window so the buttons on the right keep their room.
+  return (
+    <div className="ml-auto flex items-center gap-5 max-[1350px]:hidden" aria-label="Telemetry">
+      <Stat label="CPU" value={`${cpu.toFixed(1)}%`} tone="var(--c-scanner)" history={cpuHistory} max={100} />
+      <Stat label="MEM" value={`${mem.toFixed(1)}%`} sub={`${memGb.toFixed(1)} GB`} tone="var(--c-worker)" history={memHistory} max={100} />
+      <Stat label="NET" value={`${net.toFixed(1)} Mb/s`} tone="var(--c-auditor)" history={netHistory} />
+      <div className="flex items-center gap-5 max-[1500px]:hidden">
+        <Stat label="FPS" value={fps === null ? "–" : String(fps)} tone="var(--c-text)" />
+        <Stat label="TPS" value={tps === null ? "–" : `${tps}`} tone="var(--c-text)" />
+        <Stat label="API" value={latency === null ? "– ms" : `${latency} ms`} tone="var(--c-text)" />
+      </div>
+    </div>
+  );
+}
+
 export function TopBar() {
   useHudSampler();
   const projectPath = useAgentStore((s) => s.projectPath);
   const autonomy = useAgentStore((s) => s.autonomy);
   const setAutonomy = useAgentStore((s) => s.setAutonomy);
-  const latency = useAgentStore((s) => s.latencyMs);
   const halted = useAgentStore((s) => s.halted);
   const resume = useAgentStore((s) => s.resume);
   const connection = useConnectionStore((s) => s.status);
-  const sys = useSystemStore();
   const [haltFailed, setHaltFailed] = useState(false);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
   const setRunOpen = useUiStore((s) => s.setRunDialogOpen);
@@ -142,23 +168,7 @@ export function TopBar() {
       </div>
 
       {/* Hidden in a narrow window so the buttons on the right keep their room. */}
-      <div className="ml-auto flex items-center gap-5 max-[1350px]:hidden" aria-label="Telemetry">
-        <Stat label="CPU" value={`${sys.cpu.toFixed(1)}%`} tone="var(--c-scanner)" history={sys.cpuHistory} max={100} />
-        <Stat
-          label="MEM"
-          value={`${sys.mem.toFixed(1)}%`}
-          sub={`${sys.memGb.toFixed(1)} GB`}
-          tone="var(--c-worker)"
-          history={sys.memHistory}
-          max={100}
-        />
-        <Stat label="NET" value={`${sys.net.toFixed(1)} Mb/s`} tone="var(--c-auditor)" history={sys.netHistory} />
-        <div className="flex items-center gap-5 max-[1500px]:hidden">
-        <Stat label="FPS" value={sys.fps === null ? "–" : String(sys.fps)} tone="var(--c-text)" />
-        <Stat label="TPS" value={sys.tps === null ? "–" : `${sys.tps}`} tone="var(--c-text)" />
-        <Stat label="API" value={latency === null ? "– ms" : `${latency} ms`} tone="var(--c-text)" />
-        </div>
-      </div>
+      <Telemetry />
 
       <div className="ml-auto flex items-center gap-2 min-[1351px]:ml-0">
         {halted && (

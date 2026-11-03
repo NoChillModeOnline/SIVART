@@ -8,6 +8,7 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
+import { may } from "../../lib/perf";
 import { useThemeStore } from "../../store/useThemeStore";
 import { usePipelineStore, type PipelineEdge } from "../../store/usePipelineStore";
 import { AuditorNode, PlannerNode, ScannerNode, WorkerNode } from "./nodes";
@@ -24,7 +25,7 @@ export function StreamEdge(props: EdgeProps<PipelineEdge>) {
   const flowing = props.data?.flowing === true;
   const color = EDGE_COLOR[props.source] ?? "#52525b";
   // SMIL motion ignores CSS `animation: none`, so respect reduced motion here, in code.
-  const packets = flowing && !prefersReducedMotion();
+  const packets = flowing && may("status");
   return (
     <>
       <BaseEdge
@@ -48,9 +49,6 @@ export function StreamEdge(props: EdgeProps<PipelineEdge>) {
 }
 
 const PACKET_OFFSETS = [0, 0.6, 1.2] as const;
-
-const prefersReducedMotion = (): boolean =>
-  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
 // Declared once, outside render: React Flow warns when these objects change identity.
 const nodeTypes: NodeTypes = {

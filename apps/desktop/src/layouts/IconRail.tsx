@@ -1,4 +1,5 @@
-import { Contrast, Keyboard, Moon, PanelLeft, Plug, Search, Sun } from "lucide-react";
+import { usePerfStore } from "../lib/perf";
+import { Contrast, Gauge, Keyboard, Moon, PanelLeft, Plug, Search, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { THEME_LABEL, useThemeStore } from "../store/useThemeStore";
@@ -54,6 +55,7 @@ export function IconRail({
   const theme = useThemeStore((s) => s.theme);
   const cycleTheme = useThemeStore((s) => s.cycle);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
+  const setPerfOpen = usePerfStore((s) => s.setDialogOpen);
   const ThemeIcon = THEME_ICON[theme];
   return (
     <nav aria-label="Tools" className="flex w-11 shrink-0 flex-col items-center gap-1 py-1">
@@ -69,6 +71,9 @@ export function IconRail({
         <Search size={18} />
       </RailButton>
       <div className="mt-auto flex flex-col items-center gap-1">
+        <RailButton label="Performance settings" onClick={() => setPerfOpen(true)}>
+          <Gauge size={18} />
+        </RailButton>
         <RailButton label="Keyboard shortcuts (?)" onClick={() => setShortcutsOpen(true)}>
           <Keyboard size={18} />
         </RailButton>

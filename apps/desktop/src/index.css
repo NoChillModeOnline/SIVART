@@ -95,24 +95,11 @@ body {
     radial-gradient(800px 420px at 100% 0%, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 22%), transparent), transparent 60%),
     radial-gradient(700px 400px at 50% 112%, color-mix(in srgb, var(--c-auditor) calc(var(--glow) * 16%), transparent), transparent 60%),
     var(--c-canvas);
-  background-attachment: fixed;
   color: var(--c-text);
   font-family: "IBM Plex Sans", system-ui, sans-serif;
   font-size: 13px;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
-}
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px);
-  background-size: 28px 28px;
-  translate: calc(var(--px, 0) * 12px) calc(var(--py, 0) * 9px);
-  scale: 1.04;
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 0%, transparent 100%);
 }
 #root {
   position: relative;
@@ -165,24 +152,32 @@ pre {
   filter: drop-shadow(0 0 calc(var(--glow) * 10px) color-mix(in srgb, var(--c-planner) 60%, transparent));
 }
 
-/* A status light. --led sets the colour; .led-live adds a slow ping. */
+/* A status light. --led sets the colour; .led-live adds a slow ping (a scaled ring: GPU-composited). */
 .led {
+  position: relative;
   width: 8px;
   height: 8px;
   border-radius: 999px;
   background: var(--led, var(--c-line));
   box-shadow: 0 0 calc(var(--glow) * 12px) var(--led, transparent);
 }
-.led-live {
+.led-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--led);
   animation: led-ping 2s ease-out infinite;
 }
 @keyframes led-ping {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--led) 55%, transparent);
+  from {
+    opacity: 0.55;
+    transform: scale(1);
   }
   70%,
-  100% {
-    box-shadow: 0 0 0 7px transparent;
+  to {
+    opacity: 0;
+    transform: scale(2.6);
   }
 }
 
@@ -215,28 +210,55 @@ pre {
   opacity: 1;
 }
 
-/* A perspective floor: a glowing grid receding to the horizon behind the panes, drifting forward. */
-#root::after {
-  content: "";
+/* Backdrop: a faint grid and a perspective floor behind the panes. Real elements, so the pointer offset
+   (--px/--py) is set on this subtree only. Everything moves with transform/translate, which the GPU
+   composites without repainting. */
+.backdrop {
   position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.backdrop-grid {
+  position: absolute;
+  inset: -4%;
+  background-image:
+    linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  translate: calc(var(--px, 0) * 12px) calc(var(--py, 0) * 9px);
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 0%, transparent 100%);
+  will-change: translate;
+}
+.backdrop-floor {
+  position: absolute;
   left: -35%;
   right: -35%;
   bottom: 0;
   height: 52vh;
-  z-index: -1;
-  pointer-events: none;
+  overflow: hidden;
+  mask-image: linear-gradient(to top, #000 0%, transparent 82%);
+  transform-origin: 50% 100%;
+  transform: perspective(520px) rotateX(66deg);
+  translate: calc(var(--px, 0) * -26px) 0;
+}
+.backdrop-floor::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -64px;
+  bottom: 0;
   background-image:
     linear-gradient(color-mix(in srgb, var(--c-planner) calc(var(--glow) * 60%), transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 50%), transparent) 1px, transparent 1px);
   background-size: 64px 64px;
-  transform-origin: 50% 100%;
-  transform: translateX(calc(var(--px, 0) * -26px)) perspective(520px) rotateX(66deg);
-  mask-image: linear-gradient(to top, #000 0%, transparent 82%);
   animation: floor-drift 7s linear infinite;
+  will-change: transform;
 }
 @keyframes floor-drift {
   to {
-    background-position: 0 64px;
+    transform: translateY(64px);
   }
 }
 
@@ -325,6 +347,30 @@ pre {
 }
 .node-sweep {
   animation: node-sweep 1.2s ease-in-out infinite;
+}
+
+/* Effects level (Performance dialog; data-fx on the root). "off" shows no decoration and no motion;
+   "balanced" keeps status feedback but drops the starfield, tilt and parallax (handled in code). */
+:root[data-fx="off"] .backdrop,
+:root[data-fx="off"] .starfield {
+  display: none;
+}
+:root[data-fx="off"] *,
+:root[data-fx="off"] *::before,
+:root[data-fx="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-fx="balanced"] .backdrop-floor::before,
+:root[data-fx="balanced"] .brand-turn {
+  animation-play-state: paused;
+}
+
+/* While the window is unfocused or hidden, pause purely decorative motion (not status animations). */
+:root[data-idle="1"] .backdrop-floor::before,
+:root[data-idle="1"] .brand-turn,
+:root[data-idle="1"] .led-live::after {
+  animation-play-state: paused;
 }
 
 /* Respect the OS setting: no animation or transitions at all. */

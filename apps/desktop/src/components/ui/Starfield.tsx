@@ -1,26 +1,38 @@
 import { useEffect, useRef } from "react";
+import { isIdle, onIdleChange } from "../../lib/idle";
+import { may, usePerfStore } from "../../lib/perf";
 import { makeStars, project, stepStars, visible, type Tint } from "../../lib/starfield";
+import { parallax } from "../../lib/useParallax";
 
 const STAR_COUNT = 110;
 const SPEED = 0.045; // depth units per second: a slow drift, not a warp
 const FRAME_MS = 1000 / 30; // 30 fps is plenty for a backdrop
 
-function readColours(): Record<Tint, string> {
+interface Palette {
+  colours: Record<Tint, string>;
+  glow: number;
+}
+
+/** Read the theme once (and again on a theme change), never per frame: style queries force a recalculation. */
+function readPalette(): Palette {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   return {
-    scanner: v("--c-scanner", "#06b6d4"),
-    planner: v("--c-planner", "#8b5cf6"),
-    worker: v("--c-worker", "#f59e0b"),
-    auditor: v("--c-auditor", "#10b981"),
-    text: v("--c-text", "#e4e4e7"),
+    colours: {
+      scanner: v("--c-scanner", "#06b6d4"),
+      planner: v("--c-planner", "#8b5cf6"),
+      worker: v("--c-worker", "#f59e0b"),
+      auditor: v("--c-auditor", "#10b981"),
+      text: v("--c-text", "#e4e4e7"),
+    },
+    glow: Number.parseFloat(v("--glow", "0.5")) || 0.5,
   };
 }
 
 /**
- * A faint field of stars drifting toward you behind the panes. It shifts with the pointer (--px/--py),
- * runs at 30 fps, pauses while the window is hidden, draws one still frame when motion is reduced,
- * and scales its brightness with the theme's --glow so Light theme stays clean.
+ * A faint field of stars drifting toward you behind the panes. It runs only when it may: effects
+ * "full", OS motion not reduced, window visible and not idle. Otherwise the loop is cancelled and the
+ * canvas is cleared. 30 fps, and it shifts with the pointer through the shared parallax state.
  */
 export function Starfield() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -30,9 +42,8 @@ export function Starfield() {
     const ctx = el?.getContext("2d");
     if (el === null || el === undefined || ctx === null || ctx === undefined) return;
 
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     const stars = makeStars(STAR_COUNT);
-    let colours = readColours();
+    let palette = readPalette();
     let width = 0;
     let height = 0;
     let dpr = 1;
@@ -45,27 +56,29 @@ export function Starfield() {
       height = window.innerHeight;
       el.width = Math.floor(width * dpr);
       el.height = Math.floor(height * dpr);
-      colours = readColours(); // also picks up a theme change that triggered a resize
+      palette = readPalette();
+    };
+
+    const clear = () => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
     };
 
     const draw = () => {
-      const root = getComputedStyle(document.documentElement);
-      const px = Number.parseFloat(root.getPropertyValue("--px")) || 0;
-      const py = Number.parseFloat(root.getPropertyValue("--py")) || 0;
-      const glow = Number.parseFloat(root.getPropertyValue("--glow")) || 0.5;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width, height);
+      clear();
       for (const s of stars) {
-        const p = project(s, width, height, px, py);
+        const p = project(s, width, height, parallax.px, parallax.py);
         if (!visible(p, width, height)) continue;
-        ctx.globalAlpha = Math.min(1, p.alpha * glow * 1.6);
-        ctx.fillStyle = colours[s.tint];
+        ctx.globalAlpha = Math.min(1, p.alpha * palette.glow * 1.6);
+        ctx.fillStyle = palette.colours[s.tint];
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
     };
+
+    const shouldRun = () => may("starfield") && !isIdle() && !document.hidden;
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
@@ -75,35 +88,38 @@ export function Starfield() {
       draw();
     };
 
-    const onVisibility = () => {
+    /** Start or stop the loop to match the current conditions. */
+    const sync = () => {
       cancelAnimationFrame(raf);
-      if (!document.hidden && !reduced) {
+      raf = 0;
+      if (shouldRun()) {
         last = performance.now();
         raf = requestAnimationFrame(tick);
+      } else {
+        clear(); // switched off or asleep: leave nothing on screen
       }
     };
 
     resize();
-    draw();
-    if (!reduced) {
-      last = performance.now();
-      raf = requestAnimationFrame(tick);
-    }
+    sync();
     window.addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", sync);
+    const offIdle = onIdleChange(sync);
+    const offPerf = usePerfStore.subscribe(sync);
     // A theme switch changes the colours but not the size: re-read them when the attribute changes.
     const observer = new MutationObserver(() => {
-      colours = readColours();
-      if (reduced) draw();
+      palette = readPalette();
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", sync);
+      offIdle();
+      offPerf();
       observer.disconnect();
     };
   }, []);
 
-  return <canvas ref={canvas} aria-hidden className="pointer-events-none fixed inset-0 -z-10 h-full w-full" />;
+  return <canvas ref={canvas} aria-hidden className="starfield pointer-events-none fixed inset-0 -z-10 h-full w-full" />;
 }

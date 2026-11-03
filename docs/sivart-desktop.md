@@ -106,3 +106,24 @@ returned: the UI only learns whether a token exists and the file's path. If the 
 restart revokes cookies) it renews itself the same way; the dialog appears only if that fails or `.env` has no
 token, and pasting a token still works. Other secrets in `.env` (model API keys) are for the API and worker,
 which read `.env` themselves; the desktop never touches them.
+
+## Performance
+
+Effects level (Full, Balanced, Off), graphics chip (High, Default, Low) and "Switch to Balanced on battery" live in
+the Performance dialog (gauge button in the rail, or the command palette) and are remembered in `localStorage`.
+The OS reduce-motion setting always wins. Every effect asks `may(feature)` (`src/lib/perf.ts`) at the moment it
+runs, so a change applies at once.
+
+- Full: starfield, pointer parallax and tilt, floor drift. Balanced: status animation only. Off: flat and still.
+- Idle (window hidden, or unfocused for 4 s): the starfield stops, decorative CSS animation pauses, the 3D view
+  drops to about 10 fps and the FPS probe stops. Status animation keeps its meaning.
+- The backdrop moves with `transform`/`translate` only (GPU-composited). Pointer parallax is module state, not a CSS
+  variable on the root. FPS is sampled in one-second bursts every five seconds. The top bar's live numbers are
+  their own component, so a sample does not re-render the bar.
+- GPU: xterm uses `@xterm/addon-webgl` (DOM renderer fallback on failure or context loss), Monaco's diff editor
+  sets `experimentalGpuAcceleration`, the window passes `--enable-gpu-rasterization --enable-zero-copy` to
+  WebView2, and the 3D view takes `powerPreference` from the graphics-chip choice. `--ignore-gpu-blocklist` is
+  deliberately not set: it forces acceleration on drivers Chromium blocklists for bugs. To pin the whole app to the
+  fast GPU, use Windows Settings, System, Display, Graphics, and set `sivart-desktop.exe` to High performance.
+- New dependency: `@xterm/addon-webgl` (exact pin, same release line as `@xterm/xterm`), for GPU text rendering
+  in the terminal. `npm audit` is clean.

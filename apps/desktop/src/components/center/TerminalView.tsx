@@ -1,4 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { Copy, Pause, Play, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -63,6 +64,14 @@ export function TerminalView() {
     const addon = new FitAddon();
     t.loadAddon(addon);
     t.open(el);
+    // GPU text rendering. Without WebGL (or after the context is lost) xterm keeps its DOM renderer.
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      t.loadAddon(gl);
+    } catch {
+      // no WebGL here: the DOM renderer is the fallback
+    }
     const refit = () => {
       try {
         addon.proposeDimensions(); // undefined while hidden; skip until laid out

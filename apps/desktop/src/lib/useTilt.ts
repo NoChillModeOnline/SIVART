@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type PointerEvent } from "react";
+import { may } from "./perf";
 
 export interface Tilt {
   /** Degrees about the horizontal axis (positive tips the top away). */
@@ -20,9 +21,6 @@ export function tiltFor(x: number, y: number, rect: Pick<DOMRect, "left" | "top"
   return { rx: round(-py * 2 * max), ry: round(px * 2 * max), mx: round((px + 0.5) * 100), my: round((py + 0.5) * 100) };
 }
 
-const prefersReducedMotion = (): boolean =>
-  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-
 const VARS = ["--rx", "--ry", "--mx", "--my"] as const;
 
 /**
@@ -39,7 +37,7 @@ export function useTilt<T extends HTMLElement>(max = 7) {
   const onPointerMove = useCallback(
     (e: PointerEvent<T>) => {
       const el = ref.current;
-      if (el === null || prefersReducedMotion()) return;
+      if (el === null || !may("tilt")) return;
       const { clientX, clientY } = e;
       cancelAnimationFrame(frame.current);
       frame.current = requestAnimationFrame(() => {

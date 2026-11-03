@@ -25,12 +25,15 @@ import {
 import {
   edgeActive, packetPhase, packetPosition, pulseScale, stagePositions, statusLook, type Look,
 } from "../../lib/pipeline3d";
+import { isIdle } from "../../lib/idle";
+import { allowed, effectiveEffects, osReducedMotion, powerPreference, usePerfStore } from "../../lib/perf";
 import { STAGES, type NodeStatus } from "../../lib/types";
 import { usePipelineStore } from "../../store/usePipelineStore";
 import { EmptyState } from "../ui/empty-state";
 
 const STAGE_VARS = ["--c-scanner", "--c-planner", "--c-worker", "--c-auditor"] as const;
 const PACKETS = 3;
+const IDLE_FRAME_MS = 100;
 
 const css = (name: string, fallback: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -50,6 +53,9 @@ export default function Pipeline3D() {
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<(HTMLDivElement | null)[]>([]);
   const [unsupported, setUnsupported] = useState(false);
+  // Changing either rebuilds the scene (a new GPU preference needs a new context).
+  const gpu = usePerfStore((s) => s.gpu);
+  const level = usePerfStore((s) => effectiveEffects(s.effects, s.autoBattery, s.onBattery));
 
   useEffect(() => {
     const el = host.current;
@@ -57,12 +63,13 @@ export default function Pipeline3D() {
 
     let renderer: WebGLRenderer;
     try {
-      renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
+      renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: powerPreference(gpu) });
     } catch {
       setUnsupported(true); // no WebGL here: the 2D view is still available
       return;
     }
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    // Still frame (redrawn on change) when motion is off, whether by the OS or by the effects level.
+    const reduced = !allowed("status", level, osReducedMotion());
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
@@ -127,6 +134,7 @@ export default function Pipeline3D() {
     let pitch = 0.12;
     let raf = 0;
     let last = performance.now();
+    let lastDraw = 0;
     const tmp = new Vector3();
     const labelText: string[] = [];
 
@@ -199,6 +207,8 @@ export default function Pipeline3D() {
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
+      if (isIdle() && now - lastDraw < IDLE_FRAME_MS) return; // unfocused: about 10 fps
+      lastDraw = now;
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       draw(now, dt);
@@ -259,7 +269,7 @@ export default function Pipeline3D() {
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, []);
+  }, [gpu, level]);
 
   if (unsupported) {
     return (
