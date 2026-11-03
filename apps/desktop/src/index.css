@@ -1,0 +1,44 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+@import "@xyflow/react/dist/style.css";
+@config "../tailwind.config.js";
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-canvas);
+  color: #e4e4e7;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+/* Animated data-stream edge: the dash offset advances while tokens flow. */
+@keyframes stream-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.edge-stream {
+  stroke-dasharray: 6 6;
+  animation: stream-dash 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-stream {
+    animation: none;
+  }
+}
+
+.react-flow {
+  --xy-background-color: var(--color-canvas);
+}

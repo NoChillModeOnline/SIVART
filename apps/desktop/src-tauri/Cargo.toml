@@ -1,0 +1,30 @@
+[package]
+name = "sivart-desktop"
+version = "0.1.0"
+description = "SIVART OS desktop shell"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "sivart_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Loopback HTTP only (no TLS feature): the desktop app is a thin client of the local SIVART API.
+reqwest = { version = "0.12", default-features = false, features = ["json", "cookies"] }
+# reqwest already requires tokio; this only names it to use `time::sleep` in the pollers.
+tokio = { version = "1", features = ["time"] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

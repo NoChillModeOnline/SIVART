@@ -1,0 +1,45 @@
+# SIVART desktop (Tauri)
+
+`apps/desktop` is a native shell (Tauri 2, React 19, Vite, Tailwind 4) over the same local API that
+`apps/web` uses. It adds a dense three-pane layout, a pipeline graph, a Monaco diff viewer, an xterm
+output pane and an approval modal.
+
+## How it differs from the original brief
+
+The brief had Rust spawn processes and write patches. That would bypass `ActionGate`, so the Rust
+side is a thin client of the owner API instead:
+
+| Command | Behaviour |
+|---|---|
+| `connect(token)` | Logs in once; keeps only the session cookie in memory. Base URL must be loopback `http`. |
+| `spawn_subagent` | `POST /runs` for a registered skill. The API validates skill and input. |
+| `halt_all_agents` | `POST /runs/stop-all`. There are no local child processes to freeze. |
+| `read_project_context` | Metadata only for `CLAUDE.md`, `ARCHITECTURE.md`, `GEMINI.md`; only inside `SIVART_APPROVED_ROOTS`; symlinks not followed. |
+| `apply_file_patch` | Always refused (`denied_use_approved_run`). Writes happen only through an approved run. |
+| `decide_approval` | `POST /approvals/{id}/approve` or `deny`. |
+
+Events: `agent://stdout` (run event text), `agent://state-transition`, `mcp://server-status`, polled
+from the API. Skills do not report SPWA stages yet, so the stage shown is derived from run status
+(`poll.rs::map_status`); replace it when the runtime emits real stage events.
+
+## Behaviour worth knowing
+
+- Approval bypass exists only for low-risk kinds; medium and critical always prompt, at any autonomy level.
+- `Ctrl/Cmd+K` opens the palette. Double `Esc` (within 400 ms) halts all runs. The UI flips to halted
+  first, then tells the backend; if the backend is unreachable the top bar says so.
+- Tray menu: Show, Halt all agents, Quit. Global shortcut `Ctrl/Cmd+Shift+Space` shows the window.
+- Agent-streamed widgets are validated JSON rendered as React elements: no HTML, no iframe.
+- Outside Tauri (`npm run dev`) a simulated feed drives the UI.
+
+## Commands
+
+```bash
+cd apps/desktop
+npm install
+npm run typecheck && npm test && npm run build
+cd src-tauri && cargo test
+npm run tauri dev            # native window against a running API (make api)
+npm run tauri build -- --debug
+```
+
+Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching.

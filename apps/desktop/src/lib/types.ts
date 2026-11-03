@@ -1,0 +1,100 @@
+// Mirrors the Rust types in src-tauri/src/model.rs. Keep in sync by hand.
+
+export type Autonomy = "manual" | "semi-autonomous" | "full";
+export const AUTONOMY_LABEL: Record<Autonomy, string> = {
+  manual: "Manual",
+  "semi-autonomous": "Semi-Auto",
+  full: "Full",
+};
+
+export type Stage = "SCANNER" | "PLANNER" | "WORKER" | "AUDITOR";
+export const STAGES: readonly Stage[] = ["SCANNER", "PLANNER", "WORKER", "AUDITOR"];
+
+export type NodeStatus = "idle" | "running" | "blocked_for_approval" | "completed" | "failed";
+
+export type RiskGrade = "low" | "medium" | "critical";
+
+/** What the UI asks the backend to start. The backend maps it to a registered skill; never a shell. */
+export interface AgentTask {
+  skill_id: string;
+  input: Record<string, unknown>;
+}
+
+export interface AgentHandle {
+  run_id: string;
+  status: string;
+}
+
+export interface ContextFile {
+  name: string;
+  present: boolean;
+  size_bytes: number;
+  /** Rough estimate: bytes / 4. */
+  est_tokens: number;
+}
+
+export interface ContextManifest {
+  root: string;
+  files: ContextFile[];
+}
+
+// ---- IPC event payloads -------------------------------------------------------------------
+
+export interface StdoutEvent {
+  run_id: string;
+  stream: "stdout" | "stderr";
+  text: string;
+}
+
+export interface StateTransitionEvent {
+  run_id: string;
+  stage: Stage | null;
+  status: NodeStatus;
+  at: string;
+}
+
+export interface McpTool {
+  name: string;
+  description: string;
+  schema: Record<string, unknown>;
+}
+
+export interface McpServerStatusEvent {
+  server: string;
+  connected: boolean;
+  latency_ms: number | null;
+  tools: McpTool[];
+}
+
+// ---- Approvals ----------------------------------------------------------------------------
+
+export type ApprovalKind = "shell" | "delete" | "network" | "patch";
+
+export interface ApprovalRequest {
+  id: string;
+  kind: ApprovalKind;
+  risk: RiskGrade;
+  title: string;
+  /** Exact command or unified patch, shown verbatim as text (never rendered as HTML). */
+  body: string;
+}
+
+// ---- Generative UI ------------------------------------------------------------------------
+
+export type Widget =
+  | { type: "form"; title: string; fields: FormField[] }
+  | { type: "table"; title: string; columns: string[]; rows: string[][] }
+  | { type: "config"; title: string; options: ConfigOption[] };
+
+export interface FormField {
+  name: string;
+  label: string;
+  kind: "text" | "number" | "select";
+  options?: string[];
+}
+
+export interface ConfigOption {
+  key: string;
+  label: string;
+  value: boolean;
+}

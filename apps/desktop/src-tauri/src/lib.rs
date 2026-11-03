@@ -1,0 +1,162 @@
+//! SIVART OS desktop shell. A thin client of the local SIVART API: every start, cancel and
+//! approval goes through the API's policy layer. This crate never spawns a process, runs a shell
+//! or writes project files.
+
+mod api;
+mod context;
+mod model;
+mod poll;
+
+use api::Api;
+use model::{AgentHandle, AgentTask, ContextManifest};
+use std::sync::{Arc, Mutex};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+#[derive(Default)]
+struct AppState {
+    api: Mutex<Option<Arc<Api>>>,
+    pollers: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
+}
+
+impl AppState {
+    fn api(&self) -> Result<Arc<Api>, String> {
+        self.api
+            .lock()
+            .map_err(|_| "state_poisoned".to_string())?
+            .clone()
+            .ok_or_else(|| "not_connected".to_string())
+    }
+}
+
+/// Send the owner token once. Only the session cookie is kept, in memory.
+#[tauri::command]
+async fn connect(app: AppHandle, state: State<'_, AppState>, token: String) -> Result<(), String> {
+    let base = std::env::var("SIVART_API_URL").unwrap_or_else(|_| api::DEFAULT_BASE.to_string());
+    let client = Arc::new(Api::new(&base)?);
+    client.login(&token).await?;
+    let handles = poll::spawn_all(app, client.clone());
+    *state.api.lock().map_err(|_| "state_poisoned".to_string())? = Some(client);
+    let mut pollers = state.pollers.lock().map_err(|_| "state_poisoned".to_string())?;
+    pollers.drain(..).for_each(|h| h.abort());
+    *pollers = handles;
+    Ok(())
+}
+
+/// Start a registered skill. The API validates the skill and its input.
+#[tauri::command]
+async fn spawn_subagent(state: State<'_, AppState>, task_spec: AgentTask) -> Result<AgentHandle, String> {
+    let run = state.api()?.create_run(&task_spec.skill_id, &task_spec.input).await?;
+    let text = |k: &str| run.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    match (text("id"), text("status")) {
+        (Some(run_id), Some(status)) => Ok(AgentHandle { run_id, status }),
+        _ => Err("bad_response".into()),
+    }
+}
+
+/// Cancel every active run through the API. There are no local child processes to freeze.
+#[tauri::command]
+async fn halt_all_agents(state: State<'_, AppState>) -> Result<(), String> {
+    state.api()?.stop_all().await
+}
+
+#[tauri::command]
+fn read_project_context(path: String) -> Result<ContextManifest, String> {
+    context::read_context(&path, &context::approved_roots())
+}
+
+/// Always refused. A patch is a write, and writes reach disk only as an approved run through the
+/// API's ActionGate, never from the UI process.
+#[tauri::command]
+fn apply_file_patch(patch: String) -> Result<bool, String> {
+    refuse_patch(&patch)
+}
+
+fn refuse_patch(_patch: &str) -> Result<bool, String> {
+    Err("denied_use_approved_run".into())
+}
+
+#[tauri::command]
+async fn decide_approval(state: State<'_, AppState>, id: String, approve: bool) -> Result<(), String> {
+    state.api()?.decide(&id, approve).await
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show SIVART", true, None::<&str>)?;
+    let halt = MenuItem::with_id(app, "halt", "Halt all agents", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &halt, &quit])?;
+    let mut tray = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("SIVART OS")
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main(app),
+            "halt" => {
+                let api = app.state::<AppState>().api();
+                if let Ok(api) = api {
+                    tauri::async_runtime::spawn(async move {
+                        let _ = api.stop_all().await;
+                    });
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        show_main(app);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            build_tray(app)?;
+            // Another app may already own this shortcut; that must not stop us starting.
+            let _ = app.global_shortcut().register("CommandOrControl+Shift+Space");
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            connect,
+            spawn_subagent,
+            halt_all_agents,
+            read_project_context,
+            apply_file_patch,
+            decide_approval
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running SIVART desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patches_are_always_refused() {
+        for patch in ["", "--- a/x\n+++ b/x\n", "rm -rf /"] {
+            assert_eq!(refuse_patch(patch), Err("denied_use_approved_run".to_string()));
+        }
+    }
+}

@@ -67,6 +67,9 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
   `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from
   `scripts/e2e_stack.py`; never point it at dev data). Add a spec for each new screen or security behavior.
+- Desktop (`apps/desktop`, see `docs/sivart-desktop.md`): the Rust side is a thin client of the owner API. It never
+  spawns processes, runs a shell or writes project files; `apply_file_patch` stays refused. Keep error strings as
+  reason codes, never response bodies. Check with `npm run typecheck`, `npm test`, `cargo test`.
 - Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
   local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
   prompt, the tool descriptions or the model, and add a case for every real failure you find.
