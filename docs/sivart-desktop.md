@@ -28,6 +28,21 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 
 ## Behaviour worth knowing
 
+- Connection: the top bar shows Connected, Reconnecting or Connect. If the API stops answering (a restart),
+  the app keeps its session and retries by itself. If the session itself ended (a restart revokes cookies),
+  polling stops and the sign-in dialog reopens with an explanation. The token is never stored.
+- Approvals: pending requests show a count in the top bar, a plain-language summary, the argument names (hidden
+  ones marked) and a live expiry countdown; Approve is disabled once expired. "Decide later" hides the dialog
+  without deciding; a new request brings it back.
+- Terminal: per-run filter, timestamps, pause (output keeps being recorded), copy as plain text, clear.
+- DAG: stages are inferred from run status, so the pane is labelled "derived" and counts that are not reported
+  show a dash instead of a misleading zero.
+- Layout: panel sizes and the context pane's open state are remembered. Below 1100 px wide the context pane
+  folds away and the right column hides; the top bar drops lower-priority telemetry as it narrows.
+- Themes (Dark, Light, High contrast) from the rail or the palette; Monaco and the terminal follow. `?` lists
+  shortcuts and F6 / Shift+F6 move between panes. Animations and transitions are off when the OS asks for
+  reduced motion.
+- Tray: the icon gets a dot (amber running, violet approval needed, crimson failed) and a matching tooltip.
 - Project pane: the folder list comes from the API's own `REPO_ROOTS` (`GET /roots`, owner-only), and on
   connecting the app moves to one if the current folder is outside all of them. Two checks show what is
   missing: the API's `REPO_ROOTS` (runs) and the app's `SIVART_APPROVED_ROOTS` (context files).

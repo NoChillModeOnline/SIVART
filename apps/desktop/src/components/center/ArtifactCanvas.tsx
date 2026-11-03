@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useArtifactStore } from "../../store/useArtifactStore";
 import type { ChartSeries, ConfigOption, FormField, Widget } from "../../lib/types";
 
 /** Structural check for agent-streamed JSON. Anything that fails is dropped, never rendered. */
@@ -91,7 +92,7 @@ function Chart({ widget }: { widget: Extract<Widget, { type: "chart" }> }) {
           </span>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[10px] text-zinc-500">
+      <div className="mt-1 flex justify-between text-[10px] text-zinc-400">
         {widget.labels.map((l) => (
           <span key={l}>{l}</span>
         ))}
@@ -200,19 +201,14 @@ function WidgetView({ widget }: { widget: Widget }) {
   );
 }
 
-const SAMPLE: unknown[] = [
-  { type: "chart", title: "Runs per month", variant: "line", labels: ["Jan", "Feb", "Mar", "Apr", "May"], series: [{ label: "Succeeded", points: [3, 7, 5, 9, 12] }, { label: "Failed", points: [1, 0, 2, 1, 1] }] },
-  { type: "chart", title: "Tokens by skill", variant: "bar", labels: ["status", "notes", "scan"], series: [{ label: "Input", points: [40, 22, 65] }, { label: "Output", points: [12, 9, 30] }] },
-  { type: "table", title: "Provider comparison", columns: ["Provider", "Cost", "Local"], rows: [["Ollama", "$0", "yes"], ["Hosted", "$$", "no"]] },
-  { type: "config", title: "Run options", options: [{ key: "dry", label: "Dry run", value: true }] },
-  { type: "form", title: "New task", fields: [{ name: "path", label: "Project path", kind: "text" }] },
-];
-
-export function ArtifactCanvas({ payloads = SAMPLE }: { payloads?: unknown[] }) {
-  const widgets = payloads.map(parseWidget).filter((w): w is Widget => w !== null);
+export function ArtifactCanvas({ payloads }: { payloads?: unknown[] }) {
+  const stored = useArtifactStore((s) => s.payloads);
+  const widgets = (payloads ?? stored).map(parseWidget).filter((w): w is Widget => w !== null);
   return (
     <div className="grid h-full auto-rows-min gap-3 overflow-auto p-3 md:grid-cols-2" data-testid="artifact-canvas">
-      {widgets.length === 0 && <p className="text-zinc-500">No artifacts yet.</p>}
+      {widgets.length === 0 && <p className="col-span-full self-center text-center text-zinc-400">
+          No artifacts yet. Charts, tables and forms streamed by agents appear here.
+        </p>}
       {widgets.map((w, i) => (
         <WidgetView key={i} widget={w} />
       ))}

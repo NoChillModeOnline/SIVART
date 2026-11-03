@@ -113,6 +113,8 @@ export interface ApprovalRequest {
   kind: ApprovalKind;
   /** Top-level argument names the API could not show in full. */
   hidden?: string[];
+  /** ISO time after which the API will refuse a decision. */
+  expiresAt?: string;
   risk: RiskGrade;
   title: string;
   /** Exact command or unified patch, shown verbatim as text (never rendered as HTML). */

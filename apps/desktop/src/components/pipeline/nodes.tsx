@@ -100,9 +100,12 @@ function Shell({
   );
 }
 
+/** The run status gives no counts yet, so zero means "not reported", not "none found". */
+const dash = (n: number): number | string => (n === 0 ? "–" : n);
+
 const Row = ({ k, v }: { k: string; v: ReactNode }) => (
   <div className="flex justify-between py-0.5">
-    <span className="text-zinc-500">{k}</span>
+    <span className="text-zinc-400">{k}</span>
     <span className="font-mono">{v}</span>
   </div>
 );
@@ -110,9 +113,9 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
 export function ScannerNode({ data }: NodeProps<ScannerNodeT>) {
   return (
     <Shell tone="scanner" title="Scanner" icon={<ScanSearch size={14} />} status={data.status} note={data.note}>
-      <Row k="Files discovered" v={data.files} />
-      <Row k="Dependencies" v={data.dependencies} />
-      <Row k="Context injected" v={`${(data.contextBytes / 1024).toFixed(1)} KB`} />
+      <Row k="Files discovered" v={dash(data.files)} />
+      <Row k="Dependencies" v={dash(data.dependencies)} />
+      <Row k="Context injected" v={data.contextBytes === 0 ? "–" : `${(data.contextBytes / 1024).toFixed(1)} KB`} />
       <StatusBar tone="scanner" status={data.status} />
     </Shell>
   );
@@ -121,9 +124,9 @@ export function ScannerNode({ data }: NodeProps<ScannerNodeT>) {
 export function PlannerNode({ data }: NodeProps<PlannerNodeT>) {
   return (
     <Shell tone="planner" title="Planner" icon={<Brain size={14} />} status={data.status} note={data.note}>
-      <Row k="Strategy steps" v={data.steps.length} />
-      <Row k="Permissions" v={data.permissions.join(", ") || "none"} />
-      <Row k="Tools" v={data.tools.join(", ") || "none"} />
+      <Row k="Strategy steps" v={dash(data.steps.length)} />
+      <Row k="Permissions" v={data.permissions.join(", ") || "–"} />
+      <Row k="Tools" v={data.tools.join(", ") || "–"} />
       <StatusBar tone="planner" status={data.status} />
     </Shell>
   );
@@ -132,7 +135,7 @@ export function PlannerNode({ data }: NodeProps<PlannerNodeT>) {
 export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
   return (
     <Shell tone="worker" title="Worker" icon={<Cog size={14} />} status={data.status} note={data.note}>
-      {data.threads.length === 0 && <div className="text-zinc-500">No sub-agents spawned</div>}
+      {data.threads.length === 0 && <div className="text-zinc-400">No sub-agents spawned</div>}
       {data.threads.map((t) => (
         <div key={t.id} className="py-0.5">
           <div className="flex justify-between">
@@ -150,9 +153,9 @@ export function WorkerNode({ data }: NodeProps<WorkerNodeT>) {
 export function AuditorNode({ data }: NodeProps<AuditorNodeT>) {
   return (
     <Shell tone="auditor" title="Auditor" icon={<ClipboardCheck size={14} />} status={data.status} note={data.note}>
-      <Row k="Tests" v={`${data.tests.passed} pass / ${data.tests.failed} fail`} />
-      <Row k="Lint" v={data.lint} />
-      <Row k="Assertions" v={data.assertions} />
+      <Row k="Tests" v={data.tests.passed + data.tests.failed === 0 ? "–" : `${data.tests.passed} pass / ${data.tests.failed} fail`} />
+      <Row k="Lint" v={data.lint === "pending" ? "–" : data.lint} />
+      <Row k="Assertions" v={dash(data.assertions)} />
       <StatusBar tone="auditor" status={data.status} />
     </Shell>
   );

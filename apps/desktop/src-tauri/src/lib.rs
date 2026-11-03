@@ -7,6 +7,7 @@ mod context;
 mod model;
 mod poll;
 mod stats;
+mod tray;
 
 use api::Api;
 use model::{AgentHandle, AgentTask, ContextManifest, RunReport};
@@ -80,6 +81,20 @@ async fn emergency_halt(state: State<'_, AppState>) -> Result<(), String> {
     stopped
 }
 
+/// Drop the local connection and stop the pollers, without touching runs or the server session.
+/// Used when the session has already ended, so polling on would only collect 401s.
+#[tauri::command]
+fn disconnect(state: State<'_, AppState>) -> Result<(), String> {
+    state.api.lock().map_err(|_| "state_poisoned".to_string())?.take();
+    state
+        .pollers
+        .lock()
+        .map_err(|_| "state_poisoned".to_string())?
+        .drain(..)
+        .for_each(|h| h.abort());
+    Ok(())
+}
+
 /// The folders the API lets skills read (its REPO_ROOTS), so the UI can offer real ones.
 #[tauri::command]
 async fn api_roots(state: State<'_, AppState>) -> Result<Vec<String>, String> {
@@ -151,7 +166,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let halt = MenuItem::with_id(app, "halt", "Halt all agents", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &halt, &quit])?;
-    let mut tray = TrayIconBuilder::new()
+    let mut tray = TrayIconBuilder::with_id(tray::TRAY_ID)
         .menu(&menu)
         .tooltip("SIVART OS")
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -198,6 +213,8 @@ pub fn run() {
             spawn_subagent,
             halt_all_agents,
             emergency_halt,
+            disconnect,
+            tray::set_tray_status,
             api_roots,
             run_report,
             approved_roots,

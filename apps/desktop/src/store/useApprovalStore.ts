@@ -5,6 +5,9 @@ interface ApprovalState {
   queue: ApprovalRequest[];
   /** Low-risk only: skip the prompt for this kind during this session. Never applies to medium/critical. */
   trustedKinds: string[];
+  /** Whether the decision dialog is showing. "Decide later" hides it; a new request shows it again. */
+  modalOpen: boolean;
+  setModalOpen: (open: boolean) => void;
   enqueue: (request: ApprovalRequest) => void;
   resolve: (id: string) => void;
   /** Replace the queue with the API's current pending set (drops ones decided elsewhere). */
@@ -20,12 +23,19 @@ export function canBypass(request: ApprovalRequest): boolean {
 export const useApprovalStore = create<ApprovalState>((set) => ({
   queue: [],
   trustedKinds: [],
+  modalOpen: true,
+  setModalOpen: (modalOpen) => set({ modalOpen }),
   enqueue: (request) =>
     set((s) =>
-      s.queue.some((r) => r.id === request.id) ? s : { queue: [...s.queue, request] },
+      s.queue.some((r) => r.id === request.id) ? s : { queue: [...s.queue, request], modalOpen: true },
     ),
   resolve: (id) => set((s) => ({ queue: s.queue.filter((r) => r.id !== id) })),
-  setPending: (queue) => set({ queue }),
+  setPending: (items) =>
+    set((s) => {
+      const known = new Set(s.queue.map((r) => r.id));
+      // Something we have not shown yet arrived: bring the dialog back even if it was set aside.
+      return { queue: items, modalOpen: s.modalOpen || items.some((r) => !known.has(r.id)) };
+    }),
   trust: (kind) =>
     set((s) => (s.trustedKinds.includes(kind) ? s : { trustedKinds: [...s.trustedKinds, kind] })),
 }));

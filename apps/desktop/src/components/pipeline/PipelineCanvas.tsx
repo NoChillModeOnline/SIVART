@@ -8,6 +8,7 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
+import { useThemeStore } from "../../store/useThemeStore";
 import { usePipelineStore, type PipelineEdge } from "../../store/usePipelineStore";
 import { AuditorNode, PlannerNode, ScannerNode, WorkerNode } from "./nodes";
 
@@ -28,7 +29,7 @@ export function StreamEdge(props: EdgeProps<PipelineEdge>) {
       path={path}
       className={flowing ? "edge-stream" : undefined}
       style={{
-        stroke: flowing ? color : "#3f3f46",
+        stroke: flowing ? color : "var(--c-line)",
         strokeWidth: 2.5,
         filter: flowing ? `drop-shadow(0 0 4px ${color})` : undefined,
       }}
@@ -48,8 +49,15 @@ const edgeTypes: EdgeTypes = { stream: StreamEdge };
 export function PipelineCanvas() {
   const nodes = usePipelineStore((s) => s.nodes);
   const edges = usePipelineStore((s) => s.edges);
+  const theme = useThemeStore((s) => s.theme);
+  const idle = nodes.every((n) => n.data.status === "idle");
   return (
-    <div className="h-full w-full" data-testid="pipeline-canvas">
+    <div className="relative h-full w-full" data-testid="pipeline-canvas">
+      {idle && (
+        <p className="pointer-events-none absolute inset-x-0 top-3 z-10 text-center text-xs text-zinc-400">
+          No runs yet. Use Run in the top bar to start one.
+        </p>
+      )}
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -60,9 +68,9 @@ export function PipelineCanvas() {
         fitView
         fitViewOptions={{ padding: 0.12 }}
         proOptions={{ hideAttribution: true }}
-        colorMode="dark"
+        colorMode={theme === "light" ? "light" : "dark"}
       >
-        <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#27272a" />
+        <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--c-line)" />
       </ReactFlow>
     </div>
   );

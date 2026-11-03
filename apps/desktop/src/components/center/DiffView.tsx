@@ -4,6 +4,7 @@ import { useState } from "react";
 import "../../lib/monaco";
 import { ipc } from "../../lib/ipc";
 import { useApprovalStore } from "../../store/useApprovalStore";
+import { monacoTheme, useThemeStore } from "../../store/useThemeStore";
 import { Button } from "../ui/button";
 
 /**
@@ -15,6 +16,7 @@ export function DiffView() {
   const request = useApprovalStore((s) => s.queue[0]);
   const resolve = useApprovalStore((s) => s.resolve);
   const [failed, setFailed] = useState(false);
+  const theme = useThemeStore((s) => s.theme);
 
   const decide = async (approve: boolean) => {
     if (request === undefined) return;
@@ -33,7 +35,7 @@ export function DiffView() {
       {request === undefined && (
         // The editor below stays mounted: unmounting it disposes its models first and Monaco throws
         // "TextModel got disposed before DiffEditorWidget model got reset".
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-pane p-4 text-center text-xs text-zinc-500">
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-pane p-4 text-center text-xs text-zinc-400">
           No pending approvals. Requests that need your decision appear here as a diff.
         </div>
       )}
@@ -66,7 +68,7 @@ export function DiffView() {
           original=""
           modified={request?.body ?? ""}
           language="json"
-          theme="vs-dark"
+          theme={monacoTheme(theme)}
           options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true }}
         />
       </div>

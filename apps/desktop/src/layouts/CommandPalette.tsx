@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { Autonomy } from "../lib/types";
 import { haltAll } from "../lib/halt";
 import { useAgentStore } from "../store/useAgentStore";
+import { THEMES, THEME_LABEL, useThemeStore } from "../store/useThemeStore";
 import { useUiStore } from "../store/useUiStore";
 
 interface Command {
@@ -21,6 +22,9 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const setAutonomy = useAgentStore((s) => s.setAutonomy);
   const setRunOpen = useUiStore((s) => s.setRunDialogOpen);
+  const toggleLeft = useUiStore((s) => s.toggleLeft);
+  const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
+  const setTheme = useThemeStore((s) => s.setTheme);
 
   const commands = useMemo<Command[]>(() => {
     const level = (a: Autonomy, label: string): Command => ({
@@ -30,12 +34,15 @@ export function CommandPalette({
     });
     return [
       { id: "run", label: "Start a run", run: () => setRunOpen(true) },
+      { id: "left", label: "Toggle context pane", run: toggleLeft },
+      { id: "keys", label: "Show keyboard shortcuts", run: () => setShortcutsOpen(true) },
+      ...THEMES.map((t): Command => ({ id: `theme-${t}`, label: `Theme: ${THEME_LABEL[t]}`, run: () => setTheme(t) })),
       level("manual", "Manual"),
       level("semi-autonomous", "Semi-Auto"),
       level("full", "Full"),
       { id: "halt", label: "Halt all agents", run: () => void haltAll() },
     ];
-  }, [setAutonomy, setRunOpen]);
+  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme]);
 
   const shown = commands.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 
@@ -76,7 +83,7 @@ export function CommandPalette({
                 </button>
               </li>
             ))}
-            {shown.length === 0 && <li className="p-2 text-xs text-zinc-500">No match.</li>}
+            {shown.length === 0 && <li className="p-2 text-xs text-zinc-400">No match.</li>}
           </ul>
         </Dialog.Content>
       </Dialog.Portal>

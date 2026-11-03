@@ -1,17 +1,17 @@
-/** Industrial dark theme. Loaded by src/index.css via `@config`. */
+/** Theme tokens. The values live in src/index.css as CSS variables so themes can swap them. */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        canvas: "#09090b",
-        pane: "#18181b",
-        line: "#27272a",
-        scanner: "#06b6d4",
-        planner: "#8b5cf6",
-        worker: "#f59e0b",
-        auditor: "#10b981",
-        fault: "#ef4444",
+        canvas: "var(--c-canvas)",
+        pane: "var(--c-pane)",
+        line: "var(--c-line)",
+        scanner: "var(--c-scanner)",
+        planner: "var(--c-planner)",
+        worker: "var(--c-worker)",
+        auditor: "var(--c-auditor)",
+        fault: "var(--c-fault)",
       },
       fontFamily: {
         mono: ["ui-monospace", "SFMono-Regular", "Cascadia Mono", "Consolas", "monospace"],

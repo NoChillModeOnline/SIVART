@@ -33,7 +33,7 @@ function Rail() {
               />
               {i < STAGES.length - 1 && <span className="h-6 w-px bg-line" />}
             </div>
-            <span className={cn("text-xs", active ? "font-semibold text-zinc-100" : "text-zinc-500")}>
+            <span className={cn("text-xs", active ? "font-semibold text-zinc-100" : "text-zinc-400")}>
               {stage}
             </span>
           </li>
@@ -68,7 +68,7 @@ export function RightPane() {
 
       <section>
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">Sub-agents</h2>
-        {agents.length === 0 && <p className="text-xs text-zinc-500">None running.</p>}
+        {agents.length === 0 && <p className="text-xs text-zinc-400">None running.</p>}
         <Accordion.Root type="multiple" className="space-y-1">
           {agents.map((a) => (
             <Accordion.Item key={a.runId} value={a.runId} className="rounded border border-line">
@@ -95,7 +95,7 @@ export function RightPane() {
 
       <section className="mt-auto">
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">Checkpoints</h2>
-        {checkpoints.length === 0 && <p className="text-xs text-zinc-500">No checkpoints yet.</p>}
+        {checkpoints.length === 0 && <p className="text-xs text-zinc-400">No checkpoints yet.</p>}
         <ul className="space-y-1">
           {[...checkpoints].reverse().map((c) => (
             <li key={c.id} className="flex items-center justify-between text-xs">

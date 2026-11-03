@@ -38,7 +38,7 @@ export function ProjectSetup() {
           ))}
         </select>
       ) : (
-        <p className="text-xs text-zinc-500">No allowed folders known yet.</p>
+        <p className="text-xs text-zinc-400">No allowed folders known yet.</p>
       )}
       <ul className="space-y-1" aria-label="Project checks">
         {checks.map((c) => (

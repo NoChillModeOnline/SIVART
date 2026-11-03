@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
-export type ConnectionStatus = "disconnected" | "connecting" | "connected";
+/** "reconnecting": signed in, but the API is not answering (restarting?). It keeps retrying by itself. */
+export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
 interface ConnectionState {
   status: ConnectionStatus;
@@ -22,6 +23,7 @@ export const useConnectionStore = create<ConnectionState>((set) => ({
 
 const MESSAGES: Record<string, string> = {
   unauthorized: "Token rejected.",
+  session_expired: "Your session ended (the API restarted or signed you out). Paste the token to sign in again.",
   unreachable: "SIVART API is not reachable. Is it running on 127.0.0.1:8000?",
   rate_limited: "Too many attempts. Wait a minute and try again.",
   base_not_loopback_http: "SIVART_API_URL must be plain http on this machine.",

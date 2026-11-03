@@ -4,7 +4,10 @@ import { useToolStore } from "../store/useToolStore";
 import { pushChunk } from "../store/useTerminalStore";
 import { STAGES } from "./types";
 import { useApprovalStore } from "../store/useApprovalStore";
+import { useConnectionStore } from "../store/useConnectionStore";
 import { useRunsStore } from "../store/useRunsStore";
+import { ipc } from "./ipc";
+import { refreshProject } from "./project";
 import { useToastStore } from "../store/useToastStore";
 import { useUiStore } from "../store/useUiStore";
 import { reasonText } from "./reasons";
@@ -19,7 +22,7 @@ import type {
 /** Pure reducers from IPC payloads into stores. Shared by the Tauri listeners and the demo feed. */
 
 export function onStdout(event: StdoutEvent): void {
-  pushChunk({ stream: event.stream, text: event.text });
+  pushChunk({ run_id: event.run_id, stream: event.stream, text: event.text });
 }
 
 export function onStateTransition(event: StateTransitionEvent): void {
@@ -58,7 +61,35 @@ export function onStateTransition(event: StateTransitionEvent): void {
   });
 }
 
-const FINISHED = ["succeeded", "failed", "cancelled"];
+/**
+ * How the API is answering. A restart makes it unreachable for a while: keep the session and let
+ * the poller retry. An unauthorized answer means the session is gone (restart revokes cookies, or
+ * a sign-out elsewhere): stop polling and ask for the token again. The token is never kept.
+ */
+export function onApiHealth(state: string): void {
+  const conn = useConnectionStore.getState();
+  const toasts = useToastStore.getState();
+  if (conn.status === "disconnected" || conn.status === "connecting") return;
+  if (state === "ok") {
+    if (conn.status === "reconnecting") {
+      conn.setStatus("connected");
+      toasts.push({ tone: "ok", text: "Reconnected to the API." });
+      void refreshProject();
+    }
+  } else if (state === "unreachable") {
+    if (conn.status === "connected") {
+      conn.setStatus("reconnecting");
+      toasts.push({ tone: "info", text: "The API is not answering. Retrying automatically." });
+    }
+  } else if (state === "unauthorized") {
+    conn.setStatus("disconnected", "session_expired");
+    conn.setDialogOpen(true);
+    toasts.push({ tone: "fail", text: "Signed out: the session ended. Sign in again." });
+    void ipc.disconnect().catch(() => undefined);
+  }
+}
+
+const FINISHED =["succeeded", "failed", "cancelled"];
 
 /**
  * The Runs list. The first list after connecting is history and raises nothing; after that, any
@@ -101,6 +132,7 @@ export function onApprovalsPending(list: PendingApproval[]): void {
       title: p.tool,
       body: JSON.stringify(p.arguments, null, 2),
       hidden: p.hidden_fields,
+      expiresAt: p.expires_at,
     })),
   );
 }

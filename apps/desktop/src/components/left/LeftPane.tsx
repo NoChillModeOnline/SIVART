@@ -36,7 +36,7 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
               <stop offset="100%" stopColor="#10b981" />
             </linearGradient>
           </defs>
-          <circle cx="60" cy="60" r={R} fill="none" stroke="#27272a" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${arc} ${C}`} />
+          <circle cx="60" cy="60" r={R} fill="none" stroke="var(--c-line)" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${arc} ${C}`} />
           <circle
             cx="60"
             cy="60"
@@ -57,7 +57,7 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
       <dl className="w-full space-y-1 text-xs">
         <Legend color="#8b5cf6" label="Tokens used" value={`${k(used)} ctx`} />
         <Legend color="#06b6d4" label="Window" value={`${k(total)} ctx`} />
-        <Legend color="#52525b" label="Remaining" value={`${k(Math.max(0, total - used))} ctx`} />
+        <Legend color="#71717a" label="Remaining" value={`${k(Math.max(0, total - used))} ctx`} />
       </dl>
     </div>
   );
@@ -110,7 +110,7 @@ export function LeftPane() {
           </p>
         )}
         {manifestError === null && projectPath === "" && (
-          <p className="mb-2 text-xs text-zinc-500">No project selected.</p>
+          <p className="mb-2 text-xs text-zinc-400">No project selected.</p>
         )}
         <ul className="space-y-0.5 border-l border-line pl-3">
           {PINNED.map((name) => {
@@ -118,10 +118,10 @@ export function LeftPane() {
             return (
               <li key={name} className="flex items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-zinc-800">
                 <span className="flex items-center gap-1.5">
-                  <FileText size={13} className={file?.present ? "text-scanner" : "text-zinc-600"} />
-                  <span className={file?.present ? "" : "text-zinc-500"}>{name}</span>
+                  <FileText size={13} className={file?.present ? "text-scanner" : "text-zinc-500"} />
+                  <span className={file?.present ? "" : "text-zinc-400"}>{name}</span>
                 </span>
-                <span className="font-mono text-[11px] text-zinc-500">
+                <span className="font-mono text-[11px] text-zinc-400">
                   {file?.present ? `~${file.est_tokens} tok` : manifest === null ? "–" : "not found"}
                 </span>
               </li>
@@ -131,7 +131,7 @@ export function LeftPane() {
       </Frame>
 
       <Frame title="MCP servers" className="h-auto min-h-0 flex-1" bodyClassName="overflow-auto p-3">
-        {Object.keys(servers).length === 0 && <p className="text-xs text-zinc-500">No servers reported.</p>}
+        {Object.keys(servers).length === 0 && <p className="text-xs text-zinc-400">No servers reported.</p>}
         <Accordion.Root type="multiple" className="space-y-0.5">
           {Object.values(servers).map((srv) => (
             <Accordion.Item key={srv.server} value={srv.server}>
@@ -151,7 +151,7 @@ export function LeftPane() {
                 </Accordion.Trigger>
               </Accordion.Header>
               <Accordion.Content className="ml-4 border-l border-line pl-2 text-xs">
-                {srv.tools.length === 0 && <span className="text-zinc-500">No tools.</span>}
+                {srv.tools.length === 0 && <span className="text-zinc-400">No tools.</span>}
                 {srv.tools.map((t) => (
                   <details key={t.name} className="mb-1">
                     <summary className="cursor-pointer font-mono">{t.name}</summary>

@@ -3,7 +3,7 @@
 
 use crate::api::Api;
 use crate::model::{
-    McpServerStatusEvent, McpTool, PendingApproval, RunSummary, StateTransitionEvent, StdoutEvent,
+    HealthEvent, McpServerStatusEvent, McpTool, PendingApproval, RunSummary, StateTransitionEvent, StdoutEvent,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -236,11 +236,22 @@ async fn stream_run(app: AppHandle, api: Arc<Api>, run_id: String) {
     }
 }
 
+/// How the API answered: lets the UI tell a restart (unreachable) from an expired session.
+pub fn health_state(result: &Result<Value, String>) -> &'static str {
+    match result {
+        Ok(Value::Array(_)) => "ok",
+        Err(e) if e == "unauthorized" => "unauthorized",
+        Err(e) if e == "unreachable" => "unreachable",
+        _ => "error",
+    }
+}
+
 async fn poll_status(app: AppHandle, api: Arc<Api>) {
     loop {
         let started = Instant::now();
         let skills = api.get_json("/skills").await;
         let latency = started.elapsed().as_millis() as u64;
+        let _ = app.emit("api://health", HealthEvent { state: health_state(&skills) });
         let event = match skills {
             Ok(Value::Array(list)) => McpServerStatusEvent {
                 server: "sivart-api".into(),
@@ -280,6 +291,15 @@ mod tests {
         assert!(should_stream(true, "running", false));
         assert!(!should_stream(true, "succeeded", false)); // history on connect
         assert!(!should_stream(false, "running", true)); // never twice
+    }
+
+    #[test]
+    fn health_tells_a_restart_from_an_expired_session() {
+        assert_eq!(health_state(&Ok(json!([]))), "ok");
+        assert_eq!(health_state(&Err("unauthorized".into())), "unauthorized");
+        assert_eq!(health_state(&Err("unreachable".into())), "unreachable");
+        assert_eq!(health_state(&Err("http_500".into())), "error");
+        assert_eq!(health_state(&Ok(json!({}))), "error");
     }
 
     #[test]

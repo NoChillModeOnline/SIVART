@@ -3,11 +3,14 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import { startDemo } from "./lib/demo";
 import { bindEvents, ipc, isTauri } from "./lib/ipc";
+import { useTrayStatus } from "./lib/useTrayStatus";
 import { useAgentStore } from "./store/useAgentStore";
 import { useProjectStore } from "./store/useProjectStore";
+import { applyTheme, useThemeStore } from "./store/useThemeStore";
 import { Shell } from "./layouts/Shell";
 
 function App() {
+  useTrayStatus();
   useEffect(() => {
     // Start on a folder the app is actually allowed to read, not a made-up one.
     void ipc.approvedRoots().then((roots) => {
@@ -37,6 +40,8 @@ function App() {
   }, []);
   return <Shell />;
 }
+
+applyTheme(useThemeStore.getState().theme); // before first paint, so there is no flash of the wrong theme
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("missing #root");

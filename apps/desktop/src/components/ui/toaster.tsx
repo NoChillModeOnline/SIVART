@@ -36,7 +36,7 @@ function ToastItem({ toast }: { toast: Toast }) {
           {toast.actionLabel ?? "Open"}
         </button>
       )}
-      <button aria-label="Dismiss" className="shrink-0 text-zinc-500 hover:text-zinc-200" onClick={() => dismiss(toast.id)}>
+      <button aria-label="Dismiss" className="shrink-0 text-zinc-400 hover:text-zinc-100" onClick={() => dismiss(toast.id)}>
         <X size={13} />
       </button>
     </div>

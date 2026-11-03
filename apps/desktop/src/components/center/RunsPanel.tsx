@@ -15,7 +15,7 @@ const STATUS_TONE: Record<string, string> = {
   queued: "text-zinc-400",
   awaiting_approval: "text-planner",
   cancelling: "text-zinc-400",
-  cancelled: "text-zinc-500",
+  cancelled: "text-zinc-400",
 };
 
 export function runDuration(run: RunSummary, now = Date.now()): string {
@@ -66,7 +66,7 @@ export function RunsPanel() {
 
   if (runs.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center p-4 text-center text-xs text-zinc-500">
+      <div className="flex h-full items-center justify-center p-4 text-center text-xs text-zinc-400">
         No runs yet. Use Run in the top bar to start one.
       </div>
     );
@@ -87,14 +87,14 @@ export function RunsPanel() {
             >
               <span className={cn("w-20 shrink-0 font-mono", STATUS_TONE[r.status] ?? "text-zinc-400")}>{r.status.replaceAll("_", " ")}</span>
               <span className="min-w-0 flex-1 truncate">{r.skill_id}</span>
-              <span className="font-mono text-zinc-500">{runDuration(r)}</span>
+              <span className="font-mono text-zinc-400">{runDuration(r)}</span>
             </button>
           </li>
         ))}
       </ul>
 
       <div className="min-h-0 overflow-auto p-3 text-xs" aria-label="Run report">
-        {selected === null && <p className="text-zinc-500">Select a run to see its report.</p>}
+        {selected === null && <p className="text-zinc-400">Select a run to see its report.</p>}
         {selected !== null && (
           <>
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -112,10 +112,10 @@ export function RunsPanel() {
                 Failed: {reasonText(selected.error_type)}
               </p>
             )}
-            {!finished && <p className="text-zinc-500">Still {selected.status.replaceAll("_", " ")}. The report appears when it finishes.</p>}
+            {!finished && <p className="text-zinc-400">Still {selected.status.replaceAll("_", " ")}. The report appears when it finishes.</p>}
             {reportError && <p className="text-fault">Could not load the report.</p>}
             {finished && report !== null && report.text === null && selected.status !== "failed" && (
-              <p className="text-zinc-500">This run left no report.</p>
+              <p className="text-zinc-400">This run left no report.</p>
             )}
             {report?.text != null && (
               <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed" data-testid="run-report">

@@ -267,8 +267,8 @@ describe("real approvals", () => {
 
 describe("terminal queue", () => {
   it("buffers chunks outside React state and drains once", () => {
-    pushChunk({ stream: "stdout", text: "a" });
-    pushChunk({ stream: "stderr", text: "b" });
+    pushChunk({ run_id: "r", stream: "stdout", text: "a" });
+    pushChunk({ run_id: "r", stream: "stderr", text: "b" });
     expect(drainChunks().map((c) => c.text)).toEqual(["a", "b"]);
     expect(drainChunks()).toEqual([]);
   });

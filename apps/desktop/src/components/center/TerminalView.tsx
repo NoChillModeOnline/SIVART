@@ -1,28 +1,65 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { useEffect, useRef } from "react";
-import { drainChunks, onChunks } from "../../store/useTerminalStore";
+import { Copy, Pause, Play, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useThemeStore } from "../../store/useThemeStore";
+import {
+  ALL_RUNS,
+  clearHistory,
+  drainChunks,
+  formatChunk,
+  historySnapshot,
+  onChunks,
+  plainText,
+  useTerminalStore,
+  visibleChunks,
+} from "../../store/useTerminalStore";
+import { Button } from "../ui/button";
+
+const cssVar = (name: string, fallback: string): string =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 /**
- * Streams the terminal queue straight into xterm, bypassing React state. A ResizeObserver on the
- * container refits the grid whenever the pane (or window) changes size.
+ * Read-only output of runs, streamed straight into xterm, bypassing React state. The history can be
+ * filtered by run, shown with timestamps, paused (output keeps being recorded) and copied. A
+ * ResizeObserver refits the grid whenever the pane or window changes size.
  */
 export function TerminalView() {
   const host = useRef<HTMLDivElement>(null);
+  const term = useRef<Terminal | null>(null);
+  const [filter, setFilter] = useState(ALL_RUNS);
+  const [stamps, setStamps] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const runIds = useTerminalStore((s) => s.runIds);
+  const theme = useThemeStore((s) => s.theme);
+  // The stream handler reads these through a ref so it never has to be re-subscribed.
+  const view = useRef({ filter, stamps, paused });
+  view.current = { filter, stamps, paused };
+
+  const redraw = () => {
+    const t = term.current;
+    if (t === null) return;
+    t.clear();
+    t.reset();
+    for (const c of visibleChunks(historySnapshot(), view.current.filter)) {
+      t.write(formatChunk(c, view.current.stamps));
+    }
+  };
 
   useEffect(() => {
     const el = host.current;
     if (el === null) return;
-    const term = new Terminal({
+    const t = new Terminal({
       convertEol: true,
       disableStdin: true, // read-only: this is not a shell
       fontFamily: "ui-monospace, Consolas, monospace",
       fontSize: 12,
-      theme: { background: "#09090b", foreground: "#e4e4e7", red: "#ef4444" },
     });
+    term.current = t;
     const addon = new FitAddon();
-    term.loadAddon(addon);
-    term.open(el);
+    t.loadAddon(addon);
+    t.open(el);
     const refit = () => {
       try {
         addon.proposeDimensions(); // undefined while hidden; skip until laid out
@@ -32,10 +69,13 @@ export function TerminalView() {
       }
     };
     refit();
+    redraw(); // history recorded while this view was not mounted
 
     const write = () => {
-      for (const c of drainChunks()) {
-        term.write(c.stream === "stderr" ? `\x1b[31m${c.text}\x1b[0m` : c.text);
+      const fresh = drainChunks();
+      if (view.current.paused) return; // still in history; shown on resume
+      for (const c of visibleChunks(fresh, view.current.filter)) {
+        t.write(formatChunk(c, view.current.stamps));
       }
     };
     const off = onChunks(write);
@@ -44,9 +84,90 @@ export function TerminalView() {
     return () => {
       observer.disconnect();
       off();
-      term.dispose();
+      t.dispose();
+      term.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return <div ref={host} className="h-full w-full bg-canvas p-1" data-testid="terminal" />;
+  // Follow the app theme.
+  useEffect(() => {
+    const t = term.current;
+    if (t === null) return;
+    t.options.theme = {
+      background: cssVar("--c-canvas", "#09090b"),
+      foreground: cssVar("--c-text", "#e4e4e7"),
+      red: cssVar("--c-fault", "#ef4444"),
+      cursor: cssVar("--c-canvas", "#09090b"),
+    };
+  }, [theme]);
+
+  // Filter, timestamps or resuming changes what is shown: draw it again from the history.
+  useEffect(() => {
+    if (!paused) redraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter, stamps, paused]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(plainText(historySnapshot(), filter, stamps));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard blocked; nothing else to do
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1 text-xs">
+        <label className="flex items-center gap-1 text-zinc-400">
+          Run
+          <select
+            aria-label="Filter by run"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="rounded border border-line bg-canvas px-1 py-0.5"
+          >
+            <option value={ALL_RUNS}>All</option>
+            {runIds.map((id) => (
+              <option key={id} value={id}>
+                {id.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1 text-zinc-400">
+          <input type="checkbox" checked={stamps} onChange={(e) => setStamps(e.target.checked)} />
+          Timestamps
+        </label>
+        <div className="ml-auto flex items-center gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+            {paused ? <Play size={12} /> : <Pause size={12} />} {paused ? "Resume" : "Pause"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void copy()}>
+            <Copy size={12} /> {copied ? "Copied" : "Copy"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              clearHistory();
+              setFilter(ALL_RUNS);
+              term.current?.clear();
+              term.current?.reset();
+            }}
+          >
+            <Trash2 size={12} /> Clear
+          </Button>
+        </div>
+      </div>
+      {paused && (
+        <p className="border-b border-line px-2 py-0.5 text-[11px] text-worker" role="status">
+          Paused. Output is still being recorded.
+        </p>
+      )}
+      <div ref={host} className="min-h-0 flex-1 bg-canvas p-1" data-testid="terminal" />
+    </div>
+  );
 }

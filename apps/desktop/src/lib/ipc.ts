@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { onApprovalsPending, onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
+import {
+  onApiHealth,
+  onApprovalsPending,
+  onMcpStatus,
+  onRunList,
+  onStateTransition,
+  onStdout,
+} from "./events";
 import type {
   AgentHandle,
   AgentTask,
@@ -63,6 +70,13 @@ export const ipc = {
           })),
         }),
 
+  /** Drops the local connection and stops polling; runs and the server session are untouched. */
+  disconnect: (): Promise<void> => (isTauri() ? invoke<void>("disconnect") : Promise.resolve()),
+
+  /** Tray icon dot and tooltip: idle, running, approval or failed. */
+  setTrayStatus: (state: string): Promise<void> =>
+    isTauri() ? invoke<void>("set_tray_status", { state }) : Promise.resolve(),
+
   /** Cancels every run, ends all sessions server-side and drops the local connection. */
   emergencyHalt: (): Promise<void> =>
     isTauri() ? invoke<void>("emergency_halt") : Promise.resolve(),
@@ -82,6 +96,7 @@ export async function bindEvents(): Promise<() => void> {
     listen<StdoutEvent>("agent://stdout", (e) => onStdout(e.payload)),
     listen<StateTransitionEvent>("agent://state-transition", (e) => onStateTransition(e.payload)),
     listen<McpServerStatusEvent>("mcp://server-status", (e) => onMcpStatus(e.payload)),
+    listen<{ state: string }>("api://health", (e) => onApiHealth(e.payload.state)),
     listen<RunSummary[]>("run://list", (e) => onRunList(e.payload)),
     listen<PendingApproval[]>("approval://pending", (e) => onApprovalsPending(e.payload)),
     listen<SystemStatsEvent>("system://stats", (e) => useSystemStore.getState().pushStats(e.payload)),

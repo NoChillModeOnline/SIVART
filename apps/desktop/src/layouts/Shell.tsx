@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { Group, Panel, Separator } from "react-resizable-panels";
+import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { ShortcutsDialog } from "../components/ShortcutsDialog";
+import { cyclePane, isTyping } from "../lib/panes";
+import { useNarrow } from "../lib/useNarrow";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { RunDialog } from "../components/RunDialog";
 import { RunsPanel } from "../components/center/RunsPanel";
@@ -13,6 +16,7 @@ import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { LeftPane } from "../components/left/LeftPane";
 import { PipelineCanvas } from "../components/pipeline/PipelineCanvas";
 import { RightPane } from "../components/right/RightPane";
+import { Badge } from "../components/ui/badge";
 import { Frame } from "../components/ui/frame";
 import { createDoubleTap, haltAll } from "../lib/halt";
 import { useConnectionStore } from "../store/useConnectionStore";
@@ -28,7 +32,19 @@ const VGutter = () => <Separator className="h-2 rounded transition-colors hover:
 
 export function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [leftOpen, setLeftOpen] = useState(true);
+  const narrow = useNarrow();
+  const leftPref = useUiStore((s) => s.leftOpen);
+  const toggleLeft = useUiStore((s) => s.toggleLeft);
+  const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
+  // A narrow window folds the context column away and hides the right column.
+  const leftOpen = leftPref && !narrow;
+  const showRight = !narrow;
+  const rootIds = [leftOpen ? "left" : null, "center", showRight ? "right" : null].filter((x): x is string => x !== null);
+  // Panel sizes are remembered per layout shape (which columns are showing).
+  const root = useDefaultLayout({ id: `sivart-root-${rootIds.join("-")}`, panelIds: rootIds });
+  const centerLayout = useDefaultLayout({ id: "sivart-center", panelIds: ["surface", "terminal"] });
+  const surfaceLayout = useDefaultLayout({ id: "sivart-surface", panelIds: ["canvas", "diff"] });
+  const rightLayout = useDefaultLayout({ id: "sivart-right", panelIds: ["dag", "agents"] });
   const bottomTab = useUiStore((s) => s.bottomTab);
   const setBottomTab = useUiStore((s) => s.setBottomTab);
   const connectOpen = useConnectionStore((s) => s.dialogOpen);
@@ -42,11 +58,17 @@ export function Shell() {
         setPaletteOpen((open) => !open);
       } else if (e.key === "Escape" && !e.repeat) {
         onEsc(e.timeStamp);
+      } else if (e.key === "F6") {
+        e.preventDefault();
+        cyclePane(e.shiftKey ? -1 : 1);
+      } else if (e.key === "?" && !isTyping(e.target) && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShortcutsOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [setShortcutsOpen]);
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">
@@ -54,11 +76,18 @@ export function Shell() {
       <div className="flex min-h-0 flex-1 gap-1">
         <IconRail
           leftOpen={leftOpen}
-          onToggleLeft={() => setLeftOpen((v) => !v)}
+          leftDisabled={narrow}
+          onToggleLeft={toggleLeft}
           onPalette={() => setPaletteOpen(true)}
           onConnect={() => setConnectOpen(true)}
         />
-        <Group orientation="horizontal" className="min-h-0 flex-1">
+        <Group
+          orientation="horizontal"
+          className="min-h-0 flex-1"
+          id={`sivart-root-${rootIds.join("-")}`}
+          defaultLayout={root.defaultLayout}
+          onLayoutChanged={root.onLayoutChanged}
+        >
           {leftOpen && (
             <>
               <Panel id="left" defaultSize="20%" minSize="14%" maxSize="32%">
@@ -68,9 +97,9 @@ export function Shell() {
             </>
           )}
           <Panel id="center" minSize="30%">
-            <Group orientation="vertical">
+            <Group orientation="vertical" id="sivart-center" defaultLayout={centerLayout.defaultLayout} onLayoutChanged={centerLayout.onLayoutChanged}>
               <Panel id="surface" defaultSize="66%" minSize="25%">
-                <Group orientation="horizontal">
+                <Group orientation="horizontal" id="sivart-surface" defaultLayout={surfaceLayout.defaultLayout} onLayoutChanged={surfaceLayout.onLayoutChanged}>
                   <Panel id="canvas" defaultSize="50%" minSize="20%">
                     <Frame title="Artifact canvas">
                       <ArtifactCanvas />
@@ -98,7 +127,7 @@ export function Shell() {
                           onClick={() => setBottomTab(t)}
                           className={cn(
                             "rounded px-2 py-0.5 capitalize",
-                            bottomTab === t ? "bg-zinc-800 text-zinc-100" : "text-zinc-500 hover:text-zinc-200",
+                            bottomTab === t ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-100",
                           )}
                         >
                           {t}
@@ -116,11 +145,20 @@ export function Shell() {
               </Panel>
             </Group>
           </Panel>
+          {showRight && (
+            <>
           <HGutter />
           <Panel id="right" defaultSize="24%" minSize="16%" maxSize="40%">
-            <Group orientation="vertical">
+            <Group orientation="vertical" id="sivart-right" defaultLayout={rightLayout.defaultLayout} onLayoutChanged={rightLayout.onLayoutChanged}>
               <Panel id="dag" defaultSize="68%" minSize="25%">
-                <Frame title="DAG pipeline">
+                <Frame
+                  title="DAG pipeline"
+                  actions={
+                    <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
+                      derived
+                    </Badge>
+                  }
+                >
                   <PipelineCanvas />
                 </Frame>
               </Panel>
@@ -132,11 +170,14 @@ export function Shell() {
               </Panel>
             </Group>
           </Panel>
+            </>
+          )}
         </Group>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
       <RunDialog />
+      <ShortcutsDialog />
       <ApprovalModal />
       <Toaster />
     </div>

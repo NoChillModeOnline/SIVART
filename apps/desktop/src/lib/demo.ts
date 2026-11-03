@@ -3,6 +3,8 @@ import { STAGES } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
+import { DEMO_ARTIFACTS } from "./demoArtifacts";
+import { useArtifactStore } from "../store/useArtifactStore";
 import { useSystemStore } from "../store/useSystemStore";
 
 /** Simulated feed for running the UI outside Tauri. Never started inside the native shell. */
@@ -55,6 +57,8 @@ export function startDemo(): () => void {
   }, 1000);
   timers.push(statsTimer);
   onStdout({ run_id: runId, stream: "stdout", text: "[demo] simulated feed, not connected to the API\r\n" });
+
+  useArtifactStore.getState().setPayloads(DEMO_ARTIFACTS);
 
   // Runs list: an empty first list (history), then a succeeded and a failed run appear.
   const run = (id: string, status: string, error: string | null) => ({

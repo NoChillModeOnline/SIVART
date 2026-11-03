@@ -83,6 +83,11 @@ pub struct StateTransitionEvent {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct HealthEvent {
+    pub state: &'static str,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct McpTool {
     pub name: String,
     pub description: String,

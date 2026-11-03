@@ -3,8 +3,64 @@
 @import "@xyflow/react/dist/style.css";
 @config "../tailwind.config.js";
 
-:root {
+/* ---- Themes -------------------------------------------------------------------------------
+   Components use the token classes (canvas, pane, line, scanner...) and Tailwind's zinc scale.
+   Tailwind v4 emits the zinc scale as CSS variables, so a theme only has to redefine variables. */
+
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
+  --c-canvas: #09090b;
+  --c-pane: #18181b;
+  --c-line: #27272a;
+  --c-text: #e4e4e7;
+  --c-scanner: #06b6d4;
+  --c-planner: #8b5cf6;
+  --c-worker: #f59e0b;
+  --c-auditor: #10b981;
+  --c-fault: #ef4444;
+}
+
+/* Dark, with stronger borders and brighter secondary text. */
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --c-canvas: #000000;
+  --c-pane: #0a0a0a;
+  --c-line: #71717a;
+  --c-text: #ffffff;
+  --c-scanner: #22d3ee;
+  --c-planner: #a78bfa;
+  --c-worker: #fbbf24;
+  --c-auditor: #34d399;
+  --c-fault: #f87171;
+  --color-zinc-300: #ffffff;
+  --color-zinc-400: #e4e4e7;
+  --color-zinc-500: #d4d4d8;
+  --color-zinc-600: #a1a1aa;
+  --color-zinc-800: #27272a;
+}
+
+/* Light: the zinc scale is inverted, accents are darkened to stay readable on white. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --c-canvas: #f4f4f5;
+  --c-pane: #ffffff;
+  --c-line: #d4d4d8;
+  --c-text: #18181b;
+  --c-scanner: #0e7490;
+  --c-planner: #6d28d9;
+  --c-worker: #b45309;
+  --c-auditor: #047857;
+  --c-fault: #b91c1c;
+  --color-zinc-100: #18181b;
+  --color-zinc-200: #27272a;
+  --color-zinc-300: #3f3f46;
+  --color-zinc-400: #52525b;
+  --color-zinc-500: #71717a;
+  --color-zinc-600: #a1a1aa;
+  --color-zinc-700: #d4d4d8;
+  --color-zinc-800: #e4e4e7;
+  --color-zinc-900: #f4f4f5;
 }
 
 html,
@@ -15,8 +71,8 @@ body,
 }
 
 body {
-  background: var(--color-canvas);
-  color: #e4e4e7;
+  background: var(--c-canvas);
+  color: var(--c-text);
   font-family: system-ui, sans-serif;
   font-size: 13px;
   overflow: hidden;
@@ -45,13 +101,25 @@ body {
   animation: node-sweep 1.2s ease-in-out infinite;
 }
 
+/* Respect the OS setting: no animation or transitions at all. */
 @media (prefers-reduced-motion: reduce) {
-  .edge-stream,
-  .node-sweep {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
 .react-flow {
-  --xy-background-color: var(--color-canvas);
+  --xy-background-color: var(--c-canvas);
+}
+
+/* Visible keyboard focus everywhere, including panes reached with F6. */
+:focus-visible {
+  outline: 2px solid var(--c-scanner);
+  outline-offset: 2px;
+}
+[data-pane]:focus-visible {
+  outline-offset: -2px;
 }

@@ -71,7 +71,7 @@ export function RunDialog() {
     setError(null);
     try {
       const handle = await ipc.spawnSubagent({ skill_id: skill.name, input });
-      pushChunk({ stream: "stdout", text: `[run] started ${skill.name} (${handle.run_id.slice(0, 8)})\r\n` });
+      pushChunk({ run_id: handle.run_id, stream: "stdout", text: `[run] started ${skill.name} (${handle.run_id.slice(0, 8)})\r\n` });
       const path = fields.find((f) => isPath(f.name));
       const given = path === undefined ? undefined : input[path.name];
       if (typeof given === "string") setProjectPath(given);
@@ -94,7 +94,7 @@ export function RunDialog() {
             Runs a registered skill through the API. The API checks the input and the path.
           </Dialog.Description>
           {skills.length === 0 ? (
-            <p className="mt-3 text-xs text-zinc-500" role="note">
+            <p className="mt-3 text-xs text-zinc-400" role="note">
               No skills yet. Connect to the API first.
             </p>
           ) : (
@@ -117,7 +117,7 @@ export function RunDialog() {
                   ))}
                 </select>
               </label>
-              {skill !== undefined && <p className="text-xs text-zinc-500">{skill.description}</p>}
+              {skill !== undefined && <p className="text-xs text-zinc-400">{skill.description}</p>}
               {fields.map((f) => (
                 <label key={f.name} className="block text-xs">
                   <span className="text-zinc-400">

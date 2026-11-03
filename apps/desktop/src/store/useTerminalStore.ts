@@ -1,31 +1,43 @@
 import { create } from "zustand";
-import type { StdoutEvent } from "../lib/types";
 
 /**
  * High-rate stdout/stderr must not go through React state: every chunk would re-render. Chunks go
- * into a plain queue; the terminal drains it once per animation frame. Zustand state only carries a
- * cheap counter for UI badges, bumped at most once per frame.
+ * into a plain history array plus a "not yet written" queue; the terminal drains the queue once per
+ * animation frame. Zustand state only carries cheap counters and the list of run ids seen.
  */
 
-export type TermChunk = Pick<StdoutEvent, "stream" | "text">;
+export interface TermChunk {
+  run_id: string;
+  stream: "stdout" | "stderr";
+  text: string;
+  /** Epoch milliseconds when it arrived. */
+  at: number;
+}
 
-const MAX_QUEUE = 5_000; // drop the oldest beyond this if nothing is draining
+const MAX_HISTORY = 5_000; // oldest chunks fall off beyond this
+let history: TermChunk[] = [];
 let queue: TermChunk[] = [];
 let listener: (() => void) | null = null;
 let scheduled = false;
+let pendingBump = 0;
 
 interface TerminalState {
   /** Total chunks ever received; changes at most once per frame. */
   received: number;
+  /** Run ids that have produced output, oldest first, for the filter. */
+  runIds: string[];
   bump: (n: number) => void;
+  addRunId: (id: string) => void;
+  resetRunIds: () => void;
 }
 
 export const useTerminalStore = create<TerminalState>((set) => ({
   received: 0,
+  runIds: [],
   bump: (n) => set((s) => ({ received: s.received + n })),
+  addRunId: (id) => set((s) => (s.runIds.includes(id) ? s : { runIds: [...s.runIds, id].slice(-20) })),
+  resetRunIds: () => set({ runIds: [] }),
 }));
-
-let pendingBump = 0;
 
 function flushSoon(): void {
   if (scheduled) return;
@@ -42,18 +54,34 @@ function flushSoon(): void {
   else setTimeout(run, 16);
 }
 
-export function pushChunk(chunk: TermChunk): void {
-  queue.push(chunk);
-  if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE);
+export function pushChunk(chunk: Omit<TermChunk, "at"> & { at?: number }): void {
+  const full: TermChunk = { ...chunk, at: chunk.at ?? Date.now() };
+  history.push(full);
+  if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+  queue.push(full);
+  if (queue.length > MAX_HISTORY) queue = queue.slice(-MAX_HISTORY);
+  if (!useTerminalStore.getState().runIds.includes(full.run_id)) {
+    useTerminalStore.getState().addRunId(full.run_id);
+  }
   pendingBump += 1;
   flushSoon();
 }
 
-/** Take everything queued so far. */
+/** Take everything not yet written. */
 export function drainChunks(): TermChunk[] {
   const out = queue;
   queue = [];
   return out;
+}
+
+export function historySnapshot(): TermChunk[] {
+  return history;
+}
+
+export function clearHistory(): void {
+  history = [];
+  queue = [];
+  useTerminalStore.getState().resetRunIds();
 }
 
 /** One consumer (the terminal view). Returns an unsubscribe function. */
@@ -66,6 +94,38 @@ export function onChunks(fn: () => void): () => void {
 }
 
 export function resetTerminalQueue(): void {
+  history = [];
   queue = [];
   pendingBump = 0;
+  useTerminalStore.getState().resetRunIds();
+}
+
+// ---- Presentation (pure, so it can be tested) -----------------------------------------------
+
+export const ALL_RUNS = "all";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+export function clock(ms: number): string {
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** The text a chunk shows: stderr in crimson, an optional [HH:MM:SS] prefix. */
+export function formatChunk(c: TermChunk, timestamps: boolean): string {
+  const body = timestamps ? `[${clock(c.at)}] ${c.text}` : c.text;
+  return c.stream === "stderr" ? `\x1b[31m${body}\x1b[0m` : body;
+}
+
+export function visibleChunks(chunks: TermChunk[], runFilter: string): TermChunk[] {
+  return runFilter === ALL_RUNS ? chunks : chunks.filter((c) => c.run_id === runFilter);
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;]*m/g;
+
+/** Plain text of what is shown, for the clipboard. */
+export function plainText(chunks: TermChunk[], runFilter: string, timestamps: boolean): string {
+  return visibleChunks(chunks, runFilter)
+    .map((c) => formatChunk(c, timestamps).replace(ANSI, "").replaceAll("\r\n", "\n"))
+    .join("");
 }

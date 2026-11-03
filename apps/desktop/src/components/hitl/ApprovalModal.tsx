@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Switch from "@radix-ui/react-switch";
 import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
+import { formatCountdown, summarize, useCountdown } from "../../lib/approvals";
 import { ipc } from "../../lib/ipc";
 import type { RiskGrade } from "../../lib/types";
 import { cn } from "../../lib/utils";
@@ -21,9 +22,15 @@ export function ApprovalModal() {
   const trust = useApprovalStore((s) => s.trust);
   const [bypass, setBypass] = useState(false);
   const [failed, setFailed] = useState(false);
+  const modalOpen = useApprovalStore((s) => s.modalOpen);
+  const setModalOpen = useApprovalStore((s) => s.setModalOpen);
+  const pending = useApprovalStore((s) => s.queue.length);
+  const left = useCountdown(request?.expiresAt);
 
-  if (request === undefined) return null;
+  if (request === undefined || !modalOpen) return null;
   const bypassAllowed = canBypass(request);
+  const expired = left !== null && left <= 0;
+  const summary = summarize(request);
 
   const decide = async (approve: boolean) => {
     try {
@@ -53,7 +60,20 @@ export function ApprovalModal() {
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-zinc-400">
             Nothing runs until you decide. Kind: {request.kind}.
+            {pending > 1 && ` ${pending - 1} more waiting.`}
           </Dialog.Description>
+
+          <p className="mt-3 text-sm" data-testid="approval-summary">
+            {summary.headline}
+          </p>
+          {summary.fields.length > 0 && (
+            <p className="mt-1 text-xs text-zinc-400">With: {summary.fields.join(", ")}</p>
+          )}
+          {left !== null && (
+            <p className={cn("mt-1 text-xs", left < 60 ? "text-fault" : "text-zinc-400")} data-testid="approval-expiry">
+              {expired ? "Expired: the API will refuse a decision." : `Expires in ${formatCountdown(left)}`}
+            </p>
+          )}
 
           <div className="mt-3 flex items-center gap-2 text-xs">
             Risk
@@ -89,7 +109,7 @@ export function ApprovalModal() {
               <Switch.Thumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-white transition-transform data-[state=checked]:translate-x-4" />
             </Switch.Root>
             Skip prompts for low-risk {request.kind} this session
-            {!bypassAllowed && <span className="text-zinc-500">(not available for {request.risk} risk)</span>}
+            {!bypassAllowed && <span className="text-zinc-400">(not available for {request.risk} risk)</span>}
           </label>
 
           {failed && (
@@ -99,10 +119,13 @@ export function ApprovalModal() {
           )}
 
           <div className="mt-4 flex justify-end gap-2">
+            <Button variant="ghost" className="mr-auto" onClick={() => setModalOpen(false)}>
+              Decide later
+            </Button>
             <Button variant="danger" onClick={() => void decide(false)}>
               Deny
             </Button>
-            <Button variant="primary" onClick={() => void decide(true)}>
+            <Button variant="primary" disabled={expired} onClick={() => void decide(true)}>
               Approve
             </Button>
           </div>
