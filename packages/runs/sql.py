@@ -31,8 +31,23 @@ class SqlRunStore:
 
     async def create(self, run: NewRun) -> RunRecord:
         values = {**run.model_dump(), "status": RunStatus.QUEUED.value}
+        queued = RunEvent(
+            run_id=run.id,
+            seq=1,
+            kind=EventKind.STATUS,
+            source=EventSource.SYSTEM,
+            payload={"status": "queued"},
+            at=run.created_at,
+        )
+        event_values = {
+            **queued.model_dump(),
+            "kind": queued.kind.value,
+            "source": EventSource.SYSTEM.value,
+        }
+        # One transaction: a worker that claims the run at once cannot append 'running' as seq 1.
         async with self._engine.begin() as connection:
             await connection.execute(insert(runs_table).values(**values))
+            await connection.execute(insert(run_events_table).values(**event_values))
         return RunRecord(**run.model_dump(), status=RunStatus.QUEUED)
 
     async def get(self, run_id: UUID) -> RunRecord | None:

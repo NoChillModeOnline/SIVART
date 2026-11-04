@@ -234,3 +234,18 @@ def test_git_never_inherits_this_processs_stdin(
 
     assert seen, "git was never called"
     assert all(stdin is subprocess.DEVNULL for stdin in seen)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("user.name", "A"), ("user.email", "a@example.invalid")]
+)
+def test_user_identity_settings_are_accepted(repo: Path, key: str, value: str) -> None:
+    _git(repo, "config", key, value)
+    assert collect_facts(repo).branch == "main"
+
+
+def test_a_nested_user_key_is_still_refused(repo: Path) -> None:
+    _git(repo, "config", "user.x.program", "evil")
+    with pytest.raises(CollectorError) as caught:
+        collect_facts(repo)
+    assert caught.value.reason == "unsafe_repo_config"

@@ -24,8 +24,7 @@ _SAFE_CONFIG_KEY = re.compile(
     r"|remote\..+\.(url|fetch|pushurl|tagopt|prune)"
     r"|branch\..+\.(remote|merge|rebase|description|pushremote)"
     r"|branch\.(autosetupmerge|autosetuprebase)"
-    r"|(push|pull|fetch|gc|maintenance|color|advice|merge|rebase|rerere|status|init|user)\.[^.]+"
-    r"|user\.(name|email))$",
+    r"|(push|pull|fetch|gc|maintenance|color|advice|merge|rebase|rerere|status|init|user)\.[^.]+)$",
     re.IGNORECASE,
 )
 
