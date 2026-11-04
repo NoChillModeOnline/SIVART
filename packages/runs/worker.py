@@ -47,19 +47,29 @@ async def _serve(
     stop: asyncio.Event,
     poll_seconds: float,
 ) -> None:
+    needs_recovery = False
     try:
         recovered = await service.recover_orphans()
         if recovered:
             log.warning("worker.recovered_orphans", count=recovered)
-    except Exception as exc:  # retried on the next start; the loop must still serve
+    except Exception as exc:  # retried on the next pass; the loop must still serve
         log.error("worker.recovery_failed", error_type=type(exc).__name__)
+        needs_recovery = True
     while not stop.is_set():
         try:
+            if needs_recovery:
+                # Idle and holding the lock, so anything still started lost its executor to the
+                # failure that set the flag (a run whose own failure could not be recorded).
+                recovered = await service.recover_orphans()
+                needs_recovery = False
+                if recovered:
+                    log.warning("worker.recovered_orphans", count=recovered)
             run = await store.claim_next(clock())
             if run is not None:
                 await service.execute(run)
                 continue
         except Exception as exc:  # boundary: log the type only, then back off
             log.error("worker.iteration_failed", error_type=type(exc).__name__)
+            needs_recovery = True
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=poll_seconds)

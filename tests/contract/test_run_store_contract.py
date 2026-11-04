@@ -99,11 +99,30 @@ async def test_events_get_increasing_per_run_sequence_numbers(store: RunStore) -
     other = await store.append_event(
         b.id, kind=EventKind.COMMENTARY, source=EventSource.MODEL, payload={}, at=NOW
     )
-    assert other.seq == 1
-    assert [e.seq for e in await store.events_after(a.id)] == [1, 2, 3]
-    assert [e.payload["t"] for e in await store.events_after(a.id, after_seq=1)] == ["two", "three"]
-    assert await store.events_after(a.id, after_seq=3) == []
+    assert other.seq == 2  # create already wrote seq 1 ('queued')
+    assert [e.seq for e in await store.events_after(a.id)] == [1, 2, 3, 4]
+    assert [e.payload.get("t") for e in await store.events_after(a.id, after_seq=2)] == [
+        "two",
+        "three",
+    ]
+    assert await store.events_after(a.id, after_seq=4) == []
     assert len(await store.events_after(a.id, limit=2)) == 2
+
+
+async def test_create_records_queued_as_the_first_event_before_any_claim(store: RunStore) -> None:
+    created = await store.create(new_run())
+    claimed = await store.claim_next(NOW)  # a worker claims straight away
+    assert claimed is not None
+    running = await store.append_event(
+        created.id,
+        kind=EventKind.STATUS,
+        source=EventSource.SYSTEM,
+        payload={"status": "running"},
+        at=NOW,
+    )
+    events = await store.events_after(created.id)
+    assert [(e.seq, e.payload["status"]) for e in events] == [(1, "queued"), (2, "running")]
+    assert running.seq == 2
 
 
 async def _running(store: RunStore) -> UUID:

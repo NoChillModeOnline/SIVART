@@ -1,10 +1,12 @@
 import asyncio
 import subprocess
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+from pydantic import BaseModel, ConfigDict
 
 from packages.runs.memory import InMemoryRunStore
 from packages.runs.models import EventKind, NewRun, RunRecord, RunStatus
@@ -12,7 +14,9 @@ from packages.runs.service import RunService
 from packages.runs.worker import run_worker
 from packages.runtime.router import Selection
 from packages.skills import project_status
-from packages.skills.registry import SkillRegistry
+from packages.skills.manifest import SkillManifest
+from packages.skills.registry import SkillContext, SkillRegistry
+from packages.tools.registry import RiskTier
 from tests.fakes import FakeProvider
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -45,9 +49,14 @@ def _service(tmp_path: Path, repo: Path, store: InMemoryRunStore) -> RunService:
     )
 
 
-async def _wait_for(store: InMemoryRunStore, run_id: UUID, status: RunStatus) -> None:
+async def _wait_for(
+    store: InMemoryRunStore,
+    run_id: UUID,
+    status: RunStatus,
+    get: Callable[[UUID], Awaitable[RunRecord | None]] | None = None,
+) -> None:
     for _ in range(1000):  # bounded: at most about 10 seconds
-        run = await store.get(run_id)
+        run = await (get or store.get)(run_id)
         if run is not None and run.status is status:
             return
         await asyncio.sleep(0.01)
@@ -196,3 +205,92 @@ async def test_the_lock_is_released_when_the_worker_stops(tmp_path: Path, repo: 
     release = await store.acquire_worker_lock()
     assert release is not None
     await release()
+
+
+class _Empty(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Out(BaseModel):
+    ok: bool = True
+
+
+async def test_a_database_blip_mid_run_does_not_leave_the_run_stuck(
+    tmp_path: Path, repo: Path
+) -> None:
+    store = InMemoryRunStore()
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def block(args: BaseModel, ctx: SkillContext) -> BaseModel:
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        finally:
+            stopped.set()
+        return _Out()
+
+    registry = SkillRegistry()
+    project_status.register(registry)
+    registry.register(
+        SkillManifest(
+            id="blocker",
+            version="1.0.0",
+            description="d",
+            input_model=_Empty,
+            output_model=_Out,
+            risk_tier=RiskTier.READ,
+            approval_required=False,
+            timeout_seconds=30,
+        ),
+        block,
+    )
+
+    async def select() -> Selection:
+        return Selection(FakeProvider(["ok"]), "test_selection")
+
+    service = RunService(
+        store=store,
+        registry=registry,
+        roots=(repo,),
+        artifact_root=tmp_path / "artifacts",
+        clock=lambda: NOW,
+        select_provider=select,
+        poll_seconds=0.01,
+    )
+    cancelling = await service.start("blocker", {}, requested_by="owner")
+    real_get, real_append = store.get, store.append_event
+    outage = {"gets": 1, "appends": 1}  # the poll fails once, then so does the failure record
+
+    async def flaky_get(run_id: UUID) -> RunRecord | None:  # mirrors RunStore.get
+        if started.is_set() and outage["gets"]:
+            outage["gets"] -= 1
+            raise ConnectionError("database restarting")
+        return await real_get(run_id)
+
+    async def flaky_append(run_id: UUID, **kwargs: object) -> object:
+        if started.is_set() and not outage["gets"] and outage["appends"]:
+            outage["appends"] -= 1
+            raise ConnectionError("database restarting")
+        return await real_append(run_id, **kwargs)  # type: ignore[arg-type]
+
+    store.get = flaky_get  # type: ignore[method-assign]
+    store.append_event = flaky_append  # type: ignore[method-assign]
+    stop = asyncio.Event()
+    worker = asyncio.create_task(
+        run_worker(store=store, service=service, clock=lambda: NOW, stop=stop, poll_seconds=0.01)
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await store.request_cancel(cancelling.id, NOW)  # a cancel racing the outage
+        await _wait_for(store, cancelling.id, RunStatus.FAILED, real_get)
+
+        assert stopped.is_set()
+        failed = await real_get(cancelling.id)
+        assert failed is not None
+        assert failed.error_type == "WorkerRestarted"  # recovered by the idle worker, not stuck
+        follow_up = await service.start("project-status", {"root": str(repo)}, requested_by="owner")
+        await _wait_for(store, follow_up.id, RunStatus.SUCCEEDED, real_get)  # and it keeps serving
+    finally:
+        stop.set()
+        await asyncio.wait_for(worker, timeout=5)
