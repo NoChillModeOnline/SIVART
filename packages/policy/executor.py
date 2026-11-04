@@ -77,16 +77,22 @@ class Executor:
         if not self._claim(action, now):
             return await self._reject(action, "replayed_action")
 
+        handler_called: list[bool] = []
         try:
-            return await self._run(action, handler)
-        except BaseException:  # incl. cancellation: the approval is spent, so say it did not finish
-            if action.request_id is not None and self._on_abort is not None:
+            return await self._run(action, handler, handler_called)
+        except BaseException:  # incl. cancellation
+            # Free the approval only if nothing ran. Once the handler was called its effect is
+            # unknown (an email may be sent), so the approval stays spent, not open to a retry.
+            if not handler_called and action.request_id is not None and self._on_abort is not None:
                 await asyncio.shield(self._on_abort(action.request_id))
             raise
 
-    async def _run(self, action: AuthorizedAction, handler: ToolHandler) -> ExecutionResult:
+    async def _run(
+        self, action: AuthorizedAction, handler: ToolHandler, handler_called: list[bool]
+    ) -> ExecutionResult:
         arguments = action.call.spec.args_model.model_validate(action.call.arguments)
         await self._audit("execution_started", action)
+        handler_called.append(True)
         try:
             output = await handler(arguments, action.call.idempotency_key)
         except Exception as exc:  # boundary: any handler error becomes a failed result

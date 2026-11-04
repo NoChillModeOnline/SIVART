@@ -102,8 +102,8 @@ them, the app reads `SIVART_APPROVED_ROOTS` (falling back to `REPO_ROOTS`) from 
 On launch the app signs in with `OWNER_API_TOKEN` from the repo's `.env`, so you do not paste it each
 time. The Rust side finds the nearest `.env` that sits beside a `pyproject.toml` (searching up from the
 working directory and the executable; `SIVART_ENV_FILE` overrides), signs in with `OWNER_API_TOKEN` and drops
-it. The only other keys it reads are non-secret: `SIVART_API_URL`, `SIVART_APPROVED_ROOTS` (falling back to
-`REPO_ROOTS`) and `SIVART_CONTEXT_FILES`. If a key appears more than once, the last non-empty value wins, as
+it. The only other keys it reads hold no credentials: `SIVART_API_URL`, `SIVART_APPROVED_ROOTS` (falling back
+to `REPO_ROOTS`) and `SIVART_CONTEXT_FILES`. If a key appears more than once, the last non-empty value wins, as
 it does for the API. The token is never sent to the web view, logged or
 returned: the UI only learns whether a token exists and the file's path. If the session later ends (an API
 restart revokes cookies) it renews itself the same way; the dialog appears only if that fails or `.env` has no

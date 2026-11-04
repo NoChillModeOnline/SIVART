@@ -145,7 +145,7 @@ def _mount_owner_api(
         handlers[OBSIDIAN_SEARCH.name] = ObsidianSearchHandler(vault)
         handlers[OBSIDIAN_READ.name] = ObsidianReadHandler(vault)
         handlers[OBSIDIAN_WRITE.name] = ObsidianWriteHandler(vault)
-    executor = Executor(handlers=handlers, sealer=sealer, audit=audit)
+    executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
     owner_id, owner_token = settings.owner_id, settings.owner_api_token
     app.include_router(
         build_approvals_router(

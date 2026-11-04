@@ -71,7 +71,8 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   spawns processes, runs a shell or writes project files; `apply_file_patch` stays refused. Keep error strings as
   reason codes, never response bodies. The Rust side may read `OWNER_API_TOKEN` from `.env` to sign in (the token never
   reaches the web view, a log or a return value) plus the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS`,
-  `REPO_ROOTS` and `SIVART_CONTEXT_FILES`; no other `.env` key is read. Check with `npm run typecheck`, `npm test`, `cargo test`.
+  `REPO_ROOTS` and `SIVART_CONTEXT_FILES`; no other `.env` key is read, and the last non-empty value of a key wins
+  (as in the API). Check with `npm run typecheck`, `npm test`, `cargo test`.
 - Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
   local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
   prompt, the tool descriptions or the model, and add a case for every real failure you find.

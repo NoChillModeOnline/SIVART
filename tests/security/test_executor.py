@@ -342,9 +342,10 @@ async def test_an_audit_failure_before_the_handler_marks_the_approval_failed(
     assert status_of(store, action) is ApprovalStatus.FAILED
 
 
-async def test_cancelling_a_running_action_marks_the_approval_failed(
+async def test_cancelling_a_running_action_leaves_the_approval_spent(
     registry: ToolRegistry, sealer: ActionSealer, audit: InMemoryAuditLog
 ) -> None:
+    """Once the handler was called its effect is unknown, so the key must stay spent."""
     gate, store, action = await approved_action(registry, sealer)
     hanging = Hanging()
     executor = Executor(
@@ -357,7 +358,7 @@ async def test_cancelling_a_running_action_marks_the_approval_failed(
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert status_of(store, action) is ApprovalStatus.FAILED
+    assert status_of(store, action) is ApprovalStatus.CONSUMED
 
 
 async def test_an_aborted_action_still_cannot_be_replayed(

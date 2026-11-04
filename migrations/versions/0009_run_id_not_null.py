@@ -21,20 +21,28 @@ depends_on: str | Sequence[str] | None = None
 
 TABLES = ("run_events", "artifacts")
 
+# Literal statements, one per table: no SQL is built from strings.
+_CHECK = {
+    "run_events": """
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM run_events WHERE run_id IS NULL) THEN
+                RAISE EXCEPTION 'run_events has rows with a NULL run_id; fix them first';
+            END IF;
+        END $$
+    """,
+    "artifacts": """
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM artifacts WHERE run_id IS NULL) THEN
+                RAISE EXCEPTION 'artifacts has rows with a NULL run_id; fix them first';
+            END IF;
+        END $$
+    """,
+}
+
 
 def upgrade() -> None:
     for table in TABLES:
-        op.execute(
-            f"""
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM {table} WHERE run_id IS NULL) THEN
-                    RAISE EXCEPTION '{table} has rows with a NULL run_id; fix them first';
-                END IF;
-            END
-            $$
-            """  # noqa: S608 - `table` comes from the constant above, never from input
-        )
+        op.execute(_CHECK[table])
         op.alter_column(table, "run_id", nullable=False)
 
 
