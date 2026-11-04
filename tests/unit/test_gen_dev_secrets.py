@@ -200,4 +200,3 @@ def test_generated_urls_use_the_ipv4_loopback_not_localhost(workspace: Path) -> 
     env = read_env(workspace / ".env")
     assert "@127.0.0.1:5432/" in env["DATABASE_URL"]
     assert "@127.0.0.1:5432/" in env["MIGRATION_DATABASE_URL"]
-    assert env["REDIS_URL"] == "redis://127.0.0.1:6379/0"

@@ -1,4 +1,4 @@
-"""Runs against real Postgres and Redis: `make services-up` locally, service containers in CI."""
+"""Runs against real Postgres: `make services-up` locally, service containers in CI."""
 
 import httpx
 import pytest
@@ -17,7 +17,7 @@ def settings(integration_settings: Settings) -> Settings:
     return integration_settings
 
 
-async def test_real_postgres_and_redis_checks_pass(settings: Settings) -> None:
+async def test_real_postgres_check_passes(settings: Settings) -> None:
     for check in build_checks(settings):
         try:
             await check.check()
@@ -25,7 +25,7 @@ async def test_real_postgres_and_redis_checks_pass(settings: Settings) -> None:
             await check.aclose()
 
 
-async def test_ready_endpoint_reports_both_services_ok(settings: Settings) -> None:
+async def test_ready_endpoint_reports_postgres_ok(settings: Settings) -> None:
     app = create_app(settings)
 
     async with app.router.lifespan_context(app):
@@ -34,7 +34,7 @@ async def test_ready_endpoint_reports_both_services_ok(settings: Settings) -> No
             response = await client.get("/health/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "checks": {"postgres": "ok", "redis": "ok"}}
+    assert response.json() == {"status": "ready", "checks": {"postgres": "ok"}}
 
 
 async def test_pgvector_extension_is_installed(settings: Settings) -> None:

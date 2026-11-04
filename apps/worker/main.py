@@ -21,7 +21,6 @@ def startup_report(settings: Settings) -> dict[str, str | bool]:
         "app": settings.app_name,
         "env": settings.app_env,
         "database_configured": settings.database_url is not None,
-        "redis_configured": settings.redis_url is not None,
         "telemetry_enabled": settings.otel_enabled,
         "repo_roots_configured": bool(settings.repo_root_paths),
     }

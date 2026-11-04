@@ -42,7 +42,6 @@ def build_values() -> dict[str, str]:
         "APP_DB_PASSWORD": app_password,
         "DATABASE_URL": _database_url(APP_DB_USER, app_password),
         "MIGRATION_DATABASE_URL": _database_url(DB_USER, owner_password),
-        "REDIS_URL": "redis://127.0.0.1:6379/0",
         "OWNER_API_TOKEN": _owner_api_token(),
         # 32 random bytes, urlsafe-base64: valid Fernet key format.
         "ENCRYPTION_MASTER_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
@@ -158,7 +157,7 @@ def create() -> int:
         print(".env already exists; not overwriting.")
         return 0
     print(f"Created .env from {template_path.relative_to(ROOT)} (values not shown, mode 600).")
-    print("Still blank: ANTHROPIC_API_KEY, DISCORD_BOT_TOKEN, DISCORD_APPLICATION_ID.")
+    print("Still blank: ANTHROPIC_API_KEY, DISCORD_BOT_TOKEN.")
     return 0
 
 

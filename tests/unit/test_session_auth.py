@@ -32,7 +32,8 @@ def make_app(
     clock: Clock, *, token: str | None = TOKEN, failures: SlidingWindowLimiter | None = None
 ) -> FastAPI:
     secret = SecretStr(token) if token else None
-    signer = SessionSigner(secret, ttl=timedelta(hours=1), clock=clock) if secret else None
+    # With no token the guard answers 503 before the signer is ever used.
+    signer = SessionSigner(secret or SecretStr("unused"), ttl=timedelta(hours=1), clock=clock)
     guard = owner_guard(secret, failures=failures, sessions=signer, allowed_hosts=HOSTS)
     protected = APIRouter(dependencies=[Depends(guard)])
 
@@ -223,3 +224,51 @@ async def test_requests_with_no_credentials_never_lock_the_client_out(clock: Clo
         for _ in range(10):
             assert (await http.get("/session")).status_code == 401
         assert (await login(http)).status_code == 200
+
+
+async def test_a_cookie_from_an_unlisted_origin_is_refused(client: httpx.AsyncClient) -> None:
+    await login(client)
+    evil = await client.get("/read", headers={"Origin": "http://evil.example"})
+    assert evil.status_code == 403
+    assert (
+        await client.get("/read", headers={"Origin": "http://localhost:5173"})
+    ).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "cookie",
+    [
+        "².9999999999.abc",  # superscript two: str.isdigit() is true, int() raises
+        "1.².abc",
+        f"{'9' * 5000}.1.abc",  # int() refuses more than 4300 digits
+        f"1.{'9' * 5000}.abc",
+        "1.2",
+        "..",
+    ],
+)
+async def test_a_malformed_cookie_is_unauthorized_never_a_server_error(
+    client: httpx.AsyncClient, cookie: str
+) -> None:
+    header = f"{SESSION_COOKIE}={cookie}".encode("latin-1", "replace")
+    response = await client.get("/read", headers=[(b"cookie", header)])
+    assert response.status_code == 401
+
+
+def test_the_signer_rejects_numbers_int_cannot_parse() -> None:
+    signer = SessionSigner(SecretStr(TOKEN), ttl=timedelta(hours=1), clock=Clock())
+    assert signer.valid(signer.issue()[0]) is True
+    assert signer.valid("².1.abc") is False
+    assert signer.valid("١٢.9.abc") is False  # Arabic-Indic digits
+    assert signer.valid(f"{'9' * 5000}.1.abc") is False
+
+
+async def test_stale_cookies_never_lock_the_owner_out(clock: Clock) -> None:
+    failures = SlidingWindowLimiter(limit=2, window_seconds=60.0)
+    transport = httpx.ASGITransport(app=make_app(clock, failures=failures))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        await login(http)
+        clock.now += timedelta(hours=2)  # the cookie has expired
+        for _ in range(5):
+            assert (await http.get("/read")).status_code == 401
+        assert (await login(http)).status_code == 200  # a real login still works
+        assert (await http.get("/read")).status_code == 200

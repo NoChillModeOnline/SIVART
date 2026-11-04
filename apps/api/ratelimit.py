@@ -14,7 +14,8 @@ class SlidingWindowLimiter:
     (every request, or only failed logins).
 
     ponytail: counters live in this process, so they reset on restart and are not shared between
-    workers. SIVART runs one owner on one uvicorn process; move them to Redis if that changes.
+    workers. SIVART runs one owner on one uvicorn process; move them to a shared store if that
+    changes.
     Past `max_keys` clients the oldest-tracked one is forgotten, which bounds memory; that is
     fine for one owner on localhost but would let a swarm of spoofed clients reset its own count.
     """

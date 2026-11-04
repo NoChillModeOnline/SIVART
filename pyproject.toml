@@ -16,10 +16,9 @@ dependencies = [
     "opentelemetry-sdk>=1.45.1",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.15.0",
-    "redis>=8.1.0",
     "sqlalchemy[asyncio]>=2.1.4",
     "structlog>=26.1.0",
-    # Windows ships no IANA timezone database; zoneinfo (Settings, Alembic) fails on "UTC" without it.
+    # Windows ships no IANA timezone database; zoneinfo (Alembic) fails on "UTC" without it.
     "tzdata ; sys_platform == 'win32'",
     "uvicorn[standard]>=0.54.0",
 ]
@@ -29,7 +28,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
-    "integration: needs the docker compose services (postgres, redis) running",
+    "integration: needs the docker compose services (postgres) running",
     "live_eval: calls a real local model; skipped unless RUN_LIVE_EVALS=1 (make evals)",
 ]
 

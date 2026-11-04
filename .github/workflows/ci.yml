@@ -81,12 +81,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U sivart -d sivart"
           --health-interval 5s --health-timeout 3s --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -98,7 +92,6 @@ jobs:
           {
             echo "DATABASE_URL=postgresql+asyncpg://sivart_app:${APP_DB_PASSWORD}@localhost:5432/sivart"
             echo "MIGRATION_DATABASE_URL=postgresql+asyncpg://sivart:${PGPASSWORD}@localhost:5432/sivart"
-            echo "REDIS_URL=redis://localhost:6379/0"
           } > .env
       - name: Enable pgvector (compose does this through scripts/db-init)
         run: psql -h localhost -U sivart -d sivart -c 'CREATE EXTENSION IF NOT EXISTS vector'
@@ -203,4 +196,3 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose config --quiet
-      - run: docker compose --profile app config --quiet

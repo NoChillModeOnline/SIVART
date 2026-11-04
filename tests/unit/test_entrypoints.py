@@ -32,7 +32,6 @@ def test_worker_report_has_flags_not_secret_values(monkeypatch: pytest.MonkeyPat
     report = startup_report(make())
 
     assert report["database_configured"] is True
-    assert report["redis_configured"] is False
     assert "hunter2" not in repr(report)
 
 
