@@ -26,7 +26,9 @@ import {
   edgeActive, packetPhase, packetPosition, pulseScale, stagePositions, statusLook, type Look,
 } from "../../lib/pipeline3d";
 import { isIdle } from "../../lib/idle";
-import { allowed, effectiveEffects, osReducedMotion, powerPreference, usePerfStore } from "../../lib/perf";
+import {
+  allowed, effectiveEffects, osReducedMotion, powerPreference, renderBudget, usePerfStore,
+} from "../../lib/perf";
 import { STAGES, type NodeStatus } from "../../lib/types";
 import { usePipelineStore } from "../../store/usePipelineStore";
 import { EmptyState } from "../ui/empty-state";
@@ -71,7 +73,8 @@ export default function Pipeline3D() {
     // Still frame (redrawn on change) when motion is off, whether by the OS or by the effects level.
     const reduced = !allowed("status", level, osReducedMotion());
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const budget = renderBudget(level);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.maxPixelRatio));
     renderer.setClearColor(0x000000, 0);
     renderer.domElement.style.cssText = "display:block;width:100%;height:100%";
     renderer.domElement.setAttribute("aria-hidden", "true");
@@ -207,7 +210,8 @@ export default function Pipeline3D() {
 
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      if (isIdle() && now - lastDraw < IDLE_FRAME_MS) return; // unfocused: about 10 fps
+      // Unfocused: about 10 fps. Below full effects: about 30 fps.
+      if (now - lastDraw < (isIdle() ? IDLE_FRAME_MS : budget.frameMs)) return;
       lastDraw = now;
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;

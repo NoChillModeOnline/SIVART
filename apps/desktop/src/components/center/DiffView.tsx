@@ -72,7 +72,7 @@ export function DiffView() {
           modified={request?.body ?? ""}
           language="json"
           theme={monacoTheme(theme)}
-          options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true, experimentalGpuAcceleration: "on" }}
+          options={{ readOnly: true, renderSideBySide: true, minimap: { enabled: false }, automaticLayout: true }}
         />
       </div>
     </div>

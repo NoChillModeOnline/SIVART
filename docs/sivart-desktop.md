@@ -115,14 +115,16 @@ the Performance dialog (gauge button in the rail, or the command palette) and ar
 The OS reduce-motion setting always wins. Every effect asks `may(feature)` (`src/lib/perf.ts`) at the moment it
 runs, so a change applies at once.
 
-- Full: starfield, pointer parallax and tilt, floor drift. Balanced: status animation only. Off: flat and still.
+- Defaults: Balanced and Default chip. Full: starfield, pointer parallax and tilt, floor drift. Balanced: status
+  animation only, and the 3D view is capped at about 30 fps with a pixel ratio of 1 (`renderBudget` in
+  `src/lib/perf.ts`). Off: flat and still.
 - Idle (window hidden, or unfocused for 4 s): the starfield stops, decorative CSS animation pauses, the 3D view
   drops to about 10 fps and the FPS probe stops. Status animation keeps its meaning.
 - The backdrop moves with `transform`/`translate` only (GPU-composited). Pointer parallax is module state, not a CSS
   variable on the root. FPS is sampled in one-second bursts every five seconds. The top bar's live numbers are
   their own component, so a sample does not re-render the bar.
-- GPU: xterm uses `@xterm/addon-webgl` (DOM renderer fallback on failure or context loss), Monaco's diff editor
-  sets `experimentalGpuAcceleration`, the window passes `--enable-gpu-rasterization --enable-zero-copy` to
+- GPU: xterm uses `@xterm/addon-webgl` (DOM renderer fallback on failure, context loss, or when the chip choice is
+  Low), Monaco's diff editor uses its default renderer (no extra WebGL context), the window passes `--enable-gpu-rasterization --enable-zero-copy` to
   WebView2, and the 3D view takes `powerPreference` from the graphics-chip choice. `--ignore-gpu-blocklist` is
   deliberately not set: it forces acceleration on drivers Chromium blocklists for bugs. To pin the whole app to the
   fast GPU, use Windows Settings, System, Display, Graphics, and set `sivart-desktop.exe` to High performance.

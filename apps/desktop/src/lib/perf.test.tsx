@@ -5,7 +5,7 @@ import { Backdrop } from "../components/ui/Backdrop";
 import { useSystemStore } from "../store/useSystemStore";
 import { isIdle, setIdle } from "./idle";
 import {
-  allowed, applyEffects, currentEffects, effectiveEffects, may, powerPreference, usePerfStore,
+  allowed, applyEffects, currentEffects, effectiveEffects, may, powerPreference, renderBudget, usePerfStore,
 } from "./perf";
 import { publishParallax } from "./useParallax";
 import { FPS_EVERY_MS, useHudSampler } from "./useHudSampler";
@@ -58,6 +58,19 @@ describe("effects levels", () => {
     expect(powerPreference("high")).toBe("high-performance");
     expect(powerPreference("default")).toBe("default");
     expect(powerPreference("low")).toBe("low-power");
+  });
+
+  it("starts balanced on the system's graphics choice when nothing is saved", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const fresh = await import("./perf");
+    expect(fresh.usePerfStore.getState()).toMatchObject({ effects: "balanced", gpu: "default", autoBattery: true });
+  });
+
+  it("only full effects get the sharp, uncapped 3D render", () => {
+    expect(renderBudget("full")).toEqual({ maxPixelRatio: 2, frameMs: 0 });
+    expect(renderBudget("balanced")).toEqual({ maxPixelRatio: 1, frameMs: 33 });
+    expect(renderBudget("off").maxPixelRatio).toBe(1);
   });
 
   it("remembers choices and mirrors the level onto the root element", () => {
