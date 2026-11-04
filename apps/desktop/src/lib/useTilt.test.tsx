@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usePerfStore } from "./perf";
 import { tiltFor, useTilt } from "./useTilt";
+
+// Tilt is a Full-effects feature; the app default is Balanced.
+beforeEach(() => usePerfStore.setState({ effects: "full", autoBattery: false }));
 
 const rect = { left: 100, top: 50, width: 200, height: 100 };
 

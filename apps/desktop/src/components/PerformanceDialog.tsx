@@ -4,13 +4,13 @@ import { cn } from "../lib/utils";
 
 const EFFECT_HELP: Record<Effects, string> = {
   full: "Starfield, pointer depth and every flourish.",
-  balanced: "Status lights and pipeline motion only. Light on the CPU.",
+  balanced: "Status lights and pipeline motion only. 3D view capped at 30 fps and standard sharpness.",
   off: "Flat and still. Lowest CPU and GPU use.",
 };
 const GPU_HELP: Record<GpuPreference, string> = {
   high: "Use the fast graphics chip for the 3D view.",
   default: "Let Windows choose.",
-  low: "Use the integrated chip. Saves battery.",
+  low: "Use the integrated chip and the plain terminal renderer. Saves battery and memory. Reopen the terminal to apply.",
 };
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

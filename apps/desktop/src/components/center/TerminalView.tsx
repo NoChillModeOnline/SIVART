@@ -3,6 +3,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { Copy, Pause, Play, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { usePerfStore } from "../../lib/perf";
 import { useThemeStore } from "../../store/useThemeStore";
 import {
   ALL_RUNS,
@@ -65,12 +66,15 @@ export function TerminalView() {
     t.loadAddon(addon);
     t.open(el);
     // GPU text rendering. Without WebGL (or after the context is lost) xterm keeps its DOM renderer.
-    try {
-      const gl = new WebglAddon();
-      gl.onContextLoss(() => gl.dispose());
-      t.loadAddon(gl);
-    } catch {
-      // no WebGL here: the DOM renderer is the fallback
+    // A "Low" GPU choice skips WebGL on purpose: the plain renderer saves a context and its memory.
+    if (usePerfStore.getState().gpu !== "low") {
+      try {
+        const gl = new WebglAddon();
+        gl.onContextLoss(() => gl.dispose());
+        t.loadAddon(gl);
+      } catch {
+        // no WebGL here: the DOM renderer is the fallback
+      }
     }
     const refit = () => {
       try {

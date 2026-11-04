@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usePerfStore } from "../../lib/perf";
 import { initialNodes, usePipelineStore } from "../../store/usePipelineStore";
 import { useUiStore } from "../../store/useUiStore";
 import { DagViewSwitch } from "./DagViewSwitch";
@@ -80,6 +81,24 @@ describe("Pipeline3D", () => {
     act(() => usePipelineStore.getState().setStatus("AUDITOR", "blocked_for_approval"));
     runFrame(300);
     expect(screen.getByTestId("label-AUDITOR")).toHaveTextContent("AUDITOR · blocked for approval");
+  });
+
+  it("draws every frame at full effects but caps the rate at balanced", () => {
+    usePerfStore.setState({ effects: "full", autoBattery: false });
+    const { unmount } = render(<Pipeline3D />);
+    runFrame(100);
+    runFrame(110);
+    expect(gl.made[0]?.renders).toBe(2);
+    unmount();
+
+    gl.made.length = 0;
+    usePerfStore.setState({ effects: "balanced" });
+    render(<Pipeline3D />);
+    runFrame(100);
+    runFrame(110); // 10 ms later: under the 30 fps cap, skipped
+    expect(gl.made[0]?.renders).toBe(1);
+    runFrame(140);
+    expect(gl.made[0]?.renders).toBe(2);
   });
 
   it("keeps animating while the pointer moves over it", () => {

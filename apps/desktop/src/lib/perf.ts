@@ -43,7 +43,7 @@ interface Saved {
   gpu: GpuPreference;
   autoBattery: boolean;
 }
-const DEFAULTS: Saved = { effects: "full", gpu: "high", autoBattery: true };
+const DEFAULTS: Saved = { effects: "balanced", gpu: "default", autoBattery: true };
 
 function read(): Saved {
   try {
@@ -117,6 +117,11 @@ export const may = (feature: Feature): boolean => allowed(feature, currentEffect
 /** WebGL powerPreference for a saved GPU choice. */
 export function powerPreference(gpu: GpuPreference): "high-performance" | "default" | "low-power" {
   return gpu === "high" ? "high-performance" : gpu === "low" ? "low-power" : "default";
+}
+
+/** 3D render cost per level: sharpness (pixel ratio cap) and the minimum ms between frames (0 = every frame). */
+export function renderBudget(level: Effects): { maxPixelRatio: number; frameMs: number } {
+  return level === "full" ? { maxPixelRatio: 2, frameMs: 0 } : { maxPixelRatio: 1, frameMs: 33 };
 }
 
 /** Mirror the effective level onto the root element so CSS can switch decorative layers off. */
