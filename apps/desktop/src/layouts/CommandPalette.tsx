@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { Autonomy } from "../lib/types";
 import { haltAll } from "../lib/halt";
 import { EFFECTS, usePerfStore } from "../lib/perf";
+import { speechSupported, useVoiceStore } from "../lib/speech";
 import { useAgentStore } from "../store/useAgentStore";
 import { THEMES, THEME_LABEL, useThemeStore } from "../store/useThemeStore";
 import { useUiStore } from "../store/useUiStore";
@@ -26,6 +27,8 @@ export function CommandPalette({
   const toggleLeft = useUiStore((s) => s.toggleLeft);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const autoRead = useVoiceStore((s) => s.autoRead);
+  const setAutoRead = useVoiceStore((s) => s.setAutoRead);
   const setEffects = usePerfStore((s) => s.setEffects);
   const setPerfOpen = usePerfStore((s) => s.setDialogOpen);
 
@@ -39,6 +42,9 @@ export function CommandPalette({
       { id: "run", label: "Start a run", run: () => setRunOpen(true) },
       { id: "left", label: "Toggle context pane", run: toggleLeft },
       { id: "keys", label: "Show keyboard shortcuts", run: () => setShortcutsOpen(true) },
+      ...(speechSupported()
+        ? [{ id: "read-aloud", label: `Read reports aloud: ${autoRead ? "turn off" : "turn on"}`, run: () => setAutoRead(!autoRead) }]
+        : []),
       ...THEMES.map((t): Command => ({ id: `theme-${t}`, label: `Theme: ${THEME_LABEL[t]}`, run: () => setTheme(t) })),
       { id: "perf", label: "Performance settings", run: () => setPerfOpen(true) },
       ...EFFECTS.map((e): Command => ({ id: `fx-${e}`, label: `Effects: ${e.charAt(0).toUpperCase()}${e.slice(1)}`, run: () => setEffects(e) })),
@@ -47,7 +53,7 @@ export function CommandPalette({
       level("full", "Full"),
       { id: "halt", label: "Halt all agents", run: () => void haltAll() },
     ];
-  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme, setEffects, setPerfOpen]);
+  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme, setEffects, setPerfOpen, autoRead, setAutoRead]);
 
   const shown = commands.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 

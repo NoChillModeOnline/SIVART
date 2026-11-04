@@ -1,4 +1,4 @@
-import { ListChecks, RotateCcw } from "lucide-react";
+import { ListChecks, RotateCcw, Square, Volume2 } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { useEffect, useState } from "react";
 import { ipc } from "../../lib/ipc";
@@ -7,6 +7,7 @@ import type { RunReport, RunSummary } from "../../lib/types";
 import { cn, formatDuration } from "../../lib/utils";
 import { useRunsStore } from "../../store/useRunsStore";
 import { useToastStore } from "../../store/useToastStore";
+import { speak, speechSupported, stopSpeaking, useVoiceStore } from "../../lib/speech";
 import { Button } from "../ui/button";
 
 const STATUS_TONE: Record<string, string> = {
@@ -35,6 +36,7 @@ export function RunsPanel() {
   const push = useToastStore((s) => s.push);
   const [report, setReport] = useState<RunReport | null>(null);
   const [reportError, setReportError] = useState(false);
+  const speaking = useVoiceStore((s) => s.speaking);
 
   const selected = runs.find((r) => r.id === selectedId) ?? null;
   const finished = selected !== null && ["succeeded", "failed", "cancelled"].includes(selected.status);
@@ -55,6 +57,13 @@ export function RunsPanel() {
       live = false;
     };
   }, [selected?.id, finished]); // keyed on the id and finish state on purpose: a poll replaces `selected` every 2 s
+
+  // Reading aloud stops when you pick another run or leave the tab.
+  useEffect(() => stopSpeaking, [selected?.id]);
+  // With "read reports aloud" on, a report is spoken once, as it arrives.
+  useEffect(() => {
+    if (report?.text != null && useVoiceStore.getState().autoRead) speak(report.text);
+  }, [report]);
 
   const retry = async (run: RunSummary) => {
     try {
@@ -100,6 +109,16 @@ export function RunsPanel() {
               <span className="font-mono text-zinc-300">
                 {selected.skill_id} · {selected.id.slice(0, 8)}
               </span>
+              {report?.text != null && speechSupported() && (
+                <Button
+                  size="sm"
+                  className="ml-auto"
+                  aria-label={speaking ? "Stop reading" : "Read report aloud"}
+                  onClick={() => (speaking ? stopSpeaking() : void speak(report.text ?? ""))}
+                >
+                  {speaking ? <Square size={12} /> : <Volume2 size={12} />} {speaking ? "Stop" : "Speak"}
+                </Button>
+              )}
               {selected.status === "failed" && (
                 <Button size="sm" onClick={() => void retry(selected)} aria-label="Retry run">
                   <RotateCcw size={12} /> Retry

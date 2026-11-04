@@ -127,3 +127,11 @@ runs, so a change applies at once.
   fast GPU, use Windows Settings, System, Display, Graphics, and set `sivart-desktop.exe` to High performance.
 - New dependency: `@xterm/addon-webgl` (exact pin, same release line as `@xterm/xterm`), for GPU text rendering
   in the terminal. `npm audit` is clean.
+
+## Voice
+
+Reports can be read aloud with the web view's built-in speech synthesis (Windows voices, offline, no keys, no
+new dependency). The run report has a Speak/Stop button, and the command palette toggles "Read reports aloud"
+(speaks each report once as it arrives). `src/lib/speech.ts` strips code, links and Markdown symbols first and
+caps the length. Speech is output only: it cannot approve or run anything. Settings are remembered in
+`localStorage` (`sivart.voice`). Speaking to the app (local speech-to-text) is planned, not built yet.
