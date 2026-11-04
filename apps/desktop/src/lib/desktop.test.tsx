@@ -74,7 +74,11 @@ describe("context pane", () => {
     useAgentStore.setState({ projectPath: "F:/repo" });
     vi.spyOn(ipc, "readProjectContext").mockResolvedValueOnce({
       root: "F:/repo",
-      files: [{ name: "CLAUDE.md", present: true, size_bytes: 400, est_tokens: 100 }],
+      files: [
+        { name: "CLAUDE.md", present: true, size_bytes: 400, est_tokens: 100 },
+        { name: "ARCHITECTURE.md", present: false, size_bytes: 0, est_tokens: 0 },
+        { name: "GEMINI.md", present: false, size_bytes: 0, est_tokens: 0 },
+      ],
     });
     render(<LeftPane />);
     expect(await screen.findByText("~100 tok")).toBeInTheDocument();
