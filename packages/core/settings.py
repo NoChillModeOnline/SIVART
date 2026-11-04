@@ -102,6 +102,22 @@ class Settings(BaseSettings):
         return path if path is not None and path.is_dir() else None
 
     @property
+    def voice_tts_base_url(self) -> str | None:
+        """The speech server address if it is plain http to this machine; otherwise None (off)."""
+        raw = self.voice_tts_url.strip()
+        try:
+            parts = urlsplit(raw)
+            ok = (
+                parts.scheme == "http"
+                and parts.hostname in LOOPBACK_HOSTS
+                and parts.username is None
+                and parts.port is not None
+            )
+        except ValueError:
+            return None
+        return raw.rstrip("/") if ok else None
+
+    @property
     def allowed_host_list(self) -> tuple[str, ...]:
         hosts = (host.strip().strip("[]").lower() for host in self.allowed_hosts.split(","))
         return tuple(host for host in hosts if host)
