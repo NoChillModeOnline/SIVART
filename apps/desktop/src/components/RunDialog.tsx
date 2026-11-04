@@ -7,6 +7,7 @@ import { useAgentStore } from "../store/useAgentStore";
 import { useToolStore } from "../store/useToolStore";
 import { useUiStore } from "../store/useUiStore";
 import { pushChunk } from "../store/useTerminalStore";
+import { MicButton } from "./MicButton";
 import { Button } from "./ui/button";
 
 interface FieldSpec {
@@ -133,13 +134,18 @@ export function RunDialog() {
                       onChange={(e) => setValues({ ...values, [f.name]: e.target.checked })}
                     />
                   ) : (
-                    <input
-                      type={f.type === "number" ? "number" : "text"}
-                      aria-label={f.title}
-                      value={String(valueOf(f))}
-                      onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
-                      className="mt-1 block w-full rounded border border-line bg-canvas p-1.5 font-mono"
-                    />
+                    <span className="flex flex-wrap items-start gap-1.5">
+                      <input
+                        type={f.type === "number" ? "number" : "text"}
+                        aria-label={f.title}
+                        value={String(valueOf(f))}
+                        onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
+                        className="mt-1 block min-w-0 flex-1 rounded border border-line bg-canvas p-1.5 font-mono"
+                      />
+                      {f.type === "string" && (
+                        <MicButton label={f.title} onText={(text) => setValues((v) => ({ ...v, [f.name]: text }))} />
+                      )}
+                    </span>
                   )}
                 </label>
               ))}

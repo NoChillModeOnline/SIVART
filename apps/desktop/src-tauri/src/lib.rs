@@ -79,6 +79,25 @@ async fn spawn_subagent(state: State<'_, AppState>, task_spec: AgentTask) -> Res
     }
 }
 
+/// Turn one push-to-talk recording into text through the API's local speech-to-text route. The web
+/// view sends the raw audio bytes with an `audio/...` Content-Type. The returned text is untrusted
+/// input like anything typed; it starts nothing.
+#[tauri::command]
+async fn transcribe_audio(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(audio) = request.body() else {
+        return Err("audio_invalid".into());
+    };
+    let media_type = request
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    state.api()?.transcribe(audio.clone(), media_type).await
+}
+
 /// Cancel every active run through the API. There are no local child processes to freeze.
 #[tauri::command]
 async fn halt_all_agents(state: State<'_, AppState>) -> Result<(), String> {
@@ -234,6 +253,7 @@ pub fn run() {
             env_status,
             connect_from_env,
             spawn_subagent,
+            transcribe_audio,
             halt_all_agents,
             emergency_halt,
             disconnect,

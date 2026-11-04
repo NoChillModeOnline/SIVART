@@ -85,6 +85,7 @@ Add these to `.env` (they are not yet in `.env.example`; add them there too when
 | `SESSION_TTL_MINUTES` | `480` | Cookie lifetime (5 to 1440) |
 | `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
 | `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
+| `VOICE_STT_MODEL` | empty (voice input off) | faster-whisper model for the desktop mic button, e.g. `base.en` |
 
 ## Operations
 

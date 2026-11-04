@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     planner_model: str | None = None
     ollama_model: str | None = None
 
+    # Local speech-to-text (faster-whisper model name, e.g. base.en). Empty = voice input is off.
+    # The model must already be on disk; the API never downloads it (scripts/fetch_stt_model.py).
+    voice_stt_model: str = ""
+
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""
     artifact_root: Path = Path("var/artifacts")

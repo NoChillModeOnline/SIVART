@@ -21,6 +21,7 @@ from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.runs import build_runs_router
 from apps.api.session import SessionSigner
 from apps.api.spa import SpaStaticFiles
+from apps.api.voice import build_voice_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
@@ -38,6 +39,7 @@ from packages.policy.sql import SqlApprovalStore, SqlAuditLog
 from packages.runs.wiring import build_run_runtime
 from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
 from packages.tools.registry import ToolRegistry
+from packages.voice.transcribe import WhisperTranscriber
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROPOSER_MODEL = "claude-sonnet-5-5"
@@ -189,6 +191,17 @@ def _mount_runs_api(
             requests=limits.run_requests,
         )
     )
+    if settings.voice_stt_model:
+        app.include_router(
+            build_voice_router(
+                transcriber=WhisperTranscriber(model=settings.voice_stt_model),
+                owner_token=owner_token,
+                sessions=signer,
+                allowed_hosts=hosts,
+                failures=limits.failures,
+                requests=limits.run_requests,
+            )
+        )
     return runtime.aclose
 
 
