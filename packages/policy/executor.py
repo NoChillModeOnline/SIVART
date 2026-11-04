@@ -1,9 +1,11 @@
 """Runs tool handlers, but only for genuine gate-sealed actions, once each, and audits it all."""
 
-from collections.abc import Callable, Mapping
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol
+from uuid import UUID
 
 import structlog
 from pydantic import BaseModel, ConfigDict
@@ -48,7 +50,11 @@ class Executor:
         audit: AuditLog,
         clock: Callable[[], datetime] = utc_now,
         max_action_age: timedelta = DEFAULT_MAX_ACTION_AGE,
+        on_abort: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
+        # Called with the approval's id when a claimed approval-backed action ends by an exception
+        # or cancellation instead of a result; wire it to `ActionGate.mark_failed`.
+        self._on_abort = on_abort
         self._handlers = dict(handlers)
         self._sealer = sealer
         self._audit_log = audit
@@ -71,6 +77,14 @@ class Executor:
         if not self._claim(action, now):
             return await self._reject(action, "replayed_action")
 
+        try:
+            return await self._run(action, handler)
+        except BaseException:  # incl. cancellation: the approval is spent, so say it did not finish
+            if action.request_id is not None and self._on_abort is not None:
+                await asyncio.shield(self._on_abort(action.request_id))
+            raise
+
+    async def _run(self, action: AuthorizedAction, handler: ToolHandler) -> ExecutionResult:
         arguments = action.call.spec.args_model.model_validate(action.call.arguments)
         await self._audit("execution_started", action)
         try:

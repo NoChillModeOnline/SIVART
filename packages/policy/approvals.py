@@ -20,6 +20,11 @@ class ApprovalStatus(StrEnum):
     FAILED = "failed"  # consumed, then the action did not complete: spent, but not "executed"
 
 
+# Spent without the action having run to completion. They free the idempotency key for a fresh
+# request (the unique index in migration 0008 ignores them) and are never executed.
+DEAD_STATUSES = (ApprovalStatus.EXPIRED, ApprovalStatus.FAILED)
+
+
 class ApprovalError(Exception):
     """A transition was refused. `code` is a stable machine-readable reason."""
 
@@ -99,7 +104,11 @@ def _decide(
     request: ApprovalRequest, *, approver: str, now: datetime, outcome: ApprovalStatus
 ) -> ApprovalRequest:
     _require_aware(now)
-    if request.status is not ApprovalStatus.PENDING:
+    # Approving needs a pending request; the owner may also revoke an approval that has not run.
+    decidable = (ApprovalStatus.PENDING,)
+    if outcome is ApprovalStatus.DENIED:
+        decidable = (ApprovalStatus.PENDING, ApprovalStatus.APPROVED)
+    if request.status not in decidable:
         raise ApprovalError("not_pending")
     if now > request.expires_at:
         raise ApprovalError("expired")

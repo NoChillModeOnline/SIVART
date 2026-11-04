@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 
 from packages.observability.logging import configure_logging
+from packages.policy.approvals import ApprovalStatus
 from packages.policy.engine import PolicyEngine
 from packages.policy.executor import ExecutionStatus, Executor
 from packages.policy.gate import ActionGate
@@ -44,6 +45,18 @@ class Exploding:
 class FailingAudit:
     async def append(self, event: AuditEvent) -> None:
         raise RuntimeError("audit store down")
+
+
+class FlakyOnce:
+    """Fails the first append, then works."""
+
+    def __init__(self) -> None:
+        self.failed = False
+
+    async def append(self, event: AuditEvent) -> None:
+        if not self.failed:
+            self.failed = True
+            raise RuntimeError("audit store down")
 
 
 @pytest.fixture
@@ -272,3 +285,123 @@ async def test_nothing_runs_when_the_audit_log_is_down(
         await executor.execute(action)
 
     assert recorder.calls == []
+
+
+EMAIL = ToolCall(tool="email.send", arguments={"to": "a@b.c", "subject": "s"}, idempotency_key="e1")
+
+
+class Hanging:
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+
+    async def __call__(self, arguments: BaseModel, idempotency_key: str | None) -> dict[str, Any]:
+        self.started.set()
+        await asyncio.Event().wait()
+        return {}
+
+
+def status_of(store: InMemoryApprovalStore, action: AuthorizedAction) -> ApprovalStatus:
+    assert action.request_id is not None
+    return store.requests[action.request_id].status
+
+
+async def approved_action(
+    registry: ToolRegistry, sealer: ActionSealer
+) -> tuple[ActionGate, InMemoryApprovalStore, AuthorizedAction]:
+    store = InMemoryApprovalStore()
+    gate = ActionGate(
+        engine=PolicyEngine(registry),
+        approvals=store,
+        audit=InMemoryAuditLog(),
+        owner_id="travis",
+        sealer=sealer,
+    )
+    pending = await gate.submit(EMAIL, requested_by="agent")
+    assert pending.request is not None
+    await gate.decide(pending.request.id, approver="travis", approve=True)
+    outcome = await gate.authorize_approved(pending.request.id, EMAIL)
+    assert outcome.action is not None
+    return gate, store, outcome.action
+
+
+async def test_an_audit_failure_before_the_handler_marks_the_approval_failed(
+    registry: ToolRegistry, sealer: ActionSealer, recorder: Recorder
+) -> None:
+    gate, store, action = await approved_action(registry, sealer)
+    executor = Executor(
+        handlers={"email.send": recorder},
+        sealer=sealer,
+        audit=FailingAudit(),
+        on_abort=gate.mark_failed,
+    )
+
+    with pytest.raises(RuntimeError, match="audit store down"):
+        await executor.execute(action)
+
+    assert recorder.calls == []
+    assert status_of(store, action) is ApprovalStatus.FAILED
+
+
+async def test_cancelling_a_running_action_marks_the_approval_failed(
+    registry: ToolRegistry, sealer: ActionSealer, audit: InMemoryAuditLog
+) -> None:
+    gate, store, action = await approved_action(registry, sealer)
+    hanging = Hanging()
+    executor = Executor(
+        handlers={"email.send": hanging}, sealer=sealer, audit=audit, on_abort=gate.mark_failed
+    )
+
+    task = asyncio.create_task(executor.execute(action))
+    await hanging.started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert status_of(store, action) is ApprovalStatus.FAILED
+
+
+async def test_an_aborted_action_still_cannot_be_replayed(
+    registry: ToolRegistry, sealer: ActionSealer, recorder: Recorder
+) -> None:
+    gate, _, action = await approved_action(registry, sealer)
+    executor = Executor(
+        handlers={"email.send": recorder},
+        sealer=sealer,
+        audit=FlakyOnce(),
+        on_abort=gate.mark_failed,
+    )
+    with pytest.raises(RuntimeError):
+        await executor.execute(action)
+
+    replay = await executor.execute(action)
+
+    assert (replay.status, replay.reason) == (ExecutionStatus.REJECTED, "replayed_action")
+    assert recorder.calls == []
+
+
+async def test_a_successful_run_is_never_marked_failed(
+    registry: ToolRegistry, sealer: ActionSealer, audit: InMemoryAuditLog, recorder: Recorder
+) -> None:
+    gate, store, action = await approved_action(registry, sealer)
+    executor = Executor(
+        handlers={"email.send": recorder}, sealer=sealer, audit=audit, on_abort=gate.mark_failed
+    )
+
+    await executor.execute(action)
+    replay = await executor.execute(action)  # rejected as replayed: must not flip the status
+
+    assert replay.reason == "replayed_action"
+    assert status_of(store, action) is ApprovalStatus.CONSUMED
+
+
+async def test_a_forged_action_cannot_fail_someone_elses_approval(
+    registry: ToolRegistry, sealer: ActionSealer, audit: InMemoryAuditLog, recorder: Recorder
+) -> None:
+    gate, store, action = await approved_action(registry, sealer)
+    executor = Executor(
+        handlers={"email.send": recorder}, sealer=sealer, audit=audit, on_abort=gate.mark_failed
+    )
+
+    await executor.execute(action.model_copy(update={"seal": FORGED_SEAL}))
+
+    assert status_of(store, action) is ApprovalStatus.CONSUMED

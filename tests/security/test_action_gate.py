@@ -305,7 +305,9 @@ async def test_a_failed_run_stays_spent_but_is_not_reported_as_executed(
 
     replay = await gate.submit(EMAIL, requested_by="agent")
     again = await gate.authorize_approved(request.id, EMAIL)
-    assert (replay.kind, replay.reason) == (GateKind.DENIED, "execution_failed")
+    assert replay.kind is GateKind.PENDING  # a fresh request, not the spent one
+    assert replay.request is not None
+    assert replay.request.id != request.id
     assert again.kind is GateKind.DENIED
     assert again.action is None
 
@@ -335,7 +337,9 @@ async def test_losing_a_decision_race_is_recorded_as_a_rejection(
 
     assert sum(isinstance(r, ApprovalError) for r in results) == 1
     kinds = [(e.event_type, e.reason) for e in audit.events if e.request_id == request.id]
-    assert ("approval_rejected", "not_pending") in kinds  # the loser's "granted/denied" is voided
+    assert ("approval_rejected", "not_pending") in kinds
+    decisions = [e for e in audit.events if e.event_type in ("approval_granted", "approval_denied")]
+    assert len(decisions) == 1  # the loser never wrote a decision it did not make
 
 
 async def test_resubmitting_a_denied_call_stays_denied(gate: ActionGate) -> None:
@@ -347,13 +351,15 @@ async def test_resubmitting_a_denied_call_stays_denied(gate: ActionGate) -> None
     assert (replay.kind, replay.reason) == (GateKind.DENIED, "approval_denied")
 
 
-async def test_resubmitting_after_expiry_is_refused(gate: ActionGate, clock: Clock) -> None:
-    await pending_email(gate)
+async def test_resubmitting_after_expiry_never_revives_the_old_request(
+    gate: ActionGate, clock: Clock
+) -> None:
+    old = await pending_email(gate)
     clock.advance(timedelta(minutes=16))
 
-    replay = await gate.submit(EMAIL, requested_by="agent")
+    stale = await gate.authorize_approved(old.id, EMAIL)
 
-    assert (replay.kind, replay.reason) == (GateKind.DENIED, "expired")
+    assert (stale.kind, stale.reason) == (GateKind.DENIED, "not_approved")
 
 
 async def test_authorization_cannot_swap_the_idempotency_key(gate: ActionGate) -> None:
@@ -412,3 +418,211 @@ async def test_gate_fails_closed_when_the_audit_log_is_down(
 
     with pytest.raises(RuntimeError, match="audit store down"):
         await gate.submit(READ, requested_by="agent")
+
+
+async def test_the_owner_can_revoke_an_approval_before_it_runs(
+    gate: ActionGate, store: InMemoryApprovalStore
+) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+
+    revoked = await gate.decide(request.id, approver=OWNER, approve=False)
+
+    assert revoked.status is ApprovalStatus.DENIED
+    assert store.requests[request.id].sealed_arguments is None
+    outcome = await gate.authorize_approved(request.id, EMAIL)
+    assert (outcome.kind, outcome.reason) == (GateKind.DENIED, "not_approved")
+
+
+async def test_a_denied_request_cannot_be_approved_afterwards(gate: ActionGate) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=False)
+
+    with pytest.raises(ApprovalError) as info:
+        await gate.decide(request.id, approver=OWNER, approve=True)
+
+    assert info.value.code == "not_pending"
+
+
+async def test_a_spent_approval_cannot_be_revoked(
+    gate: ActionGate, store: InMemoryApprovalStore
+) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+    await gate.authorize_approved(request.id, EMAIL)
+
+    with pytest.raises(ApprovalError) as info:
+        await gate.decide(request.id, approver=OWNER, approve=False)
+
+    assert info.value.code == "not_pending"
+    assert store.requests[request.id].status is ApprovalStatus.CONSUMED
+
+
+async def test_revoking_an_approval_races_safely_with_spending_it(
+    gate: ActionGate, store: InMemoryApprovalStore
+) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+
+    revoke, spend = await asyncio.gather(
+        gate.decide(request.id, approver=OWNER, approve=False),
+        gate.authorize_approved(request.id, EMAIL),
+        return_exceptions=True,
+    )
+
+    revoked = not isinstance(revoke, BaseException)
+    spent = not isinstance(spend, BaseException) and spend.action is not None
+    assert spent != revoked  # exactly one wins
+    expected = ApprovalStatus.DENIED if revoked else ApprovalStatus.CONSUMED
+    assert store.requests[request.id].status is expected
+
+
+async def test_a_lost_deny_race_writes_no_audit_row_for_the_loser(
+    gate: ActionGate, audit: InMemoryAuditLog
+) -> None:
+    request = await pending_email(gate)
+
+    await asyncio.gather(
+        gate.decide(request.id, approver=OWNER, approve=False),
+        gate.decide(request.id, approver=OWNER, approve=False),
+        return_exceptions=True,
+    )
+
+    assert [e.event_type for e in audit.events].count("approval_denied") == 1
+
+
+async def test_double_submit_audits_one_approval_request(
+    gate: ActionGate, audit: InMemoryAuditLog
+) -> None:
+    await asyncio.gather(
+        gate.submit(EMAIL, requested_by="agent"), gate.submit(EMAIL, requested_by="agent")
+    )
+
+    assert [e.event_type for e in audit.events].count("approval_requested") == 1
+
+
+class FailingOn:
+    """An audit log that raises `error` for one event type and records the rest."""
+
+    def __init__(self, event_type: str, error: BaseException) -> None:
+        self.event_type = event_type
+        self.error = error
+        self.events: list[AuditEvent] = []
+
+    async def append(self, event: AuditEvent) -> None:
+        if event.event_type == self.event_type:
+            raise self.error
+        self.events.append(event)
+
+
+def gate_failing_on(
+    registry: ToolRegistry,
+    clock: Clock,
+    store: InMemoryApprovalStore,
+    event_type: str,
+    error: BaseException,
+) -> ActionGate:
+    return ActionGate(
+        engine=PolicyEngine(registry),
+        approvals=store,
+        audit=FailingOn(event_type, error),
+        owner_id=OWNER,
+        clock=clock,
+    )
+
+
+@pytest.mark.parametrize("error", [RuntimeError("audit store down"), asyncio.CancelledError()])
+async def test_a_failed_audit_after_spending_marks_the_approval_failed(
+    registry: ToolRegistry, clock: Clock, store: InMemoryApprovalStore, error: BaseException
+) -> None:
+    gate = gate_failing_on(registry, clock, store, "approval_consumed", error)
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+
+    with pytest.raises(type(error)):
+        await gate.authorize_approved(request.id, EMAIL)
+
+    assert store.requests[request.id].status is ApprovalStatus.FAILED  # not stuck as CONSUMED
+
+
+async def test_a_failed_audit_after_approving_revokes_the_approval(
+    registry: ToolRegistry, clock: Clock, store: InMemoryApprovalStore
+) -> None:
+    gate = gate_failing_on(registry, clock, store, "approval_granted", RuntimeError("down"))
+    request = await pending_email(gate)
+
+    with pytest.raises(RuntimeError):
+        await gate.decide(request.id, approver=OWNER, approve=True)
+
+    assert store.requests[request.id].status is ApprovalStatus.DENIED  # no unaudited approval
+
+
+async def test_a_failed_audit_after_requesting_expires_the_request(
+    registry: ToolRegistry, clock: Clock, store: InMemoryApprovalStore
+) -> None:
+    gate = gate_failing_on(registry, clock, store, "approval_requested", RuntimeError("down"))
+
+    with pytest.raises(RuntimeError):
+        await gate.submit(EMAIL, requested_by="agent")
+
+    assert [r.status for r in store.requests.values()] == [ApprovalStatus.EXPIRED]
+
+
+async def test_an_expired_request_can_be_requested_again_the_same_day(
+    gate: ActionGate, clock: Clock, store: InMemoryApprovalStore
+) -> None:
+    first = await pending_email(gate)
+    clock.advance(timedelta(minutes=16))
+
+    again = await gate.submit(EMAIL, requested_by="agent")
+
+    assert again.kind is GateKind.PENDING
+    assert again.request is not None
+    assert again.request.id != first.id
+    assert store.requests[first.id].status is ApprovalStatus.EXPIRED
+    await gate.decide(again.request.id, approver=OWNER, approve=True)
+    approved = await gate.authorize_approved(again.request.id, EMAIL)
+    assert approved.kind is GateKind.AUTHORIZED
+
+
+async def test_a_failed_request_can_be_requested_again_the_same_day(gate: ActionGate) -> None:
+    request = await pending_email(gate)
+    await gate.decide(request.id, approver=OWNER, approve=True)
+    await gate.authorize_approved(request.id, EMAIL)
+    await gate.mark_failed(request.id)
+
+    again = await gate.submit(EMAIL, requested_by="agent")
+
+    assert again.kind is GateKind.PENDING
+    assert again.request is not None
+    assert again.request.id != request.id
+
+
+async def test_concurrent_retries_after_expiry_share_one_new_request(
+    gate: ActionGate, clock: Clock, store: InMemoryApprovalStore
+) -> None:
+    await pending_email(gate)
+    clock.advance(timedelta(minutes=16))
+
+    first, second = await asyncio.gather(
+        gate.submit(EMAIL, requested_by="agent"), gate.submit(EMAIL, requested_by="agent")
+    )
+
+    assert first.request is not None
+    assert second.request is not None
+    assert first.request.id == second.request.id
+    assert len(store.requests) == 2
+
+
+async def test_a_retry_with_other_arguments_after_expiry_still_conflicts(
+    gate: ActionGate, clock: Clock
+) -> None:
+    await pending_email(gate)
+    clock.advance(timedelta(minutes=16))
+    other = ToolCall(
+        tool="email.send", arguments={"to": "x@y.z", "subject": "other"}, idempotency_key="e1"
+    )
+
+    outcome = await gate.submit(other, requested_by="agent")
+
+    assert (outcome.kind, outcome.reason) == (GateKind.DENIED, "idempotency_key_conflict")

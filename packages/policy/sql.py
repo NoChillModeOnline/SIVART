@@ -4,12 +4,12 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from packages.policy.approvals import ApprovalRequest, ApprovalStatus
-from packages.policy.db import approvals_table, audit_log_table
+from packages.policy.db import LIVE_PREDICATE, approvals_table, audit_log_table
 from packages.policy.models import AuditEvent
 
 
@@ -29,7 +29,9 @@ class SqlApprovalStore:
         statement = (
             pg_insert(approvals_table)
             .values(**_row_values(request))
-            .on_conflict_do_nothing(constraint="uq_approvals_tool_idempotency_key")
+            .on_conflict_do_nothing(
+                index_elements=["tool", "idempotency_key"], index_where=text(LIVE_PREDICATE)
+            )
         )
         async with self._engine.begin() as connection:
             result = await connection.execute(statement)
@@ -85,7 +87,11 @@ class SqlApprovalStore:
 
     async def _fetch_one(self, condition: Any) -> ApprovalRequest | None:
         async with self._engine.connect() as connection:
-            result = await connection.execute(select(approvals_table).where(condition))
+            # Newest first: after a retry the key has several rows and the live one is the latest.
+            statement = select(approvals_table).where(condition)
+            result = await connection.execute(
+                statement.order_by(approvals_table.c.created_at.desc()).limit(1)
+            )
             row = result.mappings().first()
         return None if row is None else ApprovalRequest.model_validate(dict(row))
 

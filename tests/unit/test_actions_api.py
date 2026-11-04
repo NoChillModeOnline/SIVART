@@ -189,7 +189,10 @@ async def test_a_failed_approved_run_is_spent_and_says_it_failed(api: Harness) -
 
     assert (failed.status_code, failed.json()["reason"]) == (502, "RuntimeError")
     assert (again.status_code, again.json()["reason"]) == (409, "execution_failed")
-    assert (resubmitted.status_code, resubmitted.json()["reason"]) == (403, "execution_failed")
+    # The failed request stays spent; the same action can be asked for afresh, and needs approval.
+    assert resubmitted.status_code == 202
+    assert resubmitted.json()["status"] == "pending_approval"
+    assert resubmitted.json()["request_id"] != str(request_id)
     assert api.handler.calls == []
 
 

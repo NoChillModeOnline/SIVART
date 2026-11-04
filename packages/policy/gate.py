@@ -4,6 +4,7 @@ Deterministic code decides; model output is only ever a proposal. Fails closed: 
 cannot record a step, the step raises and nothing is authorized.
 """
 
+import asyncio
 import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -16,7 +17,12 @@ from pydantic import BaseModel, ConfigDict
 from packages.core.clock import utc_now
 from packages.observability.logging import redact
 from packages.policy import approvals
-from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus
+from packages.policy.approvals import (
+    DEAD_STATUSES,
+    ApprovalError,
+    ApprovalRequest,
+    ApprovalStatus,
+)
 from packages.policy.crypto import ArgumentCipher, UnreadableArgumentsError
 from packages.policy.engine import Decision, PolicyEngine
 from packages.policy.models import ApprovalStore, AuditEvent, AuditLog, AuthorizedAction
@@ -125,16 +131,25 @@ class ActionGate:
             await self._reject(approver, request, exc.code)
             raise
 
-        await self._audit(
-            "approval_granted" if approve else "approval_denied",
-            actor=approver,
-            tool=request.tool,
-            fingerprint=request.fingerprint,
-            request_id=request.id,
-        )
-        if not await self._store.transition(updated, expected=ApprovalStatus.PENDING):
+        # Audit only what actually happened: of two racing decisions the CAS picks one.
+        if not await self._store.transition(updated, expected=request.status):
             await self._reject(approver, request, "not_pending")
             raise ApprovalError("not_pending")
+        try:
+            await self._audit(
+                "approval_granted" if approve else "approval_denied",
+                actor=approver,
+                tool=request.tool,
+                fingerprint=request.fingerprint,
+                request_id=request.id,
+            )
+        except BaseException:
+            if approve:  # never leave an approval standing that the audit log has no record of
+                await self._store.transition(
+                    approvals.deny(updated, approver=approver, now=now),
+                    expected=ApprovalStatus.APPROVED,
+                )
+            raise
         return updated
 
     async def authorize_approved(self, request_id: UUID, call: ToolCall) -> GateOutcome:
@@ -155,14 +170,19 @@ class ActionGate:
         if not await self._store.transition(consumed, expected=ApprovalStatus.APPROVED):
             await self._reject("system", request, "not_approved")
             return _denied("not_approved")
-        await self._audit(
-            "approval_consumed",
-            actor="system",
-            tool=request.tool,
-            fingerprint=request.fingerprint,
-            request_id=request.id,
-        )
-        action = self._mint(validated, "approval", request.id)
+        try:
+            await self._audit(
+                "approval_consumed",
+                actor="system",
+                tool=request.tool,
+                fingerprint=request.fingerprint,
+                request_id=request.id,
+            )
+            action = self._mint(validated, "approval", request.id)
+        except BaseException:
+            # Nothing ran, but the approval is spent: record that instead of leaving it CONSUMED.
+            await asyncio.shield(self.mark_failed(request.id))
+            raise
         return GateOutcome(kind=GateKind.AUTHORIZED, reason="approved", action=action)
 
     async def mark_failed(self, request_id: UUID) -> None:
@@ -223,6 +243,16 @@ class ActionGate:
             return _denied("missing_idempotency_key")
 
         existing = await self._store.find_by_idempotency(call.spec.name, key)
+        if existing is not None and existing.fingerprint != call.fingerprint:
+            return _denied("idempotency_key_conflict")
+        if existing is not None:
+            lapsed = approvals.expire_if_due(existing, self._clock())
+            if lapsed.status in DEAD_STATUSES:
+                # Dead requests free the key (the database index ignores them): ask again. The
+                # handler is idempotent on the key, so retrying a failed action is safe.
+                if lapsed.status is not existing.status:
+                    await self._store.transition(lapsed, expected=existing.status)
+                existing = None
         if existing is None:
             request = approvals.create_request(
                 call,
@@ -231,14 +261,8 @@ class ActionGate:
                 ttl=self._ttl,
                 sealed_arguments=self._cipher.seal(call.arguments) if self._cipher else None,
             )
-            await self._audit(
-                "approval_requested",
-                actor=requested_by,
-                tool=request.tool,
-                fingerprint=request.fingerprint,
-                request_id=request.id,
-            )
             if await self._store.add(request):
+                await self._audit_new_request(request, requested_by)
                 return GateOutcome(
                     kind=GateKind.PENDING, reason="approval_required", request=request
                 )
@@ -246,6 +270,21 @@ class ActionGate:
             if existing is None:
                 return _denied("internal_error")
         return self._replay(existing, call)
+
+    async def _audit_new_request(self, request: ApprovalRequest, requested_by: str) -> None:
+        try:
+            await self._audit(
+                "approval_requested",
+                actor=requested_by,
+                tool=request.tool,
+                fingerprint=request.fingerprint,
+                request_id=request.id,
+            )
+        except BaseException:
+            # Fail closed: a request the audit log has no record of must not stay approvable.
+            expired = request.model_copy(update={"status": ApprovalStatus.EXPIRED})
+            await self._store.transition(expired, expected=ApprovalStatus.PENDING)
+            raise
 
     def _replay(self, existing: ApprovalRequest, call: ValidatedCall) -> GateOutcome:
         """Same tool + idempotency key seen before: never create a second request."""
