@@ -102,6 +102,20 @@ class Settings(BaseSettings):
         return path if path is not None and path.is_dir() else None
 
     @property
+    def voice_tts_base_url(self) -> str | None:
+        """The Kokoro address if it is plain HTTP on loopback without credentials; else None."""
+        raw = self.voice_tts_url.strip()
+        try:
+            parts = urlsplit(raw)
+            host = parts.hostname
+        except ValueError:
+            return None
+        if parts.scheme != "http" or host not in LOOPBACK_HOSTS or parts.username or parts.password:
+            return None
+        netloc = f"[{host}]" if ":" in host else host
+        return f"http://{netloc}" + (f":{parts.port}" if parts.port else "")
+
+    @property
     def allowed_host_list(self) -> tuple[str, ...]:
         hosts = (host.strip().strip("[]").lower() for host in self.allowed_hosts.split(","))
         return tuple(host for host in hosts if host)
