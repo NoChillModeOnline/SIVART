@@ -32,7 +32,7 @@ async def client_for(*checks: StubCheck, limit: float = 1.0) -> httpx.AsyncClien
 
 @pytest.fixture
 async def healthy_client() -> AsyncIterator[httpx.AsyncClient]:
-    async with await client_for(StubCheck("postgres"), StubCheck("redis")) as client:
+    async with await client_for(StubCheck("postgres")) as client:
         yield client
 
 
@@ -47,19 +47,19 @@ async def test_ready_returns_200_when_all_checks_pass(healthy_client: httpx.Asyn
     response = await healthy_client.get("/health/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "checks": {"postgres": "ok", "redis": "ok"}}
+    assert response.json() == {"status": "ready", "checks": {"postgres": "ok"}}
 
 
 async def test_ready_returns_503_when_a_check_fails() -> None:
-    failing = StubCheck("redis", error=ConnectivityError("redis unreachable"))
+    failing = StubCheck("postgres", error=ConnectivityError("postgres unreachable"))
 
-    async with await client_for(StubCheck("postgres"), failing) as client:
+    async with await client_for(failing) as client:
         response = await client.get("/health/ready")
 
     assert response.status_code == 503
     assert response.json() == {
         "status": "unavailable",
-        "checks": {"postgres": "ok", "redis": "fail"},
+        "checks": {"postgres": "fail"},
     }
 
 

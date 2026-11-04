@@ -46,8 +46,8 @@ migrate: ## Apply migrations, then set the app role's password from .env (needs 
 	$(UV) run alembic upgrade head
 	$(UV) run python -m scripts.provision_db_role
 
-services-up: ## Start postgres + redis and wait until healthy
-	docker compose up -d --wait postgres redis
+services-up: ## Start postgres and wait until healthy
+	docker compose up -d --wait postgres
 
 services-down: ## Stop services (named volumes, i.e. data, are kept)
 	docker compose down

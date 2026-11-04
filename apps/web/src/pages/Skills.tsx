@@ -92,7 +92,7 @@ export function Skills() {
   const skills = usePoll(api.skills, 60_000);
   const [selected, setSelected] = useState<string | null>(null);
 
-  if (skills.error) return <Notice tone="bad">{reasonText(skills.error.detail)}</Notice>;
+  if (skills.error && !skills.data) return <Notice tone="bad">{reasonText(skills.error.detail)}</Notice>;
   if (skills.loading) return <p className="text-muted">Loading skills…</p>;
   const list = skills.data ?? [];
   if (list.length === 0) return <p className="text-muted">No skills are registered.</p>;

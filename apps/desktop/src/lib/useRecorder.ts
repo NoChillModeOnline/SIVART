@@ -43,6 +43,7 @@ export function useRecorder(onText: (text: string) => void) {
   const recorder = useRef<MediaRecorder | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const live = useRef(true);
+  const starting = useRef(false); // true while the permission prompt is open
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
 
@@ -69,13 +70,21 @@ export function useRecorder(onText: (text: string) => void) {
   }, []);
 
   const start = useCallback(async () => {
+    if (recorder.current !== null || starting.current) return; // a second click must not open a second mic
     setError(null);
     if (!micAvailable()) return setError(voiceMessage("mic_unavailable"));
     let stream: MediaStream;
+    starting.current = true;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       return setError(voiceMessage("mic_denied"));
+    } finally {
+      starting.current = false;
+    }
+    if (!live.current) {
+      stream.getTracks().forEach((t) => t.stop()); // left the screen during the permission prompt
+      return;
     }
     const type = pickType();
     const chunks: Blob[] = [];

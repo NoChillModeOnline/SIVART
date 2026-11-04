@@ -106,13 +106,36 @@ def test_deny_records_who_and_when(pending: ApprovalRequest) -> None:
 def test_a_request_can_only_be_decided_once(pending: ApprovalRequest) -> None:
     approved = approve(pending, approver="travis", now=LATER)
 
+    denied = deny(pending, approver="travis", now=LATER)
+
     with pytest.raises(ApprovalError) as approve_again:
         approve(approved, approver="travis", now=LATER)
-    with pytest.raises(ApprovalError) as deny_after:
-        deny(approved, approver="travis", now=LATER)
+    with pytest.raises(ApprovalError) as approve_after_deny:
+        approve(denied, approver="travis", now=LATER)
+    with pytest.raises(ApprovalError) as deny_again:
+        deny(denied, approver="travis", now=LATER)
 
     assert approve_again.value.code == "not_pending"
-    assert deny_after.value.code == "not_pending"
+    assert approve_after_deny.value.code == "not_pending"
+    assert deny_again.value.code == "not_pending"
+
+
+def test_an_approval_can_be_revoked_until_it_is_spent(
+    registry: ToolRegistry, pending: ApprovalRequest
+) -> None:
+    approved = approve(pending, approver="travis", now=LATER)
+    spent = consume(approved, email(registry), now=LATER)
+
+    revoked = deny(approved, approver="travis", now=LATER)
+
+    assert revoked.status is ApprovalStatus.DENIED
+    assert revoked.sealed_arguments is None
+    with pytest.raises(ApprovalError) as info:
+        deny(spent, approver="travis", now=LATER)
+    assert info.value.code == "not_pending"
+    with pytest.raises(ApprovalError) as late:
+        deny(approved, approver="travis", now=TOO_LATE)
+    assert late.value.code == "expired"
 
 
 def test_expired_requests_cannot_be_approved(pending: ApprovalRequest) -> None:

@@ -5,6 +5,7 @@ import subprocess
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -103,6 +104,22 @@ async def test_start_validates_input_and_queues_a_pinned_run(tmp_path: Path, rep
     assert run.status is RunStatus.QUEUED
     assert run.manifest_hash == project_status.manifest.manifest_hash
     assert [e.payload["status"] for e in await store.events_after(run.id)] == ["queued"]
+
+
+async def test_the_queued_event_is_sequence_one_even_if_a_worker_claims_at_once(
+    tmp_path: Path, repo: Path
+) -> None:
+    service, store = _service(tmp_path, repo, NoModelProvider())
+    run = await service.start("project-status", {"root": str(repo)}, requested_by="owner")
+    events = await store.events_after(run.id)
+    assert [(e.seq, e.payload["status"]) for e in events] == [(1, "queued")]
+    claimed = await store.claim_next(NOW)
+    assert claimed is not None
+    await service.execute(claimed)
+    statuses = [
+        e.payload["status"] for e in await store.events_after(run.id) if e.kind is EventKind.STATUS
+    ]
+    assert statuses[:2] == ["queued", "running"]
 
 
 async def test_start_rejects_unknown_skills_and_bad_input(tmp_path: Path, repo: Path) -> None:
@@ -227,6 +244,46 @@ async def test_cancelling_a_running_run_stops_it(tmp_path: Path, repo: Path) -> 
         e.payload["status"] for e in await store.events_after(run.id) if e.kind is EventKind.STATUS
     ]
     assert statuses[-1] == "cancelled"
+
+
+async def test_a_store_error_mid_run_cancels_the_skill_and_fails_the_run(
+    tmp_path: Path, repo: Path
+) -> None:
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def wait_forever(args: BaseModel, ctx: SkillContext) -> BaseModel:
+        started.set()
+        try:
+            await asyncio.sleep(30)
+        finally:
+            stopped.set()
+        return Out()
+
+    service, store = _service(tmp_path, repo, NoModelProvider(), _custom_registry(wait_forever))
+    run = await service.start("custom", {}, requested_by="owner")
+    claimed = await store.claim_next(NOW)
+    assert claimed is not None
+    real_get = store.get
+    left = {"failures": 1}
+
+    async def flaky_get(run_id: UUID) -> RunRecord | None:  # mirrors RunStore.get
+        if started.is_set() and left["failures"]:
+            left["failures"] -= 1
+            raise ConnectionError("password=hunter2 database restarting")
+        return await real_get(run_id)
+
+    store.get = flaky_get  # type: ignore[method-assign]
+    await asyncio.wait_for(service.execute(claimed), timeout=5)
+
+    assert stopped.is_set()  # the skill task was cancelled, not left running
+    done = await real_get(run.id)
+    assert done is not None
+    assert done.status is RunStatus.FAILED
+    assert done.error_type == "ConnectionError"
+    events = await store.events_after(run.id)
+    assert [e.payload["reason"] for e in events if e.kind is EventKind.ERROR] == ["internal_error"]
+    assert "hunter2" not in repr(events)
 
 
 async def test_a_changed_manifest_refuses_to_run(tmp_path: Path, repo: Path) -> None:

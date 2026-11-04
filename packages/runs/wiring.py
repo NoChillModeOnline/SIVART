@@ -33,10 +33,14 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
     registry = SkillRegistry()
     project_status.register(registry)
     store = SqlRunStore(engine)
-    # No model configured means nothing to talk to, so no HTTP client is built at all.
+    # No model configured, or an Ollama address that is not plain http to this machine, means
+    # nothing to talk to, so no HTTP client is built. `trust_env=False`: never use a proxy.
+    ollama_url = settings.ollama_base_url_checked
     ollama = (
-        httpx.AsyncClient(base_url=settings.ollama_base_url, timeout=PROVIDER_PROBE_TIMEOUT_SECONDS)
-        if settings.ollama_model
+        httpx.AsyncClient(
+            base_url=ollama_url, timeout=PROVIDER_PROBE_TIMEOUT_SECONDS, trust_env=False
+        )
+        if settings.ollama_model and ollama_url is not None
         else None
     )
 

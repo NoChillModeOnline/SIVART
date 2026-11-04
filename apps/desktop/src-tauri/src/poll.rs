@@ -7,7 +7,7 @@ use crate::model::{
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
@@ -54,12 +54,32 @@ pub fn describe_error(reason: &str) -> String {
     format!("error: {reason}{hint}")
 }
 
-/// Text to show for an event: only an explicit string field, capped. Never the whole payload.
+/// Drop terminal control characters (C0 except newline and tab, DEL, C1) so model text cannot drive
+/// xterm: no screen clears, cursor moves or OSC links. ESC goes, which defuses every escape sequence.
+/// A carriage return survives only as part of CRLF.
+pub fn strip_controls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let keep = match c {
+            '\n' | '\t' => true,
+            '\r' => chars.peek() == Some(&'\n'),
+            c => !c.is_control(),
+        };
+        if keep {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Text to show for an event: only an explicit string field, capped and stripped of control characters.
+/// Never the whole payload.
 pub fn event_text(payload: &Value) -> Option<String> {
     let text = ["text", "message", "summary", "reason", "status"]
         .iter()
         .find_map(|k| payload.get(*k).and_then(Value::as_str))?;
-    Some(text.chars().take(MAX_LINE).collect())
+    Some(strip_controls(&text.chars().take(MAX_LINE).collect::<String>()))
 }
 
 pub fn spawn_all(app: AppHandle, api: Arc<Api>) -> Vec<tauri::async_runtime::JoinHandle<()>> {
@@ -156,7 +176,23 @@ async fn poll_runs(app: AppHandle, api: Arc<Api>) {
     let mut streamed: HashSet<String> = HashSet::new();
     let mut streams = Streams(Vec::new());
     let mut first_poll = true;
+    let resume: Resume = Arc::default();
     loop {
+        // Streams that dropped (API restart, 429) pick up after the last event they showed.
+        let due: Vec<(String, (u64, u32))> = resume
+            .lock()
+            .map(|mut m| m.drain().collect())
+            .unwrap_or_default();
+        for (id, from) in due {
+            streams.0.retain(|h| !h.inner().is_finished());
+            streams.0.push(tauri::async_runtime::spawn(stream_run(
+                app.clone(),
+                api.clone(),
+                id,
+                from,
+                resume.clone(),
+            )));
+        }
         if let Ok(Value::Array(runs)) = api.get_json("/runs?limit=20").await {
             let list: Vec<RunSummary> = runs.iter().filter_map(summary_from).collect();
             if list != last_list {
@@ -197,6 +233,8 @@ async fn poll_runs(app: AppHandle, api: Arc<Api>) {
                         app.clone(),
                         api.clone(),
                         id.to_string(),
+                        (0, 0),
+                        resume.clone(),
                     )));
                 }
             }
@@ -217,38 +255,99 @@ pub fn layout_line(kind: &str, text: &str, mid_line: bool) -> (String, bool) {
     (format!("{lead}{text}\n"), false)
 }
 
-async fn stream_run(app: AppHandle, api: Arc<Api>, run_id: String) {
-    let Ok(mut resp) = api.open_events(&run_id, 0).await else { return };
-    let emit = |stream: &'static str, text: String| {
-        let _ = app.emit(
-            "agent://stdout",
-            StdoutEvent { run_id: run_id.clone(), stream, text },
-        );
-    };
-    let mut buf = String::new();
-    let mut mid_line = false;
-    while let Ok(Some(chunk)) = resp.chunk().await {
-        buf.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(end) = buf.find("\n\n") {
-            let frame: String = buf.drain(..end + 2).collect();
+/// The `id:` (event sequence number) of one SSE frame.
+pub fn frame_id(frame: &str) -> Option<u64> {
+    frame.lines().find_map(|l| l.strip_prefix("id:")?.trim().parse().ok())
+}
+
+const MAX_BUFFER: usize = 1_000_000;
+
+/// Reads one run's SSE bytes, however they are split across chunks, into terminal lines. Pure, so the
+/// reconnect logic can be tested without a network.
+pub struct StreamState {
+    /// Highest event sequence number seen; a reconnect resumes after it.
+    pub last_seq: u64,
+    /// True once the `end` frame arrived (or the stream was abandoned as hostile): no resume needed.
+    pub ended: bool,
+    buf: Vec<u8>,
+    mid_line: bool,
+}
+
+impl StreamState {
+    pub fn new(after: u64) -> Self {
+        Self { last_seq: after, ended: false, buf: Vec::new(), mid_line: false }
+    }
+
+    /// Feed raw bytes; returns the `(stream, text)` pairs to emit.
+    pub fn feed(&mut self, chunk: &[u8]) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        if self.ended {
+            return out;
+        }
+        self.buf.extend_from_slice(chunk);
+        while let Some(end) = self.buf.windows(2).position(|w| w == b"\n\n") {
+            let frame_bytes: Vec<u8> = self.buf.drain(..end + 2).collect();
+            let frame = String::from_utf8_lossy(&frame_bytes);
+            if let Some(seq) = frame_id(&frame) {
+                self.last_seq = self.last_seq.max(seq);
+            }
             let Some((name, payload)) = parse_frame(&frame) else { continue };
             if name == "end" {
-                if mid_line {
-                    emit("stdout", "\n".to_string()); // close the last line of model text
+                if self.mid_line {
+                    out.push(("stdout", "\n".to_string())); // close the last line of model text
                 }
-                return;
+                self.ended = true;
+                return out;
             }
             let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
             let stream = if kind == "error" { "stderr" } else { "stdout" };
             if let Some(text) = payload.get("payload").and_then(event_text) {
                 let text = if stream == "stderr" { describe_error(&text) } else { text };
-                let (shown, open) = layout_line(kind, &text, mid_line);
-                mid_line = open;
-                emit(stream, shown);
+                let (shown, open) = layout_line(kind, &text, self.mid_line);
+                self.mid_line = open;
+                out.push((stream, shown));
             }
         }
-        if buf.len() > 1_000_000 {
-            return; // a frame this large is not ours; give up rather than grow without bound
+        if self.buf.len() > MAX_BUFFER {
+            // a frame this large is not ours; give up rather than grow without bound or retry forever
+            self.buf.clear();
+            self.ended = true;
+        }
+        out
+    }
+}
+
+/// Consecutive reconnects that made no progress before a run's stream is abandoned.
+const MAX_STALLED_RETRIES: u32 = 5;
+
+/// What to do after a stream task stops: `None` when the run is done (or hopeless), otherwise the
+/// `(last_seq, stalled)` to resume from. A reconnect that gained events resets the stalled count.
+pub fn next_resume(prev: (u64, u32), last_seq: u64, ended: bool) -> Option<(u64, u32)> {
+    if ended {
+        return None;
+    }
+    let stalled = if last_seq <= prev.0 { prev.1 + 1 } else { 0 };
+    (stalled < MAX_STALLED_RETRIES).then_some((last_seq, stalled))
+}
+
+/// Runs whose stream stopped early, with where to pick up again.
+type Resume = Arc<Mutex<HashMap<String, (u64, u32)>>>;
+
+/// Streams one run from `after`. Records where it stopped in `resume` unless the run ended, so the
+/// poller reopens it after an API restart or a dropped connection without repeating lines.
+async fn stream_run(app: AppHandle, api: Arc<Api>, run_id: String, from: (u64, u32), resume: Resume) {
+    let mut state = StreamState::new(from.0);
+    if let Ok(mut resp) = api.open_events(&run_id, from.0).await {
+        while !state.ended {
+            let Ok(Some(chunk)) = resp.chunk().await else { break };
+            for (stream, text) in state.feed(&chunk) {
+                let _ = app.emit("agent://stdout", StdoutEvent { run_id: run_id.clone(), stream, text });
+            }
+        }
+    }
+    if let Some(next) = next_resume(from, state.last_seq, state.ended) {
+        if let Ok(mut map) = resume.lock() {
+            map.insert(run_id, next);
         }
     }
 }
@@ -392,6 +491,82 @@ mod tests {
         assert_eq!(p.hidden_fields, vec!["text"]);
         assert!(!format!("{p:?}").contains("ciphertext"));
         assert!(pending_from(&json!({"tool": "x"})).is_none());
+    }
+
+    fn frame(seq: u64, kind: &str, text: &str) -> String {
+        let data = json!({"kind": kind, "payload": {"text": text}});
+        format!("id: {seq}\nevent: {kind}\ndata: {data}\n\n")
+    }
+
+    #[test]
+    fn frames_split_across_chunks_are_reassembled_and_utf8_survives() {
+        let stream = format!("{}{}", frame(1, "commentary", "héllo "), frame(2, "commentary", "world\n"));
+        let bytes = stream.as_bytes();
+        // cut inside the first frame, inside the multi-byte 'é' and inside the "\n\n" separator
+        let cut_e = stream.find('é').unwrap() + 1;
+        let cut_sep = stream.find("\n\n").unwrap() + 1;
+        let mut s = StreamState::new(0);
+        let mut shown = String::new();
+        for part in [&bytes[..10], &bytes[10..cut_e], &bytes[cut_e..cut_sep], &bytes[cut_sep..]] {
+            shown.extend(s.feed(part).into_iter().map(|(_, t)| t));
+        }
+        assert_eq!(shown, "héllo world\n");
+        assert_eq!(s.last_seq, 2);
+        assert!(!s.ended);
+    }
+
+    #[test]
+    fn end_frame_marks_the_stream_done_and_closes_an_open_line() {
+        let mut s = StreamState::new(0);
+        s.feed(frame(1, "commentary", "partial").as_bytes());
+        let out = s.feed(b"id: 2\nevent: end\ndata: {}\n\n");
+        assert_eq!(out, vec![("stdout", "\n".to_string())]);
+        assert!(s.ended);
+        assert!(s.feed(frame(3, "status", "late").as_bytes()).is_empty());
+    }
+
+    #[test]
+    fn errors_go_to_stderr_and_a_runaway_frame_is_abandoned() {
+        let mut s = StreamState::new(0);
+        let out = s.feed(frame(1, "error", "path_denied").as_bytes());
+        assert_eq!(out[0].0, "stderr");
+        assert!(out[0].1.starts_with("error: path_denied"));
+        s.feed(&vec![b'x'; MAX_BUFFER + 1]);
+        assert!(s.ended); // not resumed: next_resume(.., ended = true) is None
+    }
+
+    #[test]
+    fn dropped_streams_resume_after_the_last_seen_event_until_they_stall() {
+        // ended: never reopened
+        assert_eq!(next_resume((0, 0), 7, true), None);
+        // dropped after progress: resume from there, stall count reset
+        assert_eq!(next_resume((0, 3), 7, false), Some((7, 0)));
+        // dropped with no new events (API still down): count stalls, give up eventually
+        assert_eq!(next_resume((7, 0), 7, false), Some((7, 1)));
+        assert_eq!(next_resume((7, MAX_STALLED_RETRIES - 2), 7, false), Some((7, MAX_STALLED_RETRIES - 1)));
+        assert_eq!(next_resume((7, MAX_STALLED_RETRIES - 1), 7, false), None);
+    }
+
+    #[test]
+    fn frame_id_reads_the_sequence_number() {
+        assert_eq!(frame_id("id: 12\nevent: status\ndata: {}\n\n"), Some(12));
+        assert_eq!(frame_id("event: end\ndata: {}\n\n"), None);
+        assert_eq!(frame_id("id: nope\n\n"), None);
+    }
+
+    #[test]
+    fn control_characters_cannot_reach_the_terminal() {
+        assert_eq!(strip_controls("\x1b[2J\x1b[H fake succeeded"), "[2J[H fake succeeded");
+        // OSC 8 hyperlink: ESC and BEL gone, so it is inert text
+        assert_eq!(strip_controls("\x1b]8;;http://evil\x07click\x1b]8;;\x07"), "]8;;http://evilclick]8;;");
+        // C1 controls (CSI 0x9b, OSC 0x9d) and DEL, NUL, backspace
+        assert_eq!(strip_controls("a\u{9b}2Jb\u{9d}c\u{7f}d\0e\u{8}f"), "a2Jbcdef");
+        // layout survives: newline, tab, CRLF; a lone CR (overwrite trick) does not
+        assert_eq!(strip_controls("a\tb\nc\r\nd\re"), "a\tb\nc\r\nde");
+        assert_eq!(
+            event_text(&json!({"text": "\x1b[2Jhi"})).as_deref(),
+            Some("[2Jhi")
+        );
     }
 
     #[test]

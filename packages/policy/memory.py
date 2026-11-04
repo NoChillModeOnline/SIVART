@@ -8,7 +8,12 @@ import asyncio
 from datetime import datetime
 from uuid import UUID
 
-from packages.policy.approvals import ApprovalRequest, ApprovalStatus, expire_if_due
+from packages.policy.approvals import (
+    DEAD_STATUSES,
+    ApprovalRequest,
+    ApprovalStatus,
+    expire_if_due,
+)
 from packages.policy.models import AuditEvent
 
 
@@ -18,7 +23,7 @@ class InMemoryApprovalStore:
 
     async def add(self, request: ApprovalRequest) -> bool:
         await asyncio.sleep(0)
-        if self._find(request.tool, request.idempotency_key) is not None:
+        if self._find(request.tool, request.idempotency_key, live_only=True) is not None:
             return False
         self.requests[request.id] = request
         return True
@@ -53,11 +58,16 @@ class InMemoryApprovalStore:
         self.requests.update(changed)
         return len(changed)
 
-    def _find(self, tool: str, key: str) -> ApprovalRequest | None:
-        for request in self.requests.values():
-            if request.tool == tool and request.idempotency_key == key:
-                return request
-        return None
+    def _find(self, tool: str, key: str, *, live_only: bool = False) -> ApprovalRequest | None:
+        """The newest request for the key; `live_only` skips expired and failed ones."""
+        matching = [
+            r
+            for r in self.requests.values()
+            if r.tool == tool
+            and r.idempotency_key == key
+            and not (live_only and r.status in DEAD_STATUSES)
+        ]
+        return max(matching, key=lambda r: r.created_at, default=None)
 
 
 class InMemoryAuditLog:

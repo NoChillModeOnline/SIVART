@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import SecretStr
 
 from apps.api.auth import owner_guard
@@ -14,7 +14,7 @@ from packages.core.clock import utc_now
 
 def build_session_router(
     owner_token: SecretStr | None,
-    signer: SessionSigner | None,
+    signer: SessionSigner,
     *,
     allowed_hosts: Sequence[str] = (),
     failures: SlidingWindowLimiter | None = None,
@@ -35,8 +35,6 @@ def build_session_router(
 
     @router.post("", dependencies=[Depends(login_guard)])
     async def login(response: Response) -> dict[str, str]:
-        if signer is None:  # unreachable: the guard answers 503 without a token
-            raise HTTPException(503, "owner API is disabled")
         value, expires_at = signer.issue()
         response.set_cookie(
             SESSION_COOKIE,
@@ -56,8 +54,7 @@ def build_session_router(
     # Guarded: an open logout would let a stranger end the owner's session on demand.
     @router.delete("", dependencies=[Depends(session_guard)])
     async def logout(response: Response) -> dict[str, bool]:
-        if signer is not None:
-            signer.revoke_all()  # also ends a copied cookie, not just this browser's
+        signer.revoke_all()  # also ends a copied cookie, not just this browser's
         response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
         return {"authenticated": False}
 

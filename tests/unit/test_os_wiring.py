@@ -5,7 +5,6 @@ import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from apps.api.main import create_app
-from apps.api.spa import SpaStaticFiles
 from packages.core.settings import Settings
 from packages.runs.wiring import build_run_runtime
 
@@ -82,7 +81,6 @@ async def test_api_routes_win_over_static_files(dist: Path) -> None:
 
 def test_a_missing_gui_build_is_not_an_error(tmp_path: Path) -> None:
     create_app(make(web_dist=str(tmp_path / "does-not-exist")), checks=[])
-    assert issubclass(SpaStaticFiles, object)
 
 
 async def test_unknown_routes_stay_404_for_every_method_when_the_gui_is_mounted(dist: Path) -> None:
@@ -92,3 +90,26 @@ async def test_unknown_routes_stay_404_for_every_method_when_the_gui_is_mounted(
         for method in ("GET", "POST", "PUT", "DELETE", "PATCH"):
             response = await client.request(method, "/propose")
             assert response.status_code == 404, method
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/..%2fsecret.txt",
+        "/..%2f..%2fsecret.txt",
+        "/%2e%2e/secret.txt",
+        "/%2e%2e%2fsecret.txt",
+        "/../secret.txt",
+        "/assets/..%2f..%2fsecret.txt",
+        "/assets/%2e%2e/%2e%2e/secret.txt",
+        "/..%5csecret.txt",
+    ],
+)
+async def test_static_paths_cannot_climb_out_of_the_gui_folder(dist: Path, path: str) -> None:
+    (dist.parent / "secret.txt").write_text("TOPSECRET", encoding="utf-8")
+    app = create_app(make(web_dist=str(dist)), checks=[])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(path)
+    assert "TOPSECRET" not in response.text
+    assert response.status_code in (400, 404)

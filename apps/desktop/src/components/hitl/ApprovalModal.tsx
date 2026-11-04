@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Switch from "@radix-ui/react-switch";
 import { ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatCountdown, summarize, useCountdown } from "../../lib/approvals";
 import { ipc } from "../../lib/ipc";
 import type { RiskGrade } from "../../lib/types";
@@ -25,7 +25,12 @@ export function ApprovalModal() {
   const modalOpen = useApprovalStore((s) => s.modalOpen);
   const setModalOpen = useApprovalStore((s) => s.setModalOpen);
   const pending = useApprovalStore((s) => s.queue.length);
+  const [busy, setBusy] = useState(false);
   const left = useCountdown(request?.expiresAt);
+  const requestId = request?.id;
+
+  // A failure belongs to the request it happened on; the next one starts clean.
+  useEffect(() => setFailed(false), [requestId]);
 
   if (request === undefined || !modalOpen) return null;
   const bypassAllowed = canBypass(request);
@@ -33,11 +38,15 @@ export function ApprovalModal() {
   const summary = summarize(request);
 
   const decide = async (approve: boolean) => {
+    if (busy) return;
+    setBusy(true);
     try {
       await ipc.decideApproval(request.id, approve);
     } catch {
       setFailed(true);
       return; // keep the request on screen; a failed decision must not look like a decision
+    } finally {
+      setBusy(false);
     }
     if (approve && bypass && bypassAllowed) trust(request.kind);
     setBypass(false);
@@ -122,10 +131,10 @@ export function ApprovalModal() {
             <Button variant="ghost" className="mr-auto" onClick={() => setModalOpen(false)}>
               Decide later
             </Button>
-            <Button variant="danger" onClick={() => void decide(false)}>
+            <Button variant="danger" disabled={busy} onClick={() => void decide(false)}>
               Deny
             </Button>
-            <Button variant="primary" disabled={expired} onClick={() => void decide(true)}>
+            <Button variant="primary" disabled={expired || busy} onClick={() => void decide(true)}>
               Approve
             </Button>
           </div>

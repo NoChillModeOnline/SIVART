@@ -32,7 +32,7 @@ and acts. Rules live in `CLAUDE.md`; this file is the map.
 
 ## Data
 
-PostgreSQL (pgvector) and Redis run in Docker (`make services-up`). The app connects as `sivart_app`; only Alembic
+PostgreSQL (pgvector) runs in Docker (`make services-up`). The app connects as `sivart_app`; only Alembic
 uses the owner role.
 
 ## Approved folders

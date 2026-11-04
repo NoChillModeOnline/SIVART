@@ -1,5 +1,6 @@
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./components/layout/Shell";
+import { SkipLink } from "./components/layout/SkipLink";
 import { Notice } from "./components/ui/card";
 import { reasonText } from "./lib/reasons";
 import { Login } from "./pages/Login";
@@ -39,12 +40,7 @@ export function App() {
   return (
     <AuthProvider>
       <HashRouter>
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-10 focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-accent-text"
-        >
-          Skip to content
-        </a>
+        <SkipLink />
         <Gate />
       </HashRouter>
     </AuthProvider>

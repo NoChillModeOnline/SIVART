@@ -235,10 +235,22 @@ async def test_deciding_twice_is_a_conflict(api: Harness) -> None:
     request_id = await submit(api)
     await api.client.post(f"/approvals/{request_id}/approve", headers=AUTH)
 
-    again = await api.client.post(f"/approvals/{request_id}/deny", headers=AUTH)
+    again = await api.client.post(f"/approvals/{request_id}/approve", headers=AUTH)
 
     assert again.status_code == 409
     assert again.json() == {"detail": "not_pending"}
+
+
+async def test_an_approval_can_be_revoked_but_a_denial_cannot_be_reversed(api: Harness) -> None:
+    request_id = await submit(api)
+    await api.client.post(f"/approvals/{request_id}/approve", headers=AUTH)
+
+    revoked = await api.client.post(f"/approvals/{request_id}/deny", headers=AUTH)
+    reversed_ = await api.client.post(f"/approvals/{request_id}/approve", headers=AUTH)
+
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "denied"
+    assert (reversed_.status_code, reversed_.json()) == (409, {"detail": "not_pending"})
 
 
 async def test_deciding_an_expired_request_is_a_conflict(api: Harness) -> None:

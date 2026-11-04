@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { fieldsFor, RunDialog } from "../components/RunDialog";
@@ -368,6 +368,35 @@ describe("approval modal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await screen.findByRole("alert");
     expect(useApprovalStore.getState().queue).toHaveLength(1);
+  });
+
+  it("sends one decision when the buttons are clicked twice while the first is in flight", async () => {
+    useApprovalStore.getState().enqueue(critical);
+    let done: () => void = () => undefined;
+    const decide = vi.spyOn(ipc, "decideApproval").mockReturnValue(new Promise<void>((r) => (done = r)));
+    render(<ApprovalModal />);
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(decide).toHaveBeenCalledTimes(1);
+    done();
+    await waitFor(() => expect(useApprovalStore.getState().queue).toHaveLength(0));
+  });
+
+  it("does not show the failure of one request on the next", async () => {
+    useApprovalStore.getState().enqueue(critical);
+    vi.spyOn(ipc, "decideApproval").mockRejectedValueOnce(new Error("x"));
+    render(<ApprovalModal />);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Approve" })).not.toBeDisabled(); // can retry
+    act(() => {
+      useApprovalStore.getState().resolve("a1");
+      useApprovalStore.getState().enqueue({ ...critical, id: "a2" });
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("removes the request once the decision is sent", async () => {

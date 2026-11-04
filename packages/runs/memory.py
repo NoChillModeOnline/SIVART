@@ -28,7 +28,17 @@ class InMemoryRunStore:
     async def create(self, run: NewRun) -> RunRecord:
         record = RunRecord(**run.model_dump(), status=RunStatus.QUEUED)
         self._runs[run.id] = record
-        self._events[run.id] = []
+        # The queued event is part of creation, so a worker claiming at once cannot get seq 1.
+        self._events[run.id] = [
+            RunEvent(
+                run_id=run.id,
+                seq=1,
+                kind=EventKind.STATUS,
+                source=EventSource.SYSTEM,
+                payload={"status": "queued"},
+                at=run.created_at,
+            )
+        ]
         return record
 
     async def get(self, run_id: UUID) -> RunRecord | None:

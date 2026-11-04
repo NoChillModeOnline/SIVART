@@ -42,12 +42,14 @@ class AuthorizedAction(BaseModel):
 
 class ApprovalStore(Protocol):
     async def add(self, request: ApprovalRequest) -> bool:
-        """Store a new request. False if (tool, idempotency_key) already exists."""
+        """Store a new request. False if a live (not expired or failed) one has the same key."""
         ...
 
     async def get(self, request_id: UUID) -> ApprovalRequest | None: ...
 
-    async def find_by_idempotency(self, tool: str, key: str) -> ApprovalRequest | None: ...
+    async def find_by_idempotency(self, tool: str, key: str) -> ApprovalRequest | None:
+        """The newest request stored for (tool, key), whatever its status."""
+        ...
 
     async def list_requests(
         self, *, status: ApprovalStatus | None = None, limit: int = 50

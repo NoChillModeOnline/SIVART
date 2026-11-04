@@ -115,7 +115,6 @@ class RunService:
                 created_at=self._clock(),
             )
         )
-        await self._status(run.id, "queued")
         return run
 
     async def execute(self, run: RunRecord) -> None:
@@ -193,17 +192,20 @@ class RunService:
         task = asyncio.ensure_future(handler)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + limit_seconds
-        while True:
-            done, _ = await asyncio.wait({task}, timeout=self._poll)
-            if done:
-                return task.result()
-            current = await self._store.get(run_id)
-            if current is not None and current.cancel_requested:
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=self._poll)
+                if done:
+                    return task.result()
+                current = await self._store.get(run_id)
+                if current is not None and current.cancel_requested:
+                    raise _Cancelled
+                if loop.time() >= deadline:
+                    raise TimeoutError
+        finally:
+            # Any exit (a store error included) must not leave the skill running unwatched.
+            if not task.done():
                 await self._stop(task)
-                raise _Cancelled
-            if loop.time() >= deadline:
-                await self._stop(task)
-                raise TimeoutError
 
     @staticmethod
     async def _stop(task: "asyncio.Future[BaseModel]") -> None:

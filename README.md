@@ -15,8 +15,8 @@ and a read-only `project-status` skill. No external actions or autonomous behavi
             └────────────┘              ▼
  apps/web (React + Vite, built to static files, served by apps/api at /)
  apps/worker --serve (claims queued runs)┌──────────┐  ┌───────┐
- apps/discord_bot (refuses w/o token)│ Postgres │  │ Redis │   (Docker Compose, localhost-only ports)
-                                     │ +pgvector│  └───────┘
+ apps/discord_bot (refuses w/o token)│ Postgres │   (Docker Compose, localhost-only port)
+                                     │ +pgvector│
                                      └──────────┘
  packages/core           typed settings, health-check abstractions
  packages/observability  structlog JSON logging with secret redaction, OpenTelemetry (off by default)
@@ -28,7 +28,7 @@ and a read-only `project-status` skill. No external actions or autonomous behavi
  packages/{orchestrator,integrations,memory}  empty, reserved for later milestones
 ```
 
-Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy (async) + asyncpg, Redis, structlog, OpenTelemetry;
+Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy (async) + asyncpg, structlog, OpenTelemetry;
 React, Vite and Tailwind for the GUI. Ollama is optional local inference only; no models are downloaded by setup.
 
 ## Prerequisites
@@ -48,7 +48,7 @@ there: keep it in a folder only your account can read.
 
 ```bash
 make setup        # installs Python 3.12 + dependencies, creates .env (if missing), installs git hooks
-make services-up  # starts PostgreSQL (pgvector) and Redis and waits until healthy
+make services-up  # starts PostgreSQL (pgvector) and waits until healthy
 make migrate      # applies database migrations (Alembic)
 make doctor       # environment health summary
 ```
@@ -63,7 +63,7 @@ make doctor       # environment health summary
 `.env.example` lists every variable name. `make setup` runs `scripts/gen_dev_secrets.py`, which creates `.env`
 (mode 600, git-ignored) with random **development-only** values for the database password and the
 encryption key. Credentials for external services stay blank until you add them:
-`ANTHROPIC_API_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`.
+`ANTHROPIC_API_KEY`, `DISCORD_BOT_TOKEN`.
 
 The database has two identities. `DATABASE_URL` is the application role `sivart_app`: it can read and insert, and
 update only an approval's decision columns; it cannot delete, run DDL, alter the audit log or rewrite what an
@@ -76,24 +76,26 @@ and `detect-secrets` runs in pre-commit and CI.
 ## Running
 
 ```bash
-make services-up                                       # postgres + redis
-uv run uvicorn apps.api.main:create_app --factory      # API on http://127.0.0.1:8000
+make services-up                                       # postgres
+uv run uvicorn apps.api.main:create_app --factory --no-proxy-headers  # API on http://127.0.0.1:8000
 curl localhost:8000/health/live
-curl localhost:8000/health/ready                       # 200 only when postgres and redis answer
+curl localhost:8000/health/ready                       # 200 only when postgres answers
 uv run python -m apps.worker.main                      # harmless startup check
 uv run python -m apps.discord_bot.main                 # exits 2 without DISCORD_BOT_TOKEN
 make logs                                              # follow container logs
 make services-down                                     # stop; data volumes are kept
 ```
 
-The `api`, `worker`, `discord_bot` and `web` services in `compose.yaml` are placeholders behind the `app`
-profile and are not started by default.
+`compose.yaml` runs Postgres only; the API, worker and GUI run on the host.
+
+Keep `--no-proxy-headers` on every `uvicorn` launch: without it uvicorn trusts `X-Forwarded-For` from
+127.0.0.1, and a local caller could pick its own client address and dodge the failed-login lockout.
 
 ### The GUI (SIVART OS)
 
 ```bash
 cd apps/web && npm ci && npm run build      # builds apps/web/dist; the API serves it at http://127.0.0.1:8000/
-uv run uvicorn apps.api.main:create_app --factory       # needs DATABASE_URL and OWNER_API_TOKEN
+uv run uvicorn apps.api.main:create_app --factory --no-proxy-headers  # needs DATABASE_URL and OWNER_API_TOKEN
 uv run python -m apps.worker.main --serve               # a second process: it executes queued runs
 ```
 
@@ -148,7 +150,7 @@ desktop app, browser tests and Compose validation.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
   setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
-- The CI workflow (including the Postgres/Redis `integration` job) has not run on GitHub yet; nothing is pushed.
+- The CI workflow (including the Postgres `integration` job) has not run on GitHub yet; nothing is pushed.
 
 ## Policy and approval core
 

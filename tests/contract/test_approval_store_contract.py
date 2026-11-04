@@ -15,6 +15,7 @@ from packages.policy.approvals import (
     approve,
     consume,
     create_request,
+    deny,
 )
 from packages.policy.db import APP_ROLE
 from packages.policy.memory import InMemoryApprovalStore
@@ -125,6 +126,106 @@ async def test_find_by_idempotency_returns_the_stored_request(
     assert await store.find_by_idempotency("email.send", "find-me") == request
     assert await store.find_by_idempotency("email.send", "other") is None
     assert await store.find_by_idempotency("notes.create", "find-me") is None
+
+
+@pytest.mark.parametrize("dead", [ApprovalStatus.EXPIRED, ApprovalStatus.FAILED])
+async def test_an_expired_or_failed_request_frees_its_idempotency_key(
+    store: ApprovalStore, registry: ToolRegistry, dead: ApprovalStatus
+) -> None:
+    first = make_request(registry, key="retry-me")
+    await store.add(first)
+    await move_to(store, registry, first, dead)
+    second = create_request(
+        validate_call(registry, make_call(registry, "retry-me")),
+        requested_by="agent",
+        now=NOW + timedelta(minutes=1),
+        ttl=TTL,
+    )
+
+    assert await store.add(second) is True
+
+    assert await store.find_by_idempotency("email.send", "retry-me") == second  # newest wins
+    assert await store.get(first.id) is not None  # the spent request stays on record
+
+
+@pytest.mark.parametrize(
+    "live", [ApprovalStatus.PENDING, ApprovalStatus.APPROVED, ApprovalStatus.CONSUMED]
+)
+async def test_a_live_request_still_blocks_a_second_one_for_the_key(
+    store: ApprovalStore, registry: ToolRegistry, live: ApprovalStatus
+) -> None:
+    first = make_request(registry, key="held")
+    await store.add(first)
+    await move_to(store, registry, first, live)
+
+    assert await store.add(make_request(registry, key="held")) is False
+
+
+async def move_to(
+    store: ApprovalStore,
+    registry: ToolRegistry,
+    request: ApprovalRequest,
+    target: ApprovalStatus,
+) -> None:
+    """Walk a stored pending request along legal transitions to `target`."""
+    call = validate_call(registry, make_call(registry, request.idempotency_key))
+    approved = approve(request, approver="travis", now=NOW)
+    consumed = consume(approved, call, now=NOW)
+    steps: dict[ApprovalStatus, list[tuple[ApprovalRequest, ApprovalStatus]]] = {
+        ApprovalStatus.PENDING: [],
+        ApprovalStatus.APPROVED: [(approved, ApprovalStatus.PENDING)],
+        ApprovalStatus.CONSUMED: [
+            (approved, ApprovalStatus.PENDING),
+            (consumed, ApprovalStatus.APPROVED),
+        ],
+        ApprovalStatus.FAILED: [
+            (approved, ApprovalStatus.PENDING),
+            (consumed, ApprovalStatus.APPROVED),
+            (
+                consumed.model_copy(update={"status": ApprovalStatus.FAILED}),
+                ApprovalStatus.CONSUMED,
+            ),
+        ],
+        ApprovalStatus.EXPIRED: [
+            (request.model_copy(update={"status": ApprovalStatus.EXPIRED}), ApprovalStatus.PENDING)
+        ],
+    }
+    for updated, expected in steps[target]:
+        assert await store.transition(updated, expected=expected) is True
+
+
+async def test_find_by_idempotency_returns_the_newest_of_several(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    older = make_request(registry, key="many")
+    await store.add(older)
+    await move_to(store, registry, older, ApprovalStatus.EXPIRED)
+    newer = create_request(
+        validate_call(registry, make_call(registry, "many")),
+        requested_by="agent",
+        now=NOW + timedelta(minutes=5),
+        ttl=TTL,
+    )
+    await store.add(newer)
+
+    assert await store.find_by_idempotency("email.send", "many") == newer
+
+
+async def test_an_approval_can_be_revoked_but_a_spent_one_cannot(
+    store: ApprovalStore, registry: ToolRegistry
+) -> None:
+    request = make_request(registry)
+    await store.add(request)
+    approved = approve(request, approver="travis", now=NOW)
+    await store.transition(approved, expected=ApprovalStatus.PENDING)
+    revoked = deny(approved, approver="travis", now=NOW)
+
+    assert await store.transition(revoked, expected=ApprovalStatus.APPROVED) is True
+    assert await store.transition(revoked, expected=ApprovalStatus.APPROVED) is False
+    stored = await store.get(request.id)
+    assert stored is not None
+    assert stored.status is ApprovalStatus.DENIED
+    assert stored.sealed_arguments is None
 
 
 async def test_transition_applies_only_from_the_expected_status(

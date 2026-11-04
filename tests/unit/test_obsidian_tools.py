@@ -129,6 +129,32 @@ def test_search_respects_the_limit(vault: Path) -> None:
     assert len(_search(vault, "needle", limit=3)) == 3
 
 
+def _search_truncated(vault: Path, query: str) -> bool:
+    import asyncio
+
+    out = asyncio.run(ObsidianSearchHandler(vault)(ObsidianSearchArgs(query=query), None))
+    return bool(out["truncated"])
+
+
+def test_search_reports_when_the_file_cap_cut_the_scan_short(
+    vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i in range(3):
+        (vault / f"n{i}.md").write_text("filler", "utf-8")
+    monkeypatch.setattr("packages.tools.obsidian.MAX_FILES_SCANNED", 3)  # vault holds 5 notes
+
+    assert _search_truncated(vault, "zzz-not-there") is True
+
+
+def test_search_is_not_truncated_when_every_note_was_scanned(
+    vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("packages.tools.obsidian.MAX_FILES_SCANNED", 2)  # exactly the 2 notes
+
+    assert _search_truncated(vault, "zzz-not-there") is False
+    assert _search_truncated(vault, "bridge") is False
+
+
 def test_search_skips_symlinked_notes(vault: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside.md"
     outside.write_text("needle outside", "utf-8")

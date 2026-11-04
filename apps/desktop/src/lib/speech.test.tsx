@@ -52,7 +52,13 @@ describe("speakable", () => {
   it("cuts a long report at a sentence and says the rest is on screen", () => {
     const text = `${"A short sentence. ".repeat(600)}`;
     const out = speakable(text);
-    expect(out.length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS + 40);
+    expect(out.length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS);
+    expect(out.endsWith("The rest is on screen.")).toBe(true);
+  });
+
+  it("stays within the limit even with no sentence to cut at", () => {
+    const out = speakable("x".repeat(4000));
+    expect(out.length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS);
     expect(out.endsWith("The rest is on screen.")).toBe(true);
   });
 

@@ -25,9 +25,11 @@ export function speakable(text: string, max = MAX_SPOKEN_CHARS): string {
     .replace(/\s+([,.;:!?])/g, "$1")
     .trim();
   if (plain.length <= max) return plain;
-  const cut = plain.slice(0, max);
+  const tail = " The rest is on screen.";
+  const room = max - tail.length; // the whole result must stay within max, or the voice server refuses it
+  const cut = plain.slice(0, room);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
-  return `${end > max / 2 ? cut.slice(0, end + 1) : cut} The rest is on screen.`;
+  return `${end > room / 2 ? cut.slice(0, end + 1) : cut}${tail}`;
 }
 
 export const clampRate = (rate: number): number =>

@@ -118,7 +118,8 @@ def _snippet(text: str, needle: str) -> str:
     return " ".join(text[start : start + SNIPPET_CHARS].split())
 
 
-def _search(vault: Path, query: str, limit: int) -> list[dict[str, str]]:
+def _search(vault: Path, query: str, limit: int) -> tuple[list[dict[str, str]], bool]:
+    """Matches, and whether the file cap cut the scan short (the vault was not fully searched)."""
     needle = query.lower()
     matches: list[dict[str, str]] = []
     scanned = 0
@@ -130,7 +131,7 @@ def _search(vault: Path, query: str, limit: int) -> list[dict[str, str]]:
                 continue
             scanned += 1
             if scanned > MAX_FILES_SCANNED:
-                return matches
+                return matches, True
             path = here / name
             relative = path.relative_to(vault).as_posix()
             try:
@@ -142,8 +143,8 @@ def _search(vault: Path, query: str, limit: int) -> list[dict[str, str]]:
             if needle in name.lower() or needle in text.lower():
                 matches.append({"path": relative, "snippet": _snippet(text, query)})
             if len(matches) >= limit:
-                return matches
-    return matches
+                return matches, False
+    return matches, False
 
 
 class ObsidianSearchHandler:
@@ -152,8 +153,8 @@ class ObsidianSearchHandler:
 
     async def __call__(self, arguments: BaseModel, idempotency_key: str | None) -> dict[str, Any]:
         args = ObsidianSearchArgs.model_validate(arguments.model_dump())
-        matches = await asyncio.to_thread(_search, self._vault, args.query, args.limit)
-        return {"matches": matches}
+        matches, truncated = await asyncio.to_thread(_search, self._vault, args.query, args.limit)
+        return {"matches": matches, "truncated": truncated}
 
 
 class ObsidianReadHandler:

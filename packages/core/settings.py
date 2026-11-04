@@ -3,7 +3,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +13,22 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 class MissingSecretError(RuntimeError):
     """A required secret is not configured."""
+
+
+def loopback_http_url(value: str) -> str | None:
+    """The address without a trailing slash if it is plain http to this machine; else None."""
+    raw = value.strip()
+    try:
+        parts = urlsplit(raw)
+        ok = (
+            parts.scheme == "http"
+            and parts.hostname in LOOPBACK_HOSTS
+            and parts.username is None
+            and parts.port is not None
+        )
+    except ValueError:
+        return None
+    return raw.rstrip("/") if ok else None
 
 
 class Settings(BaseSettings):
@@ -29,15 +44,12 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "test", "production"] = "development"
     app_name: str = "sivart"
-    app_timezone: str = "UTC"
 
     database_url: SecretStr | None = None  # runtime: the least-privilege application role
     migration_database_url: SecretStr | None = None  # owner role: Alembic and provisioning only
-    redis_url: SecretStr | None = None
 
     anthropic_api_key: SecretStr | None = None
     discord_bot_token: SecretStr | None = None
-    discord_application_id: str | None = None
     encryption_master_key: SecretStr | None = None
 
     # Single owner: the only identity allowed to decide approvals. No token = approval API off.
@@ -69,15 +81,6 @@ class Settings(BaseSettings):
     allowed_hosts: str = "localhost,127.0.0.1,[::1]"
     session_ttl_minutes: int = Field(default=480, ge=5, le=1440)
 
-    @field_validator("app_timezone")
-    @classmethod
-    def _timezone_must_exist(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown timezone: {value}") from exc
-        return value
-
     @field_validator("owner_api_token")
     @classmethod
     def _owner_token_must_be_long(cls, value: SecretStr | None) -> SecretStr | None:
@@ -105,18 +108,12 @@ class Settings(BaseSettings):
     @property
     def voice_tts_base_url(self) -> str | None:
         """The speech server address if it is plain http to this machine; otherwise None (off)."""
-        raw = self.voice_tts_url.strip()
-        try:
-            parts = urlsplit(raw)
-            ok = (
-                parts.scheme == "http"
-                and parts.hostname in LOOPBACK_HOSTS
-                and parts.username is None
-                and parts.port is not None
-            )
-        except ValueError:
-            return None
-        return raw.rstrip("/") if ok else None
+        return loopback_http_url(self.voice_tts_url)
+
+    @property
+    def ollama_base_url_checked(self) -> str | None:
+        """The Ollama address if it is plain http to this machine; otherwise None (Ollama off)."""
+        return loopback_http_url(self.ollama_base_url)
 
     @property
     def allowed_host_list(self) -> tuple[str, ...]:

@@ -6,10 +6,10 @@ and the dev role's login is never touched.
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -118,3 +118,113 @@ async def test_app_role_is_denied(app: AsyncEngine, statement: str) -> None:
     with pytest.raises(DBAPIError, match=r"permission denied|must be owner"):
         async with app.begin() as connection:
             await connection.execute(text(statement))
+
+
+def _insert_approval(status: str) -> TextClause:
+    return text(
+        "INSERT INTO approvals (id, tool, fingerprint, idempotency_key, arguments_redacted, "
+        "hidden_fields, requested_by, status, created_at, expires_at) VALUES "
+        "(:id, 't', 'f', :key, '{}', '[]', 'a', :status, now(), now())"
+    ).bindparams(status=status)
+
+
+async def _seed_in_status(owner: AsyncEngine, path: list[str], key: str | None = None) -> UUID:
+    """Insert a pending approval and walk it through `path` (as the table owner)."""
+    request_id = uuid4()
+    async with owner.begin() as connection:
+        await connection.execute(
+            _insert_approval("pending"), {"id": request_id, "key": key or uuid4().hex}
+        )
+        for status in path:
+            await connection.execute(
+                text("UPDATE approvals SET status = :status WHERE id = :id"),
+                {"status": status, "id": request_id},
+            )
+    return request_id
+
+
+@pytest.mark.parametrize("status", ["approved", "consumed", "denied", "expired", "failed"])
+async def test_approvals_can_only_be_created_pending(app: AsyncEngine, status: str) -> None:
+    with pytest.raises(DBAPIError, match="must be created as pending"):
+        async with app.begin() as connection:
+            await connection.execute(_insert_approval(status), {"id": uuid4(), "key": uuid4().hex})
+
+
+@pytest.mark.parametrize(
+    ("path", "target"),
+    [
+        (["denied"], "approved"),  # a refusal cannot be reversed
+        (["denied"], "pending"),
+        (["expired"], "approved"),
+        (["approved", "consumed"], "approved"),  # a spent approval cannot be spent again
+        (["approved", "consumed"], "denied"),
+        (["approved", "consumed", "failed"], "consumed"),
+        (["approved", "consumed", "failed"], "approved"),
+        (["approved"], "pending"),
+        (["approved"], "failed"),  # it must be consumed before it can fail
+        ([], "consumed"),  # pending cannot skip approval
+        ([], "failed"),
+    ],
+)
+async def test_illegal_approval_transitions_are_rejected(
+    owner: AsyncEngine, app: AsyncEngine, path: list[str], target: str
+) -> None:
+    request_id = await _seed_in_status(owner, path)
+
+    with pytest.raises(DBAPIError, match="illegal approval transition"):
+        async with app.begin() as connection:
+            await connection.execute(
+                text("UPDATE approvals SET status = :status WHERE id = :id"),
+                {"status": target, "id": request_id},
+            )
+
+
+async def test_a_terminal_approval_cannot_be_rewritten_in_place(
+    owner: AsyncEngine, app: AsyncEngine
+) -> None:
+    request_id = await _seed_in_status(owner, ["denied"])
+
+    with pytest.raises(DBAPIError, match="illegal approval transition"):
+        async with app.begin() as connection:
+            await connection.execute(
+                text("UPDATE approvals SET decided_by = 'someone' WHERE id = :id"),
+                {"id": request_id},
+            )
+
+
+@pytest.mark.parametrize(
+    ("path", "target"),
+    [
+        ([], "approved"),
+        ([], "denied"),
+        ([], "expired"),
+        (["approved"], "consumed"),
+        (["approved"], "expired"),
+        (["approved"], "denied"),  # the owner may revoke before it runs
+        (["approved", "consumed"], "failed"),
+    ],
+)
+async def test_every_transition_the_code_makes_is_allowed(
+    owner: AsyncEngine, app: AsyncEngine, path: list[str], target: str
+) -> None:
+    request_id = await _seed_in_status(owner, path)
+
+    async with app.begin() as connection:
+        await connection.execute(
+            text("UPDATE approvals SET status = :status WHERE id = :id"),
+            {"status": target, "id": request_id},
+        )
+
+
+async def test_a_retried_key_may_have_a_dead_row_but_never_two_live_ones(
+    owner: AsyncEngine, app: AsyncEngine
+) -> None:
+    key = uuid4().hex
+    await _seed_in_status(owner, ["expired"], key)  # dead rows free the key and may pile up
+    await _seed_in_status(owner, ["approved", "consumed", "failed"], key)
+    async with app.begin() as connection:
+        await connection.execute(_insert_approval("pending"), {"id": uuid4(), "key": key})
+
+    with pytest.raises(DBAPIError, match="uq_approvals_tool_idempotency_key"):
+        async with app.begin() as connection:
+            await connection.execute(_insert_approval("pending"), {"id": uuid4(), "key": key})

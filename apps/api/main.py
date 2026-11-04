@@ -145,7 +145,7 @@ def _mount_owner_api(
         handlers[OBSIDIAN_SEARCH.name] = ObsidianSearchHandler(vault)
         handlers[OBSIDIAN_READ.name] = ObsidianReadHandler(vault)
         handlers[OBSIDIAN_WRITE.name] = ObsidianWriteHandler(vault)
-    executor = Executor(handlers=handlers, sealer=sealer, audit=audit)
+    executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
     owner_id, owner_token = settings.owner_id, settings.owner_api_token
     app.include_router(
         build_approvals_router(
@@ -219,7 +219,7 @@ def _mount_runs_api(
         )
     tts_url = settings.voice_tts_base_url
     if tts_url is not None:
-        speech_client = httpx.AsyncClient()
+        speech_client = httpx.AsyncClient(trust_env=False)  # loopback only: ignore proxy env
         app.include_router(
             build_speech_router(
                 speaker=ChatterboxSpeaker(
@@ -245,13 +245,26 @@ def _close_both(first: Closer, second: Closer) -> Closer:
 
 
 def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Proposer, Closer] | None:
-    """The local Ollama model if OLLAMA_MODEL is set (nothing leaves the machine), else hosted."""
+    """The local Ollama model if OLLAMA_MODEL is set (nothing leaves the machine), else hosted.
+
+    An Ollama address that is not plain http to this machine counts as no Ollama at all.
+    """
     if settings.ollama_model:
-        local = httpx.AsyncClient(base_url=settings.ollama_base_url, timeout=OLLAMA_TIMEOUT_SECONDS)
-        ollama = OllamaProposer(client=local, registry=registry, model=settings.ollama_model)
-        return ollama, local.aclose
+        ollama_url = settings.ollama_base_url_checked
+        if ollama_url is None:
+            log.warning("ollama.base_url_not_loopback")  # a reason code; never the URL itself
+        else:
+            local = httpx.AsyncClient(
+                base_url=ollama_url, timeout=OLLAMA_TIMEOUT_SECONDS, trust_env=False
+            )
+            ollama = OllamaProposer(client=local, registry=registry, model=settings.ollama_model)
+            return ollama, local.aclose
     if settings.anthropic_api_key is not None:
-        hosted = AsyncAnthropic(api_key=settings.anthropic_api_key.get_secret_value())
+        hosted = AsyncAnthropic(
+            api_key=settings.anthropic_api_key.get_secret_value(),
+            timeout=OLLAMA_TIMEOUT_SECONDS,
+            max_retries=1,
+        )
         model = settings.planner_model or DEFAULT_PROPOSER_MODEL
         anthropic_proposer = AnthropicProposer(
             messages=hosted.messages, registry=registry, model=model
@@ -289,7 +302,7 @@ def create_app(
     checks: Sequence[HealthCheck] | None = None,
     check_timeout: float = DEFAULT_CHECK_TIMEOUT_SECONDS,
 ) -> FastAPI:
-    """App factory. Run with: uvicorn apps.api.main:create_app --factory"""
+    """App factory. Run with: uvicorn apps.api.main:create_app --factory --no-proxy-headers"""
     settings = settings or get_settings()
     configure_logging()
     active_checks = list(checks) if checks is not None else build_checks(settings)

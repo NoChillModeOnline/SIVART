@@ -13,7 +13,7 @@ import { useProjectStore } from "../store/useProjectStore";
 import { useToastStore } from "../store/useToastStore";
 import { applyTheme, monacoTheme, useThemeStore } from "../store/useThemeStore";
 import {
-  clearHistory, clock, createFormatter, formatChunk, plainText, pushChunk, resetTerminalQueue, useTerminalStore, visibleChunks,
+  clearHistory, clock, createFormatter, formatChunk, historySnapshot, plainText, pushChunk, resetTerminalQueue, useTerminalStore, visibleChunks,
   type TermChunk,
 } from "../store/useTerminalStore";
 import { useUiStore } from "../store/useUiStore";
@@ -51,6 +51,23 @@ describe("terminal history", () => {
     const fmt = createFormatter(true);
     expect(fmt(pieces[0]!)).toBe("[09:05:07] The ");
     expect(fmt(pieces[1]!)).toBe("repo "); // still the same line
+  });
+
+  it("strips terminal control sequences from output so a reply cannot drive the screen", () => {
+    pushChunk({ run_id: "a", stream: "stdout", text: "\x1b[2J\x1b[H fake succeeded" });
+    pushChunk({ run_id: "a", stream: "stdout", text: "\x1b]8;;http://evil\x07click\x1b]8;;\x07" });
+    pushChunk({ run_id: "a", stream: "stderr", text: "c1\u009b2J\u009d\u007f\0 ok" });
+    pushChunk({ run_id: "a", stream: "stdout", text: "keep\ttabs\r\nand\nlines, lose\rthis" });
+    const texts = historySnapshot().map((c) => c.text);
+    expect(texts).toEqual([
+      "[2J[H fake succeeded",
+      "]8;;http://evilclick]8;;",
+      "c12J ok",
+      "keep\ttabs\r\nand\nlines, losethis",
+    ]);
+    for (const t of texts) expect(t).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f-\x9f]|\x1b|\r(?!\n)/);
+    // the app's own colour wrapper is added after sanitising and still works
+    expect(formatChunk(historySnapshot()[2]!, false)).toBe("\x1b[31mc12J ok\x1b[0m");
   });
 
   it("records every run id once and clears on request", () => {
