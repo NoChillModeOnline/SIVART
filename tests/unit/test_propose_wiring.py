@@ -1,11 +1,17 @@
 """/propose is mounted only when both the Anthropic key and the owner token are configured."""
 
+from typing import Any
+
 import httpx
 import pytest
+import structlog.testing
+from anthropic import AsyncAnthropic
 
+from apps.api import main
 from apps.api.main import DEFAULT_PROPOSER_MODEL, choose_proposer, create_app
 from packages.core.settings import Settings
 from packages.models.ollama import OllamaProposer
+from packages.models.proposer import AnthropicProposer
 from packages.tools.notes import NOTES_CREATE
 from packages.tools.registry import ToolRegistry
 
@@ -113,3 +119,76 @@ async def test_bad_tokens_lock_the_client_out_after_five(monkeypatch: pytest.Mon
 
 def test_the_default_model_is_sonnet() -> None:
     assert DEFAULT_PROPOSER_MODEL == "claude-sonnet-5-5"
+
+
+# --- local-only clients and the hosted client's limits --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("http://127.0.0.1:11434", "http://127.0.0.1:11434"),
+        (" http://localhost:11434/ ", "http://localhost:11434"),
+        ("http://[::1]:11434", "http://[::1]:11434"),
+        ("https://127.0.0.1:11434", None),
+        ("http://example.com:11434", None),
+        ("http://127.0.0.1.evil.com:11434", None),
+        ("http://user@127.0.0.1:11434", None),
+        ("http://127.0.0.1@evil.com:11434", None),
+        ("http://127.0.0.1", None),  # no port
+        ("ftp://127.0.0.1:11434", None),
+        ("not a url", None),
+    ],
+)
+def test_ollama_must_be_a_loopback_http_address(
+    monkeypatch: pytest.MonkeyPatch, value: str, expected: str | None
+) -> None:
+    assert _settings(monkeypatch, OLLAMA_BASE_URL=value).ollama_base_url_checked == expected
+
+
+def test_a_remote_ollama_address_counts_as_no_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
+    remote = "http://evil.example:11434"
+    registry = ToolRegistry([NOTES_CREATE])
+    only_ollama = _settings(monkeypatch, OLLAMA_MODEL="qwen3.5:latest", OLLAMA_BASE_URL=remote)
+    with structlog.testing.capture_logs() as logs:
+        assert choose_proposer(only_ollama, registry) is None
+    assert [entry["event"] for entry in logs] == ["ollama.base_url_not_loopback"]
+    assert "evil.example" not in repr(logs)  # a reason code, never the address
+
+    with_key = _settings(
+        monkeypatch,
+        OLLAMA_MODEL="qwen3.5:latest",
+        OLLAMA_BASE_URL=remote,
+        ANTHROPIC_API_KEY=API_KEY,
+    )
+    chosen = choose_proposer(with_key, registry)
+    assert chosen is not None
+    assert isinstance(chosen[0], AnthropicProposer)
+
+
+def test_local_and_hosted_clients_are_built_with_safe_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    http_options: list[dict[str, Any]] = []
+    hosted_options: list[dict[str, Any]] = []
+
+    class RecordingHttpClient(httpx.AsyncClient):
+        def __init__(self, **options: Any) -> None:
+            http_options.append(options)
+            super().__init__(**options)
+
+    class RecordingAnthropic(AsyncAnthropic):
+        def __init__(self, **options: Any) -> None:
+            hosted_options.append(options)
+            super().__init__(**options)
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", RecordingHttpClient)
+    monkeypatch.setattr(main, "AsyncAnthropic", RecordingAnthropic)
+    registry = ToolRegistry([NOTES_CREATE])
+
+    choose_proposer(_settings(monkeypatch, OLLAMA_MODEL="qwen3.5:latest"), registry)
+    choose_proposer(_settings(monkeypatch, ANTHROPIC_API_KEY=API_KEY), registry)
+
+    assert [o["trust_env"] for o in http_options] == [False]  # a system proxy must not see prompts
+    assert hosted_options[0]["timeout"] == main.OLLAMA_TIMEOUT_SECONDS
+    assert hosted_options[0]["max_retries"] == 1

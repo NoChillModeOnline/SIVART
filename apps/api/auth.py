@@ -55,9 +55,9 @@ def owner_guard(
 
     def admit_cookie(request: Request, signer: SessionSigner, cookie: str, client: str) -> None:
         if not signer.valid(cookie):
+            # Not counted toward the lockout: a signed value cannot be guessed, and a stale
+            # cookie (expired, signed out, restarted API) must not lock the owner out.
             log.warning("owner_api.session_rejected")
-            if failures is not None:
-                failures.record(client)
             raise HTTPException(401, "invalid or expired session")
         if _host_of(request.headers.get("host", "")) not in allowed_hosts:
             raise HTTPException(403, "host not allowed")

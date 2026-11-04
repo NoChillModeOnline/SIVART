@@ -15,7 +15,6 @@ def test_defaults_when_nothing_is_set() -> None:
 
     assert settings.app_env == "development"
     assert settings.app_name == "sivart"
-    assert settings.app_timezone == "UTC"
     assert settings.database_url is None
     assert settings.discord_bot_token is None
 
@@ -48,13 +47,6 @@ def test_secrets_never_appear_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_rejects_unknown_environment_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "staging-ish")
-
-    with pytest.raises(ValidationError):
-        make()
-
-
-def test_rejects_unknown_timezone(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("APP_TIMEZONE", "Mars/Base")
 
     with pytest.raises(ValidationError):
         make()

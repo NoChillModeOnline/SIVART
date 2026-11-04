@@ -81,8 +81,8 @@ def _integration_unavailable(reason: str) -> NoReturn:
 @pytest.fixture
 def integration_settings() -> Settings:
     loaded = Settings()  # reads the git-ignored .env
-    if loaded.database_url is None or loaded.redis_url is None:
-        _integration_unavailable("DATABASE_URL / REDIS_URL not configured; run `make setup`")
+    if loaded.database_url is None:
+        _integration_unavailable("DATABASE_URL not configured; run `make setup`")
     return loaded
 
 

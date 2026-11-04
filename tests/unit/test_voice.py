@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from types import SimpleNamespace
 from typing import Any
 
@@ -222,3 +222,17 @@ async def test_the_request_budget_returns_429() -> None:
         limited = await post(client, b"audio")
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) >= 1
+
+
+async def test_a_chunked_upload_over_the_cap_is_refused_without_a_content_length() -> None:
+    async def chunks() -> AsyncIterator[bytes]:
+        for _ in range(3):  # no Content-Length is sent, so only the running total can catch it
+            yield b"x" * (MAX_AUDIO_BYTES // 2)
+
+    stub = StubTranscriber()
+    async with client_for(stub) as client:
+        response = await client.post(
+            "/voice/transcribe", content=chunks(), headers={**AUTH, "Content-Type": "audio/webm"}
+        )
+    assert response.status_code == 413
+    assert stub.received == []

@@ -1,34 +1,7 @@
 name: sivart
 
-# Dev-only stack. Secrets come from .env (git-ignored); nothing is embedded here.
-# Infra (postgres, redis) starts by default. App services are placeholders behind
-# the "app" profile until their entry points exist: `docker compose --profile app up`.
-
-x-app-env: &app-env
-  APP_ENV: ${APP_ENV:-development}
-  APP_NAME: ${APP_NAME:-sivart}
-  APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
-  # App services use the least-privilege role, never the owner. APP_DB_PASSWORD is optional here
-  # only so infra-only commands keep working before `gen_dev_secrets.py --upgrade` has been run.
-  DATABASE_URL: postgresql+asyncpg://sivart_app:${APP_DB_PASSWORD:-}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
-  REDIS_URL: redis://redis:6379/0
-  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-
-x-app-base: &app-base
-  image: python:3.12-slim # multi-arch, arm64 native
-  profiles: ["app"]
-  restart: unless-stopped
-  networks: [backend]
-  privileged: false
-  security_opt: ["no-new-privileges:true"]
-  working_dir: /app
-  volumes:
-    # Only source dirs, read-only. Never mount the repo root: it holds .env and .git.
-    - ./apps:/app/apps:ro
-    - ./packages:/app/packages:ro
-  depends_on:
-    postgres: { condition: service_healthy }
-    redis: { condition: service_healthy }
+# Dev-only stack: just Postgres. Secrets come from .env (git-ignored); nothing is embedded here.
+# The API, worker and GUI run on the host (see README), not in containers.
 
 services:
   postgres:
@@ -54,60 +27,9 @@ services:
     mem_limit: 1g
     security_opt: ["no-new-privileges:true"]
 
-  redis:
-    image: redis:7-alpine # multi-arch incl. linux/arm64
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
-    ports:
-      - "127.0.0.1:6379:6379" # localhost only
-    volumes:
-      - redis_data:/data
-    networks: [backend]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    mem_limit: 256m
-    security_opt: ["no-new-privileges:true"]
-
-  api:
-    <<: *app-base
-    command: ["python", "-c", "print('api placeholder: entry point not built yet')"]
-    environment:
-      <<: *app-env
-    ports:
-      - "127.0.0.1:8000:8000"
-    mem_limit: 512m
-
-  worker:
-    <<: *app-base
-    command: ["python", "-c", "print('worker placeholder: entry point not built yet')"]
-    environment:
-      <<: *app-env
-    mem_limit: 512m
-
-  discord_bot:
-    <<: *app-base
-    command: ["python", "-c", "print('discord bot placeholder: entry point not built yet')"]
-    environment:
-      <<: *app-env
-      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
-      DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID:-}
-    mem_limit: 256m
-
-  web:
-    <<: *app-base
-    image: node:24-alpine # multi-arch incl. linux/arm64
-    command: ["node", "-e", "console.log('web placeholder: the GUI is built from apps/web and served by the API')"]
-    ports:
-      - "127.0.0.1:3000:3000"
-    mem_limit: 512m
-
 networks:
   backend:
     name: sivart_backend
 
 volumes:
   postgres_data:
-  redis_data:

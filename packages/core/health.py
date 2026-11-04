@@ -1,7 +1,6 @@
 from contextlib import AbstractAsyncContextManager
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
-from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -26,12 +25,6 @@ class SupportsConnect(Protocol):
     async def dispose(self) -> None: ...
 
 
-class SupportsPing(Protocol):
-    async def ping(self) -> Any: ...
-
-    async def aclose(self) -> None: ...
-
-
 class PostgresCheck:
     name = "postgres"
 
@@ -47,24 +40,6 @@ class PostgresCheck:
 
     async def aclose(self) -> None:
         await self._engine.dispose()
-
-
-class RedisCheck:
-    name = "redis"
-
-    def __init__(self, client: SupportsPing) -> None:
-        self._client = client
-
-    async def check(self) -> None:
-        try:
-            replied = await self._client.ping()
-        except Exception as exc:  # boundary: any client error means "not ready"
-            raise ConnectivityError("redis unreachable") from exc
-        if not replied:
-            raise ConnectivityError("redis did not answer ping")
-
-    async def aclose(self) -> None:
-        await self._client.aclose()
 
 
 class MisconfiguredCheck:
@@ -90,12 +65,4 @@ def build_checks(settings: Settings) -> list[HealthCheck]:
             create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
         )
 
-    redis: HealthCheck
-    if settings.redis_url is None:
-        redis = MisconfiguredCheck("redis")
-    else:
-        # redis-py's overloaded sync/async typing does not match SupportsPing structurally.
-        client = Redis.from_url(settings.redis_url.get_secret_value())  # pyright: ignore[reportUnknownMemberType]
-        redis = RedisCheck(cast("SupportsPing", client))
-
-    return [postgres, redis]
+    return [postgres]

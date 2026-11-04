@@ -186,6 +186,7 @@ def main() -> int:
                 "uvicorn",
                 "apps.api.main:create_app",
                 "--factory",
+                "--no-proxy-headers",  # the lockout keys on the socket address, not X-Forwarded-For
                 "--host",
                 "127.0.0.1",
                 "--port",

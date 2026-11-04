@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 
 from apps.api.auth import owner_guard
 from apps.api.ratelimit import SlidingWindowLimiter
-from apps.api.session import SessionSigner
+from apps.api.session import SessionSigner, small_int
 from packages.core.clock import utc_now
 from packages.runs.models import TERMINAL, ArtifactRecord, RunEvent, RunRecord, RunStore
 from packages.runs.service import InvalidRunInputError, RunService, UnknownSkillError
@@ -178,8 +178,9 @@ def build_runs_router(
     ) -> StreamingResponse:
         await require_run(run_id)
         resume = after
-        if last_event_id is not None and last_event_id.isdigit():
-            resume = max(resume, int(last_event_id))
+        resumed = small_int(last_event_id) if last_event_id is not None else None
+        if resumed is not None:
+            resume = max(resume, resumed)
 
         async def stream() -> AsyncIterator[str]:
             last = resume

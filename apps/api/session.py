@@ -20,6 +20,11 @@ CSRF_HEADER = (
 )
 
 
+def small_int(text: str) -> int | None:
+    """The number in `text`, or None. ASCII digits only and short: int() rejects the rest."""
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 12 else None
+
+
 class SessionSigner:
     def __init__(
         self, owner_token: SecretStr, *, ttl: timedelta, clock: Callable[[], datetime]
@@ -43,9 +48,11 @@ class SessionSigner:
 
     def valid(self, value: str) -> bool:
         parts = value.split(".")
-        if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+        if len(parts) != 3:
             return False
-        generation, expires = int(parts[0]), int(parts[1])
+        generation, expires = small_int(parts[0]), small_int(parts[1])
+        if generation is None or expires is None:
+            return False
         if not hmac.compare_digest(parts[2].encode(), self._sign(generation, expires).encode()):
             return False
         return generation == self._generation and expires > int(self._clock().timestamp())

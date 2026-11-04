@@ -18,5 +18,5 @@ static bearer token, which a browser page must not hold in storage.
 
 ## Consequences
 
-- Next.js is dropped; `compose.yaml`'s `web` service stays a placeholder.
+- Next.js is dropped; the placeholder `web` service in `compose.yaml` has since been removed.
 - The cookie is not `Secure` over plain localhost HTTP. Exposing the API beyond localhost needs a new design.

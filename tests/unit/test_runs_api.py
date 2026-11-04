@@ -284,3 +284,20 @@ async def test_an_artifact_whose_file_was_pruned_is_a_404(env: Env) -> None:
     (env.artifacts / first["relpath"]).unlink()
 
     assert (await env.client.get(f"/artifacts/{first['id']}", headers=AUTH)).status_code == 404
+
+
+@pytest.mark.parametrize("value", ["²".encode("latin-1"), b"9" * 5000, b"-1", b"1.5", b""])
+async def test_a_malformed_last_event_id_is_ignored_not_a_server_error(
+    env: Env, value: bytes
+) -> None:
+    run_id = await _start(env)
+    await _work(env)
+    everything = (await env.client.get(f"/runs/{run_id}/events", headers=AUTH)).text
+
+    response = await env.client.get(
+        f"/runs/{run_id}/events",
+        headers=[(b"authorization", AUTH["Authorization"].encode()), (b"last-event-id", value)],
+    )
+
+    assert response.status_code == 200
+    assert response.text == everything
