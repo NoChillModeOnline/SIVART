@@ -31,9 +31,9 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
         <svg viewBox="0 0 120 120" className="h-full w-full -rotate-[225deg]">
           <defs>
             <linearGradient id="gauge" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#ef4444" />
-              <stop offset="50%" stopColor="#8b5cf6" />
-              <stop offset="100%" stopColor="#10b981" />
+              <stop offset="0%" stopColor="var(--c-fault)" />
+              <stop offset="50%" stopColor="var(--c-planner)" />
+              <stop offset="100%" stopColor="var(--c-auditor)" />
             </linearGradient>
           </defs>
           <circle cx="60" cy="60" r={R} fill="none" stroke="var(--c-line)" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${arc} ${C}`} />
@@ -42,7 +42,7 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
             cy="60"
             r={R}
             fill="none"
-            stroke={pct > 85 ? "#ef4444" : "url(#gauge)"}
+            stroke={pct > 85 ? "var(--c-fault)" : "url(#gauge)"}
             strokeWidth="9"
             strokeLinecap="round"
             strokeDasharray={`${filled} ${C}`}
@@ -69,9 +69,9 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
         </div>
       </div>
       <dl className="w-full space-y-1 text-xs">
-        <Legend color="#8b5cf6" label="Tokens used" value={`${k(used)} ctx`} />
-        <Legend color="#06b6d4" label="Window" value={`${k(total)} ctx`} />
-        <Legend color="#71717a" label="Remaining" value={`${k(Math.max(0, total - used))} ctx`} />
+        <Legend color="var(--c-planner)" label="Tokens used" value={`${k(used)} ctx`} />
+        <Legend color="var(--c-scanner)" label="Window" value={`${k(total)} ctx`} />
+        <Legend color="var(--c-line)" label="Remaining" value={`${k(Math.max(0, total - used))} ctx`} />
       </dl>
     </div>
   );
@@ -153,7 +153,7 @@ export function LeftPane() {
                 <Accordion.Trigger className="group flex w-full items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-zinc-800">
                   <span className="flex items-center gap-2">
                     <span
-                      className={cn("h-2 w-2 rounded-full", srv.connected ? "bg-auditor shadow-[0_0_6px_#10b981]" : "bg-fault")}
+                      className={cn("h-2 w-2 rounded-full", srv.connected ? "bg-auditor shadow-[0_0_6px_var(--c-auditor)]" : "bg-fault")}
                       aria-hidden
                     />
                     {srv.server}:{" "}

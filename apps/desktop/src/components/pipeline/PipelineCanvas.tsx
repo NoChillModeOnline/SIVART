@@ -14,16 +14,16 @@ import { usePipelineStore, type PipelineEdge } from "../../store/usePipelineStor
 import { AuditorNode, PlannerNode, ScannerNode, WorkerNode } from "./nodes";
 
 const EDGE_COLOR: Record<string, string> = {
-  scanner: "#06b6d4",
-  planner: "#8b5cf6",
-  worker: "#f59e0b",
+  scanner: "var(--c-scanner)",
+  planner: "var(--c-planner)",
+  worker: "var(--c-worker)",
 };
 
 /** Edge whose dashes crawl, and glow, while data flows out of its source node. */
 export function StreamEdge(props: EdgeProps<PipelineEdge>) {
   const [path] = getBezierPath(props);
   const flowing = props.data?.flowing === true;
-  const color = EDGE_COLOR[props.source] ?? "#52525b";
+  const color = EDGE_COLOR[props.source] ?? "var(--c-line)";
   // SMIL motion ignores CSS `animation: none`, so respect reduced motion here, in code.
   const packets = flowing && may("status");
   return (

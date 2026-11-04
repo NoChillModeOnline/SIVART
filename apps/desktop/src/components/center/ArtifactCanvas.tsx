@@ -48,7 +48,7 @@ function isSeries(x: unknown): x is ChartSeries {
     s.points.every((p) => typeof p === "number" && Number.isFinite(p))
   );
 }
-const SERIES_COLORS = ["#06b6d4", "#8b5cf6", "#f59e0b", "#10b981"];
+const SERIES_COLORS = ["var(--c-scanner)", "var(--c-planner)", "var(--c-worker)", "var(--c-auditor)"];
 
 function Chart({ widget }: { widget: Extract<Widget, { type: "chart" }> }) {
   const W = 320;

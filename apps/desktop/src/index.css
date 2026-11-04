@@ -1,8 +1,6 @@
 /* Fonts are bundled (the app's CSP forbids remote fonts and it must work offline). */
 @import "@fontsource-variable/jetbrains-mono";
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource-variable/inter";
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 @import "@xyflow/react/dist/style.css";
@@ -16,10 +14,13 @@
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --c-canvas: #09090b;
-  --c-pane: #18181b;
-  --c-line: #27272a;
+  --c-canvas: #0b0d11;
+  --c-pane: #12161f;
+  --c-raised: #181e2b;
+  --c-line: #232a38;
   --c-text: #e4e4e7;
+  --c-accent: #38bdf8;
+  --c-accent-line: rgb(56 189 248 / 0.15);
   --c-scanner: #06b6d4;
   --c-planner: #8b5cf6;
   --c-worker: #f59e0b;
@@ -36,7 +37,10 @@
   color-scheme: dark;
   --c-canvas: #000000;
   --c-pane: #0a0a0a;
+  --c-raised: #141414;
   --c-line: #71717a;
+  --c-accent: #7dd3fc;
+  --c-accent-line: rgb(125 211 252 / 0.4);
   --c-text: #ffffff;
   --c-scanner: #22d3ee;
   --c-planner: #a78bfa;
@@ -59,7 +63,10 @@
   color-scheme: light;
   --c-canvas: #f4f4f5;
   --c-pane: #ffffff;
+  --c-raised: #f4f4f5;
   --c-line: #d4d4d8;
+  --c-accent: #0369a1;
+  --c-accent-line: rgb(3 105 161 / 0.25);
   --c-text: #18181b;
   --c-scanner: #0e7490;
   --c-planner: #6d28d9;
@@ -96,7 +103,7 @@ body {
     radial-gradient(700px 400px at 50% 112%, color-mix(in srgb, var(--c-auditor) calc(var(--glow) * 16%), transparent), transparent 60%),
     var(--c-canvas);
   color: var(--c-text);
-  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-family: "Inter Variable", system-ui, sans-serif;
   font-size: 13px;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
@@ -124,6 +131,7 @@ pre {
   border: 1px solid var(--c-line);
   box-shadow:
     inset 0 1px 0 var(--edge-hi),
+    0 0 0 1px var(--c-accent-line),
     var(--shadow-pane);
 }
 
