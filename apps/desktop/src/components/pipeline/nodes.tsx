@@ -14,22 +14,22 @@ import type {
 
 const TONE = {
   scanner: {
-    ring: "border-scanner shadow-[0_0_22px_-4px_rgba(6,182,212,0.7)]",
+    ring: "border-scanner shadow-[0_0_22px_-4px_var(--c-scanner)]",
     head: "bg-scanner/20 text-scanner",
     bar: "bg-scanner",
   },
   planner: {
-    ring: "border-planner shadow-[0_0_22px_-4px_rgba(139,92,246,0.7)]",
+    ring: "border-planner shadow-[0_0_22px_-4px_var(--c-planner)]",
     head: "bg-planner/20 text-planner",
     bar: "bg-planner",
   },
   worker: {
-    ring: "border-worker shadow-[0_0_22px_-4px_rgba(245,158,11,0.7)]",
+    ring: "border-worker shadow-[0_0_22px_-4px_var(--c-worker)]",
     head: "bg-worker/20 text-worker",
     bar: "bg-worker",
   },
   auditor: {
-    ring: "border-auditor shadow-[0_0_22px_-4px_rgba(16,185,129,0.7)]",
+    ring: "border-auditor shadow-[0_0_22px_-4px_var(--c-auditor)]",
     head: "bg-auditor/20 text-auditor",
     bar: "bg-auditor",
   },

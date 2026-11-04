@@ -6,6 +6,8 @@ export default {
       colors: {
         canvas: "var(--c-canvas)",
         pane: "var(--c-pane)",
+        raised: "var(--c-raised)",
+        accent: "var(--c-accent)",
         line: "var(--c-line)",
         scanner: "var(--c-scanner)",
         planner: "var(--c-planner)",
@@ -14,7 +16,7 @@ export default {
         fault: "var(--c-fault)",
       },
       fontFamily: {
-        sans: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
+        sans: ['"Inter Variable"', "system-ui", "sans-serif"],
         mono: ['"JetBrains Mono Variable"', "ui-monospace", "Cascadia Mono", "Consolas", "monospace"],
       },
     },

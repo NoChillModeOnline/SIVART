@@ -40,4 +40,5 @@ uses the owner role.
 Skills and the desktop app read project files only inside approved roots: `REPO_ROOTS` for the API and
 `SIVART_APPROVED_ROOTS` for the desktop app (which falls back to `.env`, then `REPO_ROOTS`).
 
-See `docs/sivart-os.md`, `docs/sivart-desktop.md` and `docs/adr/` for detail.
+See `docs/sivart-os.md`, `docs/sivart-desktop.md` and `docs/adr/` for detail, and `PROJECT_STRUCTURE.md` for a
+directory map.
