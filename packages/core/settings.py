@@ -103,17 +103,19 @@ class Settings(BaseSettings):
 
     @property
     def voice_tts_base_url(self) -> str | None:
-        """The Kokoro address if it is plain HTTP on loopback without credentials; else None."""
+        """The speech server address if it is plain http to this machine; otherwise None (off)."""
         raw = self.voice_tts_url.strip()
         try:
             parts = urlsplit(raw)
-            host = parts.hostname
+            ok = (
+                parts.scheme == "http"
+                and parts.hostname in LOOPBACK_HOSTS
+                and parts.username is None
+                and parts.port is not None
+            )
         except ValueError:
             return None
-        if parts.scheme != "http" or host not in LOOPBACK_HOSTS or parts.username or parts.password:
-            return None
-        netloc = f"[{host}]" if ":" in host else host
-        return f"http://{netloc}" + (f":{parts.port}" if parts.port else "")
+        return raw.rstrip("/") if ok else None
 
     @property
     def allowed_host_list(self) -> tuple[str, ...]:
