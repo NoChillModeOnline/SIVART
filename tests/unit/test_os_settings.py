@@ -25,6 +25,16 @@ def test_repo_roots_split_on_the_platform_path_separator(monkeypatch: pytest.Mon
     assert make().repo_root_paths == (first, second)
 
 
+def test_the_obsidian_vault_is_off_unless_it_names_an_existing_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert make().obsidian_vault_path is None
+    monkeypatch.setenv("OBSIDIAN_VAULT", str(tmp_path / "missing"))
+    assert make().obsidian_vault_path is None
+    monkeypatch.setenv("OBSIDIAN_VAULT", f" {tmp_path} ")
+    assert make().obsidian_vault_path == tmp_path
+
+
 def test_allowed_hosts_are_normalised(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALLOWED_HOSTS", " LocalHost , [::1],127.0.0.1 ,, ")
     assert make().allowed_host_list == ("localhost", "::1", "127.0.0.1")
