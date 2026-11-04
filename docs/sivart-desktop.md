@@ -139,16 +139,28 @@ new dependency). The run report has a Speak/Stop button, and the command palette
 caps the length. Speech is output only: it cannot approve or run anything. Settings are remembered in
 `localStorage` (`sivart.voice`).
 
-### Natural voice (Kokoro)
+### Natural voice (Chatterbox)
 
-With `VOICE_TTS_URL=http://127.0.0.1:8880` in `.env`, the Speak button (and auto-read) uses a local Kokoro
+With `VOICE_TTS_URL=http://127.0.0.1:4123` in `.env`, the Speak button (and auto-read) uses a local Chatterbox
 text-to-speech server instead of the Windows voices. The web view asks the Rust `speak_text` command, which
-calls the API's `POST /voice/speak`; the API sends the cleaned text to Kokoro (OpenAI-compatible
-`/v1/audio/speech`, MP3) and the audio plays in the web view (`media-src blob:` in the CSP). The address must be
-plain http to this machine, so the text never leaves it. Voice is `VOICE_TTS_VOICE` (default `af_heart`). If the
-server is off or fails, the built-in voices read the report instead, and "not configured" is remembered until the
-app restarts. The Kokoro container is yours to run (for example `ghcr.io/remsky/kokoro-fastapi-cpu`); this repo
-does not start it.
+calls the API's `POST /voice/speak`; the API sends the cleaned text to Chatterbox (OpenAI-compatible
+`/v1/audio/speech`, WAV) and the audio plays in the web view (`media-src blob:` in the CSP). The address must be
+plain http to this machine, so the text never leaves it. Reports are cut at 3000 characters, Chatterbox's limit.
+Voice is `VOICE_TTS_VOICE` (default `alloy`, the server's default voice; a voice saved on the server also works).
+If the server is off or fails, the built-in voices read the report instead, and "not configured" is remembered
+until the app restarts.
+
+The server is yours to run; this repo does not start it. Chatterbox wants about 5-7 GB of video memory, so start
+it only when you want voice and stop it after:
+
+```
+git clone https://github.com/travisvn/chatterbox-tts-api && cd chatterbox-tts-api
+docker compose -f docker/docker-compose.uv.gpu.yml up -d     # start (first run downloads the model)
+docker compose -f docker/docker-compose.uv.gpu.yml stop      # stop, frees the GPU
+```
+
+Use `docker/docker-compose.cpu.yml` instead to stay off the GPU (slow). Bind the port to loopback only (edit the
+`ports:` line to `127.0.0.1:4123:4123`): the server has no login.
 
 ### Speaking to the app
 

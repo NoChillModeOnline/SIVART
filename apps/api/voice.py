@@ -19,7 +19,7 @@ from packages.voice.speak import Speaker, SpeechError
 from packages.voice.transcribe import Transcriber, VoiceError
 
 MAX_AUDIO_BYTES = 2_000_000  # about a minute of Opus; longer clips are refused
-MAX_SPEECH_CHARS = 4_000  # matches what the desktop sends (it cuts long reports at a sentence)
+MAX_SPEECH_CHARS = 3_000  # Chatterbox's own limit; the desktop cuts long reports at a sentence
 
 _STATUS = {
     "audio_invalid": 422,
@@ -96,7 +96,7 @@ def build_speech_router(
     failures: SlidingWindowLimiter | None = None,
     requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
-    """Text in, MP3 out, from the local speech server. It speaks; it never acts on the text."""
+    """Text in, WAV out, from the local speech server. It speaks; it never acts on the text."""
     guard = owner_guard(
         owner_token,
         failures=failures,
@@ -112,6 +112,6 @@ def build_speech_router(
             audio = await speaker.synthesize(body.text)
         except SpeechError as exc:
             raise HTTPException(502, exc.code) from None
-        return Response(content=audio, media_type="audio/mpeg")
+        return Response(content=audio, media_type="audio/wav")
 
     return router

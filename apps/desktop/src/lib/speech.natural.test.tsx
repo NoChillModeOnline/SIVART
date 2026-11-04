@@ -6,7 +6,7 @@ vi.mock("./ipc", async (importOriginal) => {
 });
 
 import { ipc } from "./ipc";
-import { resetNaturalVoice, speakNatural, stopSpeaking, useVoiceStore } from "./speech";
+import { audioType, resetNaturalVoice, speakNatural, stopSpeaking, useVoiceStore } from "./speech";
 
 const builtIn: string[] = [];
 const synth = { speak: vi.fn((u: { text: string }) => builtIn.push(u.text)), cancel: vi.fn(), getVoices: () => [] };
@@ -43,6 +43,14 @@ afterEach(() => {
 });
 
 const mp3 = () => new Uint8Array([0x49, 0x44, 0x33]).buffer;
+
+describe("audioType", () => {
+  it("calls RIFF data WAV and everything else MP3, even when empty", () => {
+    expect(audioType(new TextEncoder().encode("RIFF....WAVE").buffer)).toBe("audio/wav");
+    expect(audioType(mp3())).toBe("audio/mpeg");
+    expect(audioType(new ArrayBuffer(0))).toBe("audio/mpeg");
+  });
+});
 
 describe("natural voice", () => {
   it("plays the local server's audio, at the saved rate, and not the Windows voice", async () => {

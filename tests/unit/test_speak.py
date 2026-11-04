@@ -9,15 +9,15 @@ from pydantic import SecretStr
 from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.voice import MAX_SPEECH_CHARS, build_speech_router
 from packages.core.settings import Settings
-from packages.voice.speak import MAX_AUDIO_BYTES, KokoroSpeaker, SpeechError
+from packages.voice.speak import MAX_AUDIO_BYTES, ChatterboxSpeaker, SpeechError
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
-def speaker(handler: Any) -> KokoroSpeaker:
+def speaker(handler: Any) -> ChatterboxSpeaker:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return KokoroSpeaker(base_url="http://127.0.0.1:8880", voice="af_heart", client=client)
+    return ChatterboxSpeaker(base_url="http://127.0.0.1:4123", voice="alloy", client=client)
 
 
 # --- settings -----------------------------------------------------------------------------------
@@ -49,23 +49,26 @@ def test_the_speech_server_must_be_a_loopback_http_address(
 # --- speaker ------------------------------------------------------------------------------------
 
 
-async def test_it_asks_kokoro_for_mp3_and_returns_the_audio() -> None:
+async def test_it_asks_chatterbox_for_wav_and_returns_the_audio() -> None:
     seen: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
         seen["body"] = json.loads(request.content)
-        return httpx.Response(200, content=b"ID3audio", headers={"content-type": "audio/mpeg"})
+        return httpx.Response(200, content=b"RIFFaudio", headers={"content-type": "audio/wav"})
 
     audio = await speaker(handler).synthesize("Hello there")
-    assert audio == b"ID3audio"
-    assert seen["url"] == "http://127.0.0.1:8880/v1/audio/speech"
-    assert seen["body"] == {
-        "model": "kokoro",
-        "voice": "af_heart",
-        "input": "Hello there",
-        "response_format": "mp3",
-    }
+    assert audio == b"RIFFaudio"
+    assert seen["url"] == "http://127.0.0.1:4123/v1/audio/speech"
+    assert seen["body"] == {"voice": "alloy", "input": "Hello there", "response_format": "wav"}
+
+
+def test_the_default_voice_is_one_chatterbox_accepts() -> None:
+    assert Settings(_env_file=None).voice_tts_voice == "alloy"  # type: ignore[call-arg]
+
+
+def test_the_spoken_text_limit_fits_chatterbox() -> None:
+    assert MAX_SPEECH_CHARS <= 3000  # the server refuses longer input
 
 
 @pytest.mark.parametrize("status", [400, 404, 500, 503])
@@ -106,7 +109,7 @@ async def test_an_oversized_or_empty_answer_is_refused() -> None:
 
 
 class StubSpeaker:
-    def __init__(self, result: bytes | SpeechError = b"ID3mp3") -> None:
+    def __init__(self, result: bytes | SpeechError = b"RIFFwav") -> None:
         self.result = result
         self.texts: list[str] = []
 
@@ -133,13 +136,13 @@ async def test_the_route_needs_the_owner_token() -> None:
     assert denied.status_code == 401
 
 
-async def test_the_route_returns_mp3_audio() -> None:
-    stub = StubSpeaker(b"ID3mp3")
+async def test_the_route_returns_wav_audio() -> None:
+    stub = StubSpeaker(b"RIFFwav")
     async with client_for(stub) as client:
         response = await client.post("/voice/speak", json={"text": "Hello"}, headers=AUTH)
     assert response.status_code == 200
-    assert response.headers["content-type"] == "audio/mpeg"
-    assert response.content == b"ID3mp3"
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.content == b"RIFFwav"
     assert stub.texts == ["Hello"]
 
 

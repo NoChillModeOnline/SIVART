@@ -46,8 +46,8 @@ pub fn status_reason(status: u16) -> String {
 pub const MAX_AUDIO_BYTES: usize = 2_000_000;
 
 /// The most text sent to the speech server, and the most audio taken back from it.
-pub const MAX_SPEECH_CHARS: usize = 4_000;
-pub const MAX_SPEECH_AUDIO: usize = 10_000_000;
+pub const MAX_SPEECH_CHARS: usize = 3_000; // Chatterbox refuses more; the API enforces the same cap
+pub const MAX_SPEECH_AUDIO: usize = 20_000_000; // WAV is about 48 KB/s
 
 /// Reason codes for the voice route. 404 means the API has voice input switched off.
 pub fn voice_reason(status: u16) -> String {
@@ -198,7 +198,7 @@ impl Api {
             .ok_or_else(|| "bad_response".to_string())
     }
 
-    /// Turn text into MP3 audio through the API's local speech server. The text is only spoken,
+    /// Turn text into WAV audio through the API's local speech server. The text is only spoken,
     /// never acted on. Returns the audio bytes, capped.
     pub async fn speak(&self, text: &str) -> Result<Vec<u8>, String> {
         if text.trim().is_empty() || text.chars().count() > MAX_SPEECH_CHARS {
