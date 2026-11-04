@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-11-04T10:01:49.463Z",
+        "reason": "user confirmed: SPWA brief specifies Inter as the UI sans font"
+      }
+    ]
+  }
+}
