@@ -1,6 +1,6 @@
-//! Reads the one setting the desktop needs from the repo's `.env`: `OWNER_API_TOKEN`.
+//! Reads the few settings the desktop needs from the repo's `.env`: `OWNER_API_TOKEN`.
 //!
-//! Only that key (and the non-secret `SIVART_API_URL`) is ever read. The token stays in Rust: it is
+//! Only that key and the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS` and `REPO_ROOTS` are ever read. The token stays in Rust: it is
 //! used to sign in and dropped, never sent to the web view, logged or returned. Other secrets in
 //! the file (model API keys and so on) belong to the API and worker, which read `.env` themselves.
 
@@ -11,6 +11,9 @@ const MAX_ENV_BYTES: u64 = 256 * 1024;
 const MAX_DEPTH: usize = 8;
 pub const TOKEN_KEY: &str = "OWNER_API_TOKEN";
 pub const URL_KEY: &str = "SIVART_API_URL";
+const ROOTS_KEY: &str = "SIVART_APPROVED_ROOTS";
+const REPO_ROOTS_KEY: &str = "REPO_ROOTS";
+const CONTEXT_KEY: &str = "SIVART_CONTEXT_FILES";
 
 /// What the UI may know: whether a token is available and which file it would come from. The path is
 /// not secret; the token is never included.
@@ -112,6 +115,22 @@ pub fn context_files_value() -> Option<String> {
         .or_else(|| env_file().and_then(|p| read_key(&p, CONTEXT_KEY).ok().flatten()))
 }
 
+/// Approved folders from `.env` text: SIVART_APPROVED_ROOTS, else the API's REPO_ROOTS. Both are
+/// non-secret path lists.
+pub fn roots_from_text(text: &str) -> Option<String> {
+    parse_value(text, ROOTS_KEY).or_else(|| parse_value(text, REPO_ROOTS_KEY))
+}
+
+/// Approved folders: the process environment wins, then `.env`, so an app started from the Start
+/// menu (no environment) still finds the folders the API already trusts.
+pub fn approved_roots_value() -> Option<std::ffi::OsString> {
+    std::env::var_os(ROOTS_KEY).filter(|v| !v.is_empty()).or_else(|| {
+        let path = env_file()?;
+        let text = std::fs::read_to_string(path).ok()?;
+        roots_from_text(&text).map(Into::into)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +143,18 @@ mod tests {
         assert_eq!(parse_value("OWNER_API_TOKEN=plain # trailing\n", "OWNER_API_TOKEN").as_deref(), Some("plain"));
         assert_eq!(parse_value("OWNER_API_TOKEN='single'\r\n", "OWNER_API_TOKEN").as_deref(), Some("single"));
         assert_eq!(parse_value("OWNER_API_TOKEN=a=b==\n", "OWNER_API_TOKEN").as_deref(), Some("a=b=="));
+    }
+
+    #[test]
+    fn roots_prefer_the_approved_key_then_fall_back_to_repo_roots() {
+        let both = "REPO_ROOTS=/r
+SIVART_APPROVED_ROOTS=/a
+";
+        assert_eq!(roots_from_text(both).as_deref(), Some("/a"));
+        assert_eq!(roots_from_text("REPO_ROOTS=/r
+").as_deref(), Some("/r"));
+        assert_eq!(roots_from_text("OTHER=1
+"), None);
     }
 
     #[test]

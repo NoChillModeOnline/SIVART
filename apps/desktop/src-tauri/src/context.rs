@@ -37,9 +37,10 @@ pub fn context_names() -> Vec<String> {
     parse_names(crate::envfile::context_files_value().as_deref())
 }
 
-/// Approved roots come from SIVART_APPROVED_ROOTS (OS path-list syntax). Unset means none.
+/// Approved roots come from SIVART_APPROVED_ROOTS (OS path-list syntax), in the environment or
+/// `.env` (falling back to REPO_ROOTS). Unset means none.
 pub fn approved_roots() -> Vec<PathBuf> {
-    std::env::var_os("SIVART_APPROVED_ROOTS")
+    crate::envfile::approved_roots_value()
         .map(|v| std::env::split_paths(&v).filter_map(|p| p.canonicalize().ok()).collect())
         .unwrap_or_default()
 }
@@ -176,7 +177,7 @@ mod tests {
         assert_eq!(parse_names(None), PINNED);
         assert_eq!(parse_names(Some(" ")), PINNED);
         assert_eq!(parse_names(Some("A.md, B.md,A.md")), ["A.md", "B.md"]);
-        let hostile = "../x.md,a/b.md,a\b.md,C:x.md,.env,..,a..b.md,ok.md";
+        let hostile = "../x.md,a/b.md,a\\b.md,C:x.md,.env,..,a..b.md,ok.md";
         assert_eq!(parse_names(Some(hostile)), ["ok.md"]);
         assert_eq!(parse_names(Some("../x")), PINNED);
     }

@@ -92,9 +92,10 @@ npm run tauri dev            # native window against a running API (make api)
 npm run tauri build -- --debug
 ```
 
-Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching. The desktop does not
-read `.env` itself; `.\scripts\desktop-dev.ps1` copies just those two non-secret keys (falling back to
-`REPO_ROOTS`) from `.env` into the environment and runs `npm run tauri dev`.
+Set `SIVART_APPROVED_ROOTS` (path list) and optionally `SIVART_API_URL` before launching. If the environment lacks
+them, the app reads `SIVART_APPROVED_ROOTS` (falling back to `REPO_ROOTS`) from the repo `.env` it finds (or
+`SIVART_ENV_FILE`). `.\scripts\desktop-dev.ps1` also copies those non-secret keys into the environment and runs
+`npm run tauri dev`.
 
 ### Owner token from `.env`
 
