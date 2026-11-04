@@ -1,12 +1,20 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
-import { ApiError } from "../lib/api";
-import type { Run, RunEventView } from "../lib/types";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../lib/api";
+import type { Run, RunEventView, Skill } from "../lib/types";
 import { loginMessage } from "../pages/Login";
 import { summariseUsage } from "../pages/Overview";
+import { Skills } from "../pages/Skills";
+import { FocusProvider } from "../state/focus";
 import { toItems } from "./layout/EventPanel";
 import { Sidebar } from "./layout/Sidebar";
+import { SkipLink } from "./layout/SkipLink";
+
+vi.mock("../state/auth", () => {
+  const auth = { state: "in", signIn: vi.fn(), signOut: vi.fn(), expire: vi.fn() };
+  return { useAuth: () => auth };
+});
 
 const event = (
   seq: number,
@@ -110,5 +118,62 @@ describe("loginMessage", () => {
     expect(loginMessage(new ApiError(503, "x"))).toMatch(/OWNER_API_TOKEN/);
     expect(loginMessage(new ApiError(0, "unreachable"))).toMatch(/not reachable/);
     expect(loginMessage(new Error("boom"))).toBe("Sign-in failed.");
+  });
+});
+
+function Where() {
+  return <p data-testid="where">{useLocation().pathname}</p>;
+}
+
+describe("SkipLink", () => {
+  it("moves focus to the main area and keeps the current route", () => {
+    render(
+      <MemoryRouter initialEntries={["/runs"]}>
+        <SkipLink />
+        <main id="main" tabIndex={-1} />
+        <Where />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Skip to content" }));
+    expect(screen.getByRole("main")).toHaveFocus();
+    expect(screen.getByTestId("where")).toHaveTextContent("/runs");
+  });
+});
+
+describe("Skills page", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the skill form when a later refresh fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const skill: Skill = {
+        id: "project-status",
+        version: "1",
+        description: "Report on a repo",
+        risk_tier: "read",
+        approval_required: false,
+        timeout_seconds: 30,
+        schedulable: false,
+        manifest_hash: "h",
+        input_schema: {},
+      };
+      const load = vi.spyOn(api, "skills").mockResolvedValueOnce([skill]).mockRejectedValue(new ApiError(0, "unreachable"));
+      render(
+        <MemoryRouter>
+          <FocusProvider>
+            <Skills />
+          </FocusProvider>
+        </MemoryRouter>,
+      );
+      expect(await screen.findByRole("list", { name: "Registered skills" })).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000); // the next poll fails
+      });
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("list", { name: "Registered skills" })).toBeInTheDocument();
+      expect(screen.queryByText(/not reachable/i)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

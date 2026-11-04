@@ -1,13 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main and detached SIVART windows. No fs, shell or http plugins: the UI only talks to our own commands.",
-  "windows": ["main", "detached-*"],
-  "permissions": [
-    "core:default",
-    "core:window:allow-create",
-    "core:webview:allow-create-webview-window",
-    "core:window:allow-show",
-    "core:window:allow-set-focus"
-  ]
+  "description": "The main SIVART window. No fs, shell or http plugins and no window-creation rights: the UI only talks to our own commands and listens for events.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
 }

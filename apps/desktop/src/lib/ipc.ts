@@ -123,17 +123,9 @@ export const ipc = {
   /** Cancels every run, ends all sessions server-side and drops the local connection. */
   emergencyHalt: (): Promise<void> => (isTauri() ? callVoid("emergency_halt") : Promise.resolve()),
 
-  /** Always refused by the backend: patches reach disk only through an approved run. */
-  applyFilePatch: async (patch: string): Promise<boolean> =>
-    isTauri() ? verified(isBooleanValue, await invoke<unknown>("apply_file_patch", { patch })) : false,
-
   decideApproval: (id: string, approve: boolean): Promise<void> =>
     isTauri() ? callVoid("decide_approval", { id, approve }) : Promise.resolve(),
 };
-
-function isBooleanValue(x: unknown): x is boolean {
-  return typeof x === "boolean";
-}
 
 /** Payloads that failed validation and were dropped, per channel. Exposed for tests and debugging. */
 export const droppedPayloads: Record<string, number> = {};
