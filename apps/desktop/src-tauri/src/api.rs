@@ -45,6 +45,10 @@ pub fn status_reason(status: u16) -> String {
 /// The largest recording sent for transcription; the API enforces the same cap.
 pub const MAX_AUDIO_BYTES: usize = 2_000_000;
 
+/// The most text sent to the speech server, and the most audio taken back from it.
+pub const MAX_SPEECH_CHARS: usize = 4_000;
+pub const MAX_SPEECH_AUDIO: usize = 10_000_000;
+
 /// Reason codes for the voice route. 404 means the API has voice input switched off.
 pub fn voice_reason(status: u16) -> String {
     match status {
@@ -53,6 +57,7 @@ pub fn voice_reason(status: u16) -> String {
         415 => "unsupported_media".into(),
         422 => "audio_invalid".into(),
         503 => "model_missing".into(),
+        502 => "tts_failed".into(),
         _ => status_reason(status),
     }
 }
@@ -193,6 +198,34 @@ impl Api {
             .ok_or_else(|| "bad_response".to_string())
     }
 
+    /// Turn text into MP3 audio through the API's local speech server. The text is only spoken,
+    /// never acted on. Returns the audio bytes, capped.
+    pub async fn speak(&self, text: &str) -> Result<Vec<u8>, String> {
+        if text.trim().is_empty() || text.chars().count() > MAX_SPEECH_CHARS {
+            return Err("invalid_input".into());
+        }
+        let rb = self.req(Method::POST, "/voice/speak").json(&json!({ "text": text }));
+        let mut resp = rb
+            .timeout(Duration::from_secs(90))
+            .send()
+            .await
+            .map_err(|_| "unreachable".to_string())?;
+        if !resp.status().is_success() {
+            return Err(voice_reason(resp.status().as_u16()));
+        }
+        let mut audio: Vec<u8> = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|_| "unreachable".to_string())? {
+            audio.extend_from_slice(&chunk);
+            if audio.len() > MAX_SPEECH_AUDIO {
+                return Err("tts_failed".into());
+            }
+        }
+        if audio.is_empty() {
+            return Err("tts_failed".into());
+        }
+        Ok(audio)
+    }
+
     /// Open the run's SSE stream. No timeout: it stays open until the run ends.
     pub async fn open_events(&self, run_id: &str, after: u64) -> Result<Response, String> {
         if !is_id(run_id) {
@@ -264,6 +297,17 @@ mod tests {
         assert_eq!(run(vec![1], "text/plain"), Err("unsupported_media".to_string()));
         assert_eq!(run(vec![], "audio/webm"), Err("audio_invalid".to_string()));
         assert_eq!(run(vec![0; MAX_AUDIO_BYTES + 1], "audio/webm"), Err("audio_too_long".to_string()));
+    }
+
+    #[test]
+    fn bad_speech_text_is_refused_before_any_request() {
+        let api = Api::new("http://127.0.0.1:9").unwrap(); // a sent request would say "unreachable"
+        let run = |t: &str| tauri::async_runtime::block_on(api.speak(t));
+        assert_eq!(run(""), Err("invalid_input".to_string()));
+        assert_eq!(run("   \n"), Err("invalid_input".to_string()));
+        assert_eq!(run(&"a".repeat(MAX_SPEECH_CHARS + 1)), Err("invalid_input".to_string()));
+        assert_eq!(run("hello"), Err("unreachable".to_string())); // valid text does reach the network
+        assert_eq!(voice_reason(502), "tts_failed");
     }
 
     #[test]

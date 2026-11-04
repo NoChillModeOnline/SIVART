@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { ipc, isTauri } from "./ipc";
 
 /**
  * Read text aloud with the web view's built-in speech synthesis (Windows voices, offline, no keys).
@@ -18,8 +19,10 @@ export function speakable(text: string, max = MAX_SPOKEN_CHARS): string {
     .replace(/https?:\/\/\S+/g, "link")
     .replace(/^\s{0,3}#{1,6}\s*/gm, "")
     .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/[*_~>|]+/g, " ")
+    .replace(/[*~]+/g, "")
+    .replace(/[_>|]+/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
     .trim();
   if (plain.length <= max) return plain;
   const cut = plain.slice(0, max);
@@ -97,9 +100,23 @@ export const speechSupported = (): boolean =>
   "speechSynthesis" in window &&
   typeof SpeechSynthesisUtterance !== "undefined";
 
+// The natural voice (a local Kokoro server, reached through the app's own backend) plays as audio.
+let audio: HTMLAudioElement | null = null;
+let audioUrl: string | null = null;
+let request = 0; // bumped on every start and stop, so a late answer for an old request is dropped
+let naturalOff = false; // the API has no speech server configured: stop asking until restart
+
+function releaseAudio(): void {
+  audio?.pause();
+  audio = null;
+  if (audioUrl !== null) URL.revokeObjectURL(audioUrl);
+  audioUrl = null;
+}
+
 export function stopSpeaking(): void {
-  if (!speechSupported()) return;
-  window.speechSynthesis.cancel();
+  request += 1;
+  releaseAudio();
+  if (speechSupported()) window.speechSynthesis.cancel();
   useVoiceStore.getState().setSpeaking(false);
 }
 
@@ -119,4 +136,47 @@ export function speak(text: string): boolean {
   setSpeaking(true);
   window.speechSynthesis.speak(utterance);
   return true;
+}
+
+/**
+ * Speak with the natural local voice when the API offers one, and with the Windows voices when it does
+ * not or fails. The text is cleaned first and only spoken; nothing here acts on it.
+ */
+export async function speakNatural(text: string): Promise<boolean> {
+  if (naturalOff || !isTauri()) return speak(text);
+  const clean = speakable(text);
+  if (clean === "") return false;
+  stopSpeaking();
+  const mine = request;
+  const { rate, setSpeaking } = useVoiceStore.getState();
+  setSpeaking(true);
+  try {
+    const bytes = await ipc.speakText(clean);
+    if (mine !== request) return true; // stopped or replaced while the audio was being made
+    audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+    audio = new Audio(audioUrl);
+    audio.playbackRate = rate;
+    const done = () => {
+      if (mine !== request) return;
+      releaseAudio();
+      setSpeaking(false);
+    };
+    audio.onended = done;
+    audio.onerror = done;
+    await audio.play();
+    return true;
+  } catch (code) {
+    if (mine !== request) return true;
+    releaseAudio();
+    setSpeaking(false);
+    if (code === "voice_off") naturalOff = true; // not configured: do not retry until the app restarts
+    return speak(text); // any failure: the built-in voices still read it
+  }
+}
+
+/** Test hook: forget that the natural voice was found switched off. */
+export function resetNaturalVoice(): void {
+  naturalOff = false;
+  request += 1;
+  releaseAudio();
 }

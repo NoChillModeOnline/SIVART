@@ -86,6 +86,8 @@ Add these to `.env` (they are not yet in `.env.example`; add them there too when
 | `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
 | `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
 | `VOICE_STT_MODEL` | empty (voice input off) | faster-whisper model for the desktop mic button, e.g. `base.en` |
+| `VOICE_TTS_URL` | empty (Windows voices) | Local Kokoro speech server for the Speak button; loopback http only |
+| `VOICE_TTS_VOICE` | `af_heart` | Kokoro voice name |
 
 ## Operations
 

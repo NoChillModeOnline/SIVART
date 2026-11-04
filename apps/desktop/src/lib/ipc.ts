@@ -78,6 +78,17 @@ export const ipc = {
       ? verified(isString, await invoke<unknown>("transcribe_audio", audio, { headers: { "Content-Type": mediaType } }))
       : "demo transcript",
 
+  /**
+   * Report text to natural-sounding MP3 audio, made by the local speech server through the API. The
+   * text is only spoken. Rejects with a reason code ("voice_off" when no server is configured).
+   */
+  speakText: async (text: string): Promise<ArrayBuffer> => {
+    if (!isTauri()) throw "voice_off";
+    const bytes = await invoke<unknown>("speak_text", { text });
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength === 0) throw "bad_response";
+    return bytes;
+  },
+
   /** A finished run's text report, or null text when it left none. */
   runReport: (runId: string): Promise<RunReport> =>
     isTauri()

@@ -98,6 +98,16 @@ async fn transcribe_audio(
     state.api()?.transcribe(audio.clone(), media_type).await
 }
 
+/// Turn report text into MP3 audio through the API's local speech server, for the Speak button. The
+/// audio goes back to the web view as raw bytes; the text is only spoken, never acted on.
+#[tauri::command]
+async fn speak_text(
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<tauri::ipc::Response, String> {
+    state.api()?.speak(&text).await.map(tauri::ipc::Response::new)
+}
+
 /// Cancel every active run through the API. There are no local child processes to freeze.
 #[tauri::command]
 async fn halt_all_agents(state: State<'_, AppState>) -> Result<(), String> {
@@ -254,6 +264,7 @@ pub fn run() {
             connect_from_env,
             spawn_subagent,
             transcribe_audio,
+            speak_text,
             halt_all_agents,
             emergency_halt,
             disconnect,

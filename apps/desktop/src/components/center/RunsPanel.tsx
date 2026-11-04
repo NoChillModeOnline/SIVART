@@ -7,7 +7,7 @@ import type { RunReport, RunSummary } from "../../lib/types";
 import { cn, formatDuration } from "../../lib/utils";
 import { useRunsStore } from "../../store/useRunsStore";
 import { useToastStore } from "../../store/useToastStore";
-import { speak, speechSupported, stopSpeaking, useVoiceStore } from "../../lib/speech";
+import { speakNatural, speechSupported, stopSpeaking, useVoiceStore } from "../../lib/speech";
 import { Button } from "../ui/button";
 
 const STATUS_TONE: Record<string, string> = {
@@ -62,7 +62,7 @@ export function RunsPanel() {
   useEffect(() => stopSpeaking, [selected?.id]);
   // With "read reports aloud" on, a report is spoken once, as it arrives.
   useEffect(() => {
-    if (report?.text != null && useVoiceStore.getState().autoRead) speak(report.text);
+    if (report?.text != null && useVoiceStore.getState().autoRead) void speakNatural(report.text);
   }, [report]);
 
   const retry = async (run: RunSummary) => {
@@ -114,7 +114,7 @@ export function RunsPanel() {
                   size="sm"
                   className="ml-auto"
                   aria-label={speaking ? "Stop reading" : "Read report aloud"}
-                  onClick={() => (speaking ? stopSpeaking() : void speak(report.text ?? ""))}
+                  onClick={() => (speaking ? stopSpeaking() : void speakNatural(report.text ?? ""))}
                 >
                   {speaking ? <Square size={12} /> : <Volume2 size={12} />} {speaking ? "Stop" : "Speak"}
                 </Button>

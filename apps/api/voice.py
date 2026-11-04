@@ -9,14 +9,17 @@ Errors are bare reason codes.
 from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, SecretStr
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from apps.api.auth import owner_guard
 from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.session import SessionSigner
+from packages.voice.speak import Speaker, SpeechError
 from packages.voice.transcribe import Transcriber, VoiceError
 
 MAX_AUDIO_BYTES = 2_000_000  # about a minute of Opus; longer clips are refused
+MAX_SPEECH_CHARS = 4_000  # matches what the desktop sends (it cuts long reports at a sentence)
 
 _STATUS = {
     "audio_invalid": 422,
@@ -67,5 +70,48 @@ def build_voice_router(
             return Transcript(text=await transcriber.transcribe(bytes(body)))
         except VoiceError as exc:
             raise HTTPException(_STATUS.get(exc.code, 500), exc.code) from None
+
+    return router
+
+
+class SpeechRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_SPEECH_CHARS)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text is blank")
+        return value
+
+
+def build_speech_router(
+    *,
+    speaker: Speaker,
+    owner_token: SecretStr | None,
+    sessions: SessionSigner | None = None,
+    allowed_hosts: Sequence[str] = (),
+    failures: SlidingWindowLimiter | None = None,
+    requests: SlidingWindowLimiter | None = None,
+) -> APIRouter:
+    """Text in, MP3 out, from the local speech server. It speaks; it never acts on the text."""
+    guard = owner_guard(
+        owner_token,
+        failures=failures,
+        requests=requests,
+        sessions=sessions,
+        allowed_hosts=allowed_hosts,
+    )
+    router = APIRouter(tags=["voice"], dependencies=[Depends(guard)])
+
+    @router.post("/voice/speak")
+    async def speak(body: SpeechRequest) -> Response:
+        try:
+            audio = await speaker.synthesize(body.text)
+        except SpeechError as exc:
+            raise HTTPException(502, exc.code) from None
+        return Response(content=audio, media_type="audio/mpeg")
 
     return router
