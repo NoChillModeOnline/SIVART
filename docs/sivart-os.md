@@ -85,9 +85,20 @@ Add these to `.env` (they are not yet in `.env.example`; add them there too when
 | `SESSION_TTL_MINUTES` | `480` | Cookie lifetime (5 to 1440) |
 | `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
 | `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
-| `VOICE_STT_MODEL` | empty (voice input off) | faster-whisper model for the desktop mic button, e.g. `base.en` |
-| `VOICE_TTS_URL` | empty (Windows voices) | Local Kokoro speech server for the Speak button; loopback http only |
-| `VOICE_TTS_VOICE` | `af_heart` | Kokoro voice name |
+| `OBSIDIAN_VAULT` | empty (tools off) | Your Obsidian vault folder; turns on the `obsidian.*` tools |
+
+### Obsidian vault
+
+With `OBSIDIAN_VAULT` set to an existing folder, three tools register (restart the API):
+
+- `obsidian.search` and `obsidian.read` (read tier): find and read Markdown notes. Hidden folders
+  (`.obsidian`, `.git`, `.trash`), non-`.md` files, symlinks and junctions are never visible, and
+  paths go through `resolve_within`.
+- `obsidian.write` (external effect, so it always needs your approval and can never be allowlisted):
+  `create` makes a new note and never overwrites a different one; `append` adds text once per
+  idempotency key (a `<!-- sivart:KEY -->` marker makes a retry a no-op). It cannot create folders.
+
+The vault is not added to `REPO_ROOTS`; skills still cannot read it. Note text is untrusted data.
 
 ## Operations
 

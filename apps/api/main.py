@@ -31,13 +31,22 @@ from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
 from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
-from packages.policy.executor import Executor
+from packages.policy.executor import Executor, ToolHandler
 from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
 from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
 from packages.runs.wiring import build_run_runtime
 from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
+from packages.tools.obsidian import (
+    OBSIDIAN_READ,
+    OBSIDIAN_SEARCH,
+    OBSIDIAN_WRITE,
+    ObsidianReadHandler,
+    ObsidianSearchHandler,
+    ObsidianWriteHandler,
+    vault_tools,
+)
 from packages.tools.registry import ToolRegistry
 from packages.voice.speak import KokoroSpeaker
 from packages.voice.transcribe import WhisperTranscriber
@@ -119,9 +128,11 @@ def _mount_owner_api(
     database = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
     store, audit, sealer = SqlApprovalStore(database), SqlAuditLog(database), ActionSealer()
     key = settings.encryption_master_key
+    vault = settings.obsidian_vault_path
     gate = ActionGate(
         engine=PolicyEngine(
-            ToolRegistry([NOTES_CREATE]), internal_write_allowlist=[NOTES_CREATE.name]
+            ToolRegistry([NOTES_CREATE, *vault_tools(vault)]),
+            internal_write_allowlist=[NOTES_CREATE.name],
         ),
         approvals=store,
         audit=audit,
@@ -129,9 +140,12 @@ def _mount_owner_api(
         cipher=ArgumentCipher(key.get_secret_value()) if key is not None else None,
         sealer=sealer,
     )
-    executor = Executor(
-        handlers={NOTES_CREATE.name: NotesCreateHandler(database)}, sealer=sealer, audit=audit
-    )
+    handlers: dict[str, ToolHandler] = {NOTES_CREATE.name: NotesCreateHandler(database)}
+    if vault is not None:
+        handlers[OBSIDIAN_SEARCH.name] = ObsidianSearchHandler(vault)
+        handlers[OBSIDIAN_READ.name] = ObsidianReadHandler(vault)
+        handlers[OBSIDIAN_WRITE.name] = ObsidianWriteHandler(vault)
+    executor = Executor(handlers=handlers, sealer=sealer, audit=audit)
     owner_id, owner_token = settings.owner_id, settings.owner_api_token
     app.include_router(
         build_approvals_router(
@@ -253,7 +267,7 @@ def _mount_proposer(app: FastAPI, settings: Settings, limits: Limits) -> Closer 
     """
     if settings.owner_api_token is None:
         return None
-    registry = ToolRegistry([NOTES_CREATE])
+    registry = ToolRegistry([NOTES_CREATE, *vault_tools(settings.obsidian_vault_path)])
     chosen = choose_proposer(settings, registry)
     if chosen is None:
         return None
