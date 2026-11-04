@@ -20,6 +20,7 @@ import {
   isRunReport,
   isRunSummary,
   isStateTransition,
+  isString,
   isStdoutEvent,
   isStringArray,
   isSystemStats,
@@ -67,6 +68,26 @@ export const ipc = {
   /** Folders the API lets skills read (its REPO_ROOTS). */
   apiRoots: (): Promise<string[]> =>
     isTauri() ? call(isStringArray, "api_roots") : Promise.resolve(["/workspace/demo"]),
+
+  /**
+   * One push-to-talk recording to text, through the API's local speech-to-text. The audio goes to the
+   * Rust side as raw bytes and on to the local API; the words come back as plain, untrusted text.
+   */
+  transcribeAudio: async (audio: Uint8Array, mediaType: string): Promise<string> =>
+    isTauri()
+      ? verified(isString, await invoke<unknown>("transcribe_audio", audio, { headers: { "Content-Type": mediaType } }))
+      : "demo transcript",
+
+  /**
+   * Report text to natural-sounding MP3 audio, made by the local speech server through the API. The
+   * text is only spoken. Rejects with a reason code ("voice_off" when no server is configured).
+   */
+  speakText: async (text: string): Promise<ArrayBuffer> => {
+    if (!isTauri()) throw "voice_off";
+    const bytes = await invoke<unknown>("speak_text", { text });
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength === 0) throw "bad_response";
+    return bytes;
+  },
 
   /** A finished run's text report, or null text when it left none. */
   runReport: (runId: string): Promise<RunReport> =>

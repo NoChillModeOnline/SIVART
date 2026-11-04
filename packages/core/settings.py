@@ -2,12 +2,14 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_OWNER_TOKEN_LENGTH = 32
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class MissingSecretError(RuntimeError):
@@ -47,6 +49,14 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434"
     planner_model: str | None = None
     ollama_model: str | None = None
+
+    # Local speech-to-text (faster-whisper model name, e.g. base.en). Empty = voice input is off.
+    # The model must already be on disk; the API never downloads it (scripts/fetch_stt_model.py).
+    voice_stt_model: str = ""
+    # Local Kokoro text-to-speech server (OpenAI-compatible), loopback http only. Empty = the Speak
+    # button uses the Windows voices instead.
+    voice_tts_url: str = ""
+    voice_tts_voice: str = Field(default="af_heart", pattern=r"^[A-Za-z0-9_]{1,40}$")
 
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""

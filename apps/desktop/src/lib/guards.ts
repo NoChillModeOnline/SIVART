@@ -25,7 +25,7 @@ export type Guard<T> = (value: unknown) => value is T;
 export const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
-const isString = (x: unknown): x is string => typeof x === "string";
+export const isString = (x: unknown): x is string => typeof x === "string";
 const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const isBoolean = (x: unknown): x is boolean => typeof x === "boolean";
 const isStringOrNull = (x: unknown): x is string | null => x === null || isString(x);

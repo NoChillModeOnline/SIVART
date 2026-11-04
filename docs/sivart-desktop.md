@@ -127,3 +127,41 @@ runs, so a change applies at once.
   fast GPU, use Windows Settings, System, Display, Graphics, and set `sivart-desktop.exe` to High performance.
 - New dependency: `@xterm/addon-webgl` (exact pin, same release line as `@xterm/xterm`), for GPU text rendering
   in the terminal. `npm audit` is clean.
+
+## Voice
+
+Reports can be read aloud with the web view's built-in speech synthesis (Windows voices, offline, no keys, no
+new dependency). The run report has a Speak/Stop button, and the command palette toggles "Read reports aloud"
+(speaks each report once as it arrives). `src/lib/speech.ts` strips code, links and Markdown symbols first and
+caps the length. Speech is output only: it cannot approve or run anything. Settings are remembered in
+`localStorage` (`sivart.voice`).
+
+### Natural voice (Kokoro)
+
+With `VOICE_TTS_URL=http://127.0.0.1:8880` in `.env`, the Speak button (and auto-read) uses a local Kokoro
+text-to-speech server instead of the Windows voices. The web view asks the Rust `speak_text` command, which
+calls the API's `POST /voice/speak`; the API sends the cleaned text to Kokoro (OpenAI-compatible
+`/v1/audio/speech`, MP3) and the audio plays in the web view (`media-src blob:` in the CSP). The address must be
+plain http to this machine, so the text never leaves it. Voice is `VOICE_TTS_VOICE` (default `af_heart`). If the
+server is off or fails, the built-in voices read the report instead, and "not configured" is remembered until the
+app restarts. The Kokoro container is yours to run (for example `ghcr.io/remsky/kokoro-fastapi-cpu`); this repo
+does not start it.
+
+### Speaking to the app
+
+A mic button beside each text field in the Run dialog records up to 30 s (click to start, click to stop).
+The web view sends the raw audio to the Rust `transcribe_audio` command, which forwards it to the API's
+`POST /voice/transcribe`; the API transcribes it locally with faster-whisper (MIT) and returns plain text. The
+words only fill the field, so you read and edit them and press Run yourself: voice cannot start, approve or
+run anything. Audio stays in memory (never written or logged) and never leaves this machine. Rust still
+spawns nothing and returns only reason codes.
+
+Setup, once:
+
+1. `uv run python scripts/fetch_stt_model.py` downloads the `base.en` model (about 150 MB). The API itself never
+   downloads anything; without the model the mic button reports `model_missing`.
+2. Set `VOICE_STT_MODEL=base.en` in `.env` and restart the API. Unset means voice input is off (`voice_off`).
+3. Allow the microphone for desktop apps in Windows Settings, Privacy, Microphone.
+
+New dependency: `faster-whisper` (MIT; brings CTranslate2, PyAV, onnxruntime, Hugging Face Hub). It is the only
+free, local, CPU-friendly speech-to-text engine that needs no key. `make audit` is clean.

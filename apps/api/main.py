@@ -21,6 +21,7 @@ from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.runs import build_runs_router
 from apps.api.session import SessionSigner
 from apps.api.spa import SpaStaticFiles
+from apps.api.voice import build_speech_router, build_voice_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
@@ -47,6 +48,8 @@ from packages.tools.obsidian import (
     vault_tools,
 )
 from packages.tools.registry import ToolRegistry
+from packages.voice.speak import KokoroSpeaker
+from packages.voice.transcribe import WhisperTranscriber
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROPOSER_MODEL = "claude-sonnet-5-5"
@@ -203,7 +206,42 @@ def _mount_runs_api(
             requests=limits.run_requests,
         )
     )
+    if settings.voice_stt_model:
+        app.include_router(
+            build_voice_router(
+                transcriber=WhisperTranscriber(model=settings.voice_stt_model),
+                owner_token=owner_token,
+                sessions=signer,
+                allowed_hosts=hosts,
+                failures=limits.failures,
+                requests=limits.run_requests,
+            )
+        )
+    tts_url = settings.voice_tts_base_url
+    if tts_url is not None:
+        speech_client = httpx.AsyncClient()
+        app.include_router(
+            build_speech_router(
+                speaker=KokoroSpeaker(
+                    base_url=tts_url, voice=settings.voice_tts_voice, client=speech_client
+                ),
+                owner_token=owner_token,
+                sessions=signer,
+                allowed_hosts=hosts,
+                failures=limits.failures,
+                requests=limits.run_requests,
+            )
+        )
+        return _close_both(runtime.aclose, speech_client.aclose)
     return runtime.aclose
+
+
+def _close_both(first: Closer, second: Closer) -> Closer:
+    async def close() -> None:
+        await first()
+        await second()
+
+    return close
 
 
 def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Proposer, Closer] | None:
