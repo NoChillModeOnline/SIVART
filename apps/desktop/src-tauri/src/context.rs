@@ -8,6 +8,34 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const MAX_URL: usize = 200;
 
 pub const PINNED: [&str; 3] = ["CLAUDE.md", "ARCHITECTURE.md", "GEMINI.md"];
+const MAX_NAMES: usize = 10;
+
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+}
+
+/// Pinned names from a comma list (SIVART_CONTEXT_FILES). Only plain file names survive, so a
+/// setting can never point outside the project folder; none left means the defaults.
+pub fn parse_names(raw: Option<&str>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in raw.unwrap_or("").split(',').map(str::trim).filter(|n| plain_name(n)) {
+        if names.len() < MAX_NAMES && !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    if names.is_empty() {
+        names = PINNED.iter().map(|n| (*n).to_string()).collect();
+    }
+    names
+}
+
+pub fn context_names() -> Vec<String> {
+    parse_names(crate::envfile::context_files_value().as_deref())
+}
 
 /// Approved roots come from SIVART_APPROVED_ROOTS (OS path-list syntax). Unset means none.
 pub fn approved_roots() -> Vec<PathBuf> {
@@ -16,7 +44,7 @@ pub fn approved_roots() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-pub fn read_context(path: &str, roots: &[PathBuf]) -> Result<ContextManifest, String> {
+pub fn read_context(path: &str, roots: &[PathBuf], names: &[String]) -> Result<ContextManifest, String> {
     let root = Path::new(path)
         .canonicalize()
         .map_err(|_| "path_unreadable".to_string())?;
@@ -26,7 +54,7 @@ pub fn read_context(path: &str, roots: &[PathBuf]) -> Result<ContextManifest, St
     if !roots.iter().any(|allowed| root.starts_with(allowed)) {
         return Err("path_denied".into());
     }
-    let files = PINNED
+    let files = names
         .iter()
         .map(|name| {
             // symlink_metadata: a symlinked context file is reported missing, not followed.
@@ -36,7 +64,7 @@ pub fn read_context(path: &str, roots: &[PathBuf]) -> Result<ContextManifest, St
             let present = meta.is_some();
             let size = meta.map_or(0, |m| m.len());
             ContextFile {
-                name: (*name).to_string(),
+                name: name.clone(),
                 present,
                 size_bytes: size,
                 est_tokens: size / 4,
@@ -125,7 +153,7 @@ mod tests {
     fn reports_pinned_files_inside_an_approved_root() {
         let dir = scratch("ok");
         fs::write(dir.join("CLAUDE.md"), "x".repeat(400)).unwrap();
-        let m = read_context(dir.to_str().unwrap(), &[dir.clone()]).unwrap();
+        let m = read_context(dir.to_str().unwrap(), &[dir.clone()], &parse_names(None)).unwrap();
         assert_eq!(m.files.len(), 3);
         assert!(m.files[0].present);
         assert_eq!(m.files[0].est_tokens, 100);
@@ -137,10 +165,20 @@ mod tests {
     fn denies_outside_approved_roots_and_when_none_are_configured() {
         let dir = scratch("deny");
         let other = scratch("other");
-        assert_eq!(read_context(dir.to_str().unwrap(), &[other.clone()]), Err("path_denied".into()));
-        assert_eq!(read_context(dir.to_str().unwrap(), &[]), Err("path_denied".into()));
+        assert_eq!(read_context(dir.to_str().unwrap(), &[other.clone()], &parse_names(None)), Err("path_denied".into()));
+        assert_eq!(read_context(dir.to_str().unwrap(), &[], &parse_names(None)), Err("path_denied".into()));
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(other);
+    }
+
+    #[test]
+    fn names_come_from_the_setting_and_only_plain_ones_survive() {
+        assert_eq!(parse_names(None), PINNED);
+        assert_eq!(parse_names(Some(" ")), PINNED);
+        assert_eq!(parse_names(Some("A.md, B.md,A.md")), ["A.md", "B.md"]);
+        let hostile = "../x.md,a/b.md,a\b.md,C:x.md,.env,..,a..b.md,ok.md";
+        assert_eq!(parse_names(Some(hostile)), ["ok.md"]);
+        assert_eq!(parse_names(Some("../x")), PINNED);
     }
 
     #[test]
@@ -149,7 +187,7 @@ mod tests {
         let other = scratch("dd-other");
         let sneaky = dir.join("..").join(other.file_name().unwrap());
         assert_eq!(
-            read_context(sneaky.to_str().unwrap(), &[dir.clone()]),
+            read_context(sneaky.to_str().unwrap(), &[dir.clone()], &parse_names(None)),
             Err("path_denied".into())
         );
         let _ = fs::remove_dir_all(dir);
@@ -193,13 +231,13 @@ mod tests {
         let dir = scratch("origin");
         fs::create_dir_all(dir.join(".git")).unwrap();
         fs::write(dir.join(".git").join("config"), "[remote \"origin\"]\n\turl = git@github.com:o/r.git\n").unwrap();
-        let m = read_context(dir.to_str().unwrap(), &[dir.clone()]).unwrap();
+        let m = read_context(dir.to_str().unwrap(), &[dir.clone()], &parse_names(None)).unwrap();
         assert_eq!(m.origin.as_deref(), Some("https://github.com/o/r"));
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
     fn missing_path_is_unreadable() {
-        assert_eq!(read_context("Z:/definitely/not/here", &[]), Err("path_unreadable".into()));
+        assert_eq!(read_context("Z:/definitely/not/here", &[], &parse_names(None)), Err("path_unreadable".into()));
     }
 }

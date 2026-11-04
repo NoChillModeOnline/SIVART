@@ -184,7 +184,7 @@ fn approved_roots() -> Vec<String> {
 
 #[tauri::command]
 fn read_project_context(path: String) -> Result<ContextManifest, String> {
-    context::read_context(&path, &context::approved_roots())
+    context::read_context(&path, &context::approved_roots(), &context::context_names())
 }
 
 /// Always refused. A patch is a write, and writes reach disk only as an approved run through the

@@ -104,6 +104,14 @@ pub fn api_url() -> Option<String> {
         .or_else(|| env_file().and_then(|p| read_key(&p, URL_KEY).ok().flatten()))
 }
 
+/// Context file names to pin (comma list): the process environment wins, then `.env`. Non-secret.
+pub fn context_files_value() -> Option<String> {
+    std::env::var(CONTEXT_KEY)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| env_file().and_then(|p| read_key(&p, CONTEXT_KEY).ok().flatten()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

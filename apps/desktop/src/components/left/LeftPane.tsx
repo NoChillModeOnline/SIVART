@@ -127,7 +127,7 @@ export function LeftPane() {
           <p className="mb-2 text-xs text-zinc-400">No project selected.</p>
         )}
         <ul className="space-y-0.5 border-l border-line pl-3">
-          {PINNED.map((name) => {
+          {(manifest?.files.map((f) => f.name) ?? PINNED).map((name) => {
             const file = manifest?.files.find((f) => f.name === name);
             return (
               <li key={name} className="flex items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-zinc-800">

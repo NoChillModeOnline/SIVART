@@ -14,7 +14,7 @@ side is a thin client of the owner API instead:
 | `connect(token)` | Logs in once; keeps only the session cookie in memory. Base URL must be loopback `http`. |
 | `spawn_subagent` | `POST /runs` for a registered skill. The API validates skill and input. |
 | `halt_all_agents` | `POST /runs/stop-all`. There are no local child processes to freeze. |
-| `read_project_context` | Metadata only for `CLAUDE.md`, `ARCHITECTURE.md`, `GEMINI.md`; only inside `SIVART_APPROVED_ROOTS`; symlinks not followed. |
+| `read_project_context` | Metadata only for the files in `SIVART_CONTEXT_FILES` (plain names; default `CLAUDE.md`, `ARCHITECTURE.md`, `GEMINI.md`); only inside `SIVART_APPROVED_ROOTS`; symlinks not followed. |
 | `apply_file_patch` | Always refused (`denied_use_approved_run`). Writes happen only through an approved run. |
 | `emergency_halt` | Stops all runs, `DELETE /session` (revokes every session server-side), drops the local client and pollers. Local teardown happens even if the server is unreachable. |
 | `decide_approval` | `POST /approvals/{id}/approve` or `deny`. |
