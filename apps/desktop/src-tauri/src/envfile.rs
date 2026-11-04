@@ -1,6 +1,6 @@
 //! Reads the few settings the desktop needs from the repo's `.env`: `OWNER_API_TOKEN`.
 //!
-//! Only that key and the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS` and `REPO_ROOTS` are ever read. The token stays in Rust: it is
+//! Only that key and the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS`, `REPO_ROOTS` and `SIVART_CONTEXT_FILES` are ever read. The token stays in Rust: it is
 //! used to sign in and dropped, never sent to the web view, logged or returned. Other secrets in
 //! the file (model API keys and so on) belong to the API and worker, which read `.env` themselves.
 
@@ -25,8 +25,10 @@ pub struct EnvStatus {
 }
 
 /// The value of `key` in dotenv-style text. Handles `export `, quotes, CRLF, comments and blank
-/// values; a key that merely starts with `key` (OWNER_API_TOKEN_OLD) does not match.
+/// values; a key that merely starts with `key` (OWNER_API_TOKEN_OLD) does not match. When a key
+/// repeats, the last non-empty value wins, as it does for the API.
 pub fn parse_value(text: &str, key: &str) -> Option<String> {
+    let mut found = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -43,9 +45,11 @@ pub fn parse_value(text: &str, key: &str) -> Option<String> {
             // unquoted: an inline comment starts at whitespace followed by '#'
             _ => v.split(" #").next().unwrap_or(v).trim_end(),
         };
-        return (!value.is_empty()).then(|| value.to_string());
+        if !value.is_empty() {
+            found = Some(value.to_string());
+        }
     }
-    None
+    found
 }
 
 /// The nearest `.env` beside a `pyproject.toml`, searching `start` and its parents. Requiring the
@@ -155,6 +159,14 @@ SIVART_APPROVED_ROOTS=/a
 ").as_deref(), Some("/r"));
         assert_eq!(roots_from_text("OTHER=1
 "), None);
+    }
+
+    #[test]
+    fn a_repeated_key_takes_the_last_non_empty_value() {
+        assert_eq!(parse_value("OWNER_API_TOKEN=\nOWNER_API_TOKEN=real\n", "OWNER_API_TOKEN").as_deref(), Some("real"));
+        assert_eq!(parse_value("OWNER_API_TOKEN=old\nOWNER_API_TOKEN=new\n", "OWNER_API_TOKEN").as_deref(), Some("new"));
+        assert_eq!(parse_value("OWNER_API_TOKEN=real\nOWNER_API_TOKEN=\n", "OWNER_API_TOKEN").as_deref(), Some("real"));
+        assert_eq!(parse_value("SIVART_API_URL=http://a\nSIVART_API_URL=http://b\n", URL_KEY).as_deref(), Some("http://b"));
     }
 
     #[test]

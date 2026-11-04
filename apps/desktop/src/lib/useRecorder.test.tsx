@@ -118,6 +118,32 @@ describe("push to talk", () => {
     expect(track.stop).toHaveBeenCalled();
   });
 
+  it("opens one microphone, not two, when the button is clicked twice during the permission prompt", async () => {
+    let grant: (s: MediaStream) => void = () => undefined;
+    const getUserMedia = vi.mocked(navigator.mediaDevices.getUserMedia);
+    getUserMedia.mockReset().mockReturnValue(new Promise<MediaStream>((r) => (grant = r)));
+    render(<MicButton label="Root" onText={() => undefined} />);
+    click(/Speak Root/);
+    click(/Speak Root/);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    await act(async () => grant(stream));
+    await screen.findByRole("button", { name: /Stop recording Root/ });
+    expect(track.stop).not.toHaveBeenCalled();
+  });
+
+  it("releases the microphone if you leave while the permission prompt is open", async () => {
+    let grant: (s: MediaStream) => void = () => undefined;
+    vi.mocked(navigator.mediaDevices.getUserMedia)
+      .mockReset()
+      .mockReturnValue(new Promise<MediaStream>((r) => (grant = r)));
+    const { unmount } = render(<MicButton label="Root" onText={() => undefined} />);
+    click(/Speak Root/);
+    unmount();
+    await act(async () => grant(stream));
+    expect(FakeRecorder.last).toBeNull(); // never started recording
+    expect(track.stop).toHaveBeenCalled();
+  });
+
   it("is not shown where the window has no recording support", () => {
     Reflect.deleteProperty(navigator, "mediaDevices");
     const { container } = render(<MicButton label="Root" onText={() => undefined} />);

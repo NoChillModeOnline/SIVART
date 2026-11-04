@@ -54,8 +54,16 @@ function flushSoon(): void {
   else setTimeout(run, 16);
 }
 
+// Control characters (C0 except \n and \t, DEL, C1) and lone carriage returns, on purpose: model text must not
+// drive the terminal (clear the screen, move the cursor, open OSC links). CRLF survives. The Rust side strips
+// too; this is the second line of defence. Colour is added later, in formatChunk, so it is not affected.
+const CONTROLS = /\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+/** Remove terminal control characters from text that did not come from this app. */
+export const stripControls = (text: string): string => text.replace(CONTROLS, "");
+
 export function pushChunk(chunk: Omit<TermChunk, "at"> & { at?: number }): void {
-  const full: TermChunk = { ...chunk, at: chunk.at ?? Date.now() };
+  const full: TermChunk = { ...chunk, text: stripControls(chunk.text), at: chunk.at ?? Date.now() };
   history.push(full);
   if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
   queue.push(full);
