@@ -53,10 +53,11 @@ class Settings(BaseSettings):
     # Local speech-to-text (faster-whisper model name, e.g. base.en). Empty = voice input is off.
     # The model must already be on disk; the API never downloads it (scripts/fetch_stt_model.py).
     voice_stt_model: str = ""
-    # Local Kokoro text-to-speech server (OpenAI-compatible), loopback http only. Empty = the Speak
-    # button uses the Windows voices instead.
+    # Local Chatterbox text-to-speech server (OpenAI-compatible), loopback http only. Empty = the
+    # Speak button uses the Windows voices instead. The voice is an OpenAI name (alloy, echo, ...)
+    # or a voice saved on the server.
     voice_tts_url: str = ""
-    voice_tts_voice: str = Field(default="af_heart", pattern=r"^[A-Za-z0-9_]{1,40}$")
+    voice_tts_voice: str = Field(default="alloy", pattern=r"^[A-Za-z0-9_-]{1,40}$")
 
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""

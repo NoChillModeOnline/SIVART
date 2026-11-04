@@ -48,7 +48,7 @@ from packages.tools.obsidian import (
     vault_tools,
 )
 from packages.tools.registry import ToolRegistry
-from packages.voice.speak import KokoroSpeaker
+from packages.voice.speak import ChatterboxSpeaker
 from packages.voice.transcribe import WhisperTranscriber
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
@@ -222,7 +222,7 @@ def _mount_runs_api(
         speech_client = httpx.AsyncClient()
         app.include_router(
             build_speech_router(
-                speaker=KokoroSpeaker(
+                speaker=ChatterboxSpeaker(
                     base_url=tts_url, voice=settings.voice_tts_voice, client=speech_client
                 ),
                 owner_token=owner_token,

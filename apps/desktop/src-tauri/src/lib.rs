@@ -98,7 +98,7 @@ async fn transcribe_audio(
     state.api()?.transcribe(audio.clone(), media_type).await
 }
 
-/// Turn report text into MP3 audio through the API's local speech server, for the Speak button. The
+/// Turn report text into WAV audio through the API's local speech server, for the Speak button. The
 /// audio goes back to the web view as raw bytes; the text is only spoken, never acted on.
 #[tauri::command]
 async fn speak_text(

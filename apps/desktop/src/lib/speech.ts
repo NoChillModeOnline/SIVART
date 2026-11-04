@@ -6,7 +6,7 @@ import { ipc, isTauri } from "./ipc";
  * It speaks plain text only and never runs anything: voice is an output channel, not a control.
  */
 
-export const MAX_SPOKEN_CHARS = 4000;
+export const MAX_SPOKEN_CHARS = 3000; // Chatterbox refuses more than 3000 characters
 export const MIN_RATE = 0.5;
 export const MAX_RATE = 2;
 
@@ -100,7 +100,13 @@ export const speechSupported = (): boolean =>
   "speechSynthesis" in window &&
   typeof SpeechSynthesisUtterance !== "undefined";
 
-// The natural voice (a local Kokoro server, reached through the app's own backend) plays as audio.
+/** WAV files start with "RIFF"; anything else is played as MP3. */
+export function audioType(bytes: ArrayBuffer): "audio/wav" | "audio/mpeg" {
+  const head = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength)));
+  return head === "RIFF" ? "audio/wav" : "audio/mpeg";
+}
+
+// The natural voice (a local Chatterbox server, reached through the app's own backend) plays as audio.
 let audio: HTMLAudioElement | null = null;
 let audioUrl: string | null = null;
 let request = 0; // bumped on every start and stop, so a late answer for an old request is dropped
@@ -153,7 +159,7 @@ export async function speakNatural(text: string): Promise<boolean> {
   try {
     const bytes = await ipc.speakText(clean);
     if (mine !== request) return true; // stopped or replaced while the audio was being made
-    audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+    audioUrl = URL.createObjectURL(new Blob([bytes], { type: audioType(bytes) }));
     audio = new Audio(audioUrl);
     audio.playbackRate = rate;
     const done = () => {
