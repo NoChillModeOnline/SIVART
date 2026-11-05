@@ -63,12 +63,24 @@ class InMemoryRunStore:
         return [r for r in self._runs.values() if r.status in started]
 
     async def claim_next(self, now: datetime) -> RunRecord | None:
-        queued = [r for r in self._runs.values() if r.status is RunStatus.QUEUED]
+        queued = [
+            r
+            for r in self._runs.values()
+            if r.status is RunStatus.QUEUED and r.parent_run_id is None
+        ]
         if not queued:
             return None
         oldest = min(queued, key=lambda r: r.created_at)
         claimed = oldest.model_copy(update={"status": RunStatus.RUNNING, "started_at": now})
         self._runs[oldest.id] = claimed
+        return claimed
+
+    async def claim(self, run_id: UUID, now: datetime) -> RunRecord | None:
+        run = self._runs.get(run_id)
+        if run is None or run.status is not RunStatus.QUEUED:
+            return None
+        claimed = run.model_copy(update={"status": RunStatus.RUNNING, "started_at": now})
+        self._runs[run_id] = claimed
         return claimed
 
     async def set_routing(

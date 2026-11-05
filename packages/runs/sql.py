@@ -94,6 +94,7 @@ class SqlRunStore:
         oldest = (
             select(runs_table.c.id)
             .where(runs_table.c.status == RunStatus.QUEUED.value)
+            .where(runs_table.c.parent_run_id.is_(None))  # children start only through `claim`
             .order_by(runs_table.c.created_at, runs_table.c.id)
             .limit(1)
             .with_for_update(skip_locked=True)
@@ -102,6 +103,17 @@ class SqlRunStore:
         statement = (
             update(runs_table)
             .where(runs_table.c.id == oldest)
+            .values(status=RunStatus.RUNNING.value, started_at=now)
+            .returning(runs_table)
+        )
+        async with self._engine.begin() as connection:
+            row = (await connection.execute(statement)).mappings().first()
+        return None if row is None else RunRecord.model_validate(dict(row))
+
+    async def claim(self, run_id: UUID, now: datetime) -> RunRecord | None:
+        statement = (
+            update(runs_table)
+            .where(runs_table.c.id == run_id, runs_table.c.status == RunStatus.QUEUED.value)
             .values(status=RunStatus.RUNNING.value, started_at=now)
             .returning(runs_table)
         )

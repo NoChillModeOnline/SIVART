@@ -11,6 +11,7 @@ hashed. Nothing here can act outside this machine.
 | GUI shell, Overview, Skills, Runs, live activity panel | Yes. Automated: 12 Playwright tests in real Chrome (phone width, themes, sign-out, CSP, a full run) | | Projects, Automations, Memory, Research, Content, Settings pages |
 | `project-status` skill (read-only) | Yes. Ran on this repository end to end | | Other starter skills |
 | Run lifecycle: queued, running, succeeded, failed, cancelling, cancelled | Yes (unit, contract and Postgres tests, live run) | `awaiting_approval` exists in the schema but nothing sets it | Approval-gated skills |
+| Sub-agents: a skill starts specialist skills as child runs (ADR 0004) | Core: child runs, limits, cancel cascade (unit, contract and Postgres tests) | No sub-agent skills registered yet | Proposing approval-gated tool calls from a sub-agent; GUI grouping |
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
 | Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
 | Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the no-model fallback | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
@@ -32,6 +33,16 @@ hashed. Nothing here can act outside this machine.
    emits events. Events are written before the run turns terminal, so a stream never ends early.
 5. `GET /runs/{id}/events` streams events as SSE. A reconnect resumes after `Last-Event-ID`.
    `GET /artifacts/{id}` re-checks the hash before serving and returns `409` if the file changed.
+
+## Sub-agents
+
+A skill can hand work to specialist skills (`ctx.spawn(skill_id, input)`). Each becomes a **child run** with its own
+row (`parent_run_id`), events and artifacts, started and awaited inline by `RunService`, because the one worker is
+busy with the parent. What may spawn is decided by code: the parent's manifest lists the skills it may start
+(`spawns`, part of the manifest hash), children cannot spawn, a parent starts at most 4, and a skill that needs
+approval cannot be a child. The parent's events show `child_started` and `child_finished`; a failed or cancelled
+child raises `ChildRunFailed` (handle it to degrade, or the parent fails with `child_failed`). Cancelling or timing
+out a parent ends its running child as `cancelled`. See `docs/adr/0004-sub-agents.md`.
 
 ## Security model
 
@@ -57,7 +68,8 @@ hashed. Nothing here can act outside this machine.
 - **GUI hosting:** same-origin only; `script-src 'self'`, no framing, `nosniff`. Reports and artifacts render as plain
   text, never HTML.
 - **Database:** `sivart_app` can read and insert in `runs`, `run_events` and `artifacts`, and update only a run's
-  lifecycle columns. It cannot change a run's skill, manifest hash, input or requester, cannot delete anything, and
+  lifecycle columns. It cannot change a run's skill, manifest hash, input, requester or parent run, cannot delete
+  anything, and
   `run_events` is append-only by trigger. `tests/integration/test_db_privileges.py` asserts each denial.
 - **Rate limits:** the GUI routes have their own per-client budget (240 a minute) plus the shared failed-token lockout.
 
@@ -105,7 +117,8 @@ The vault is not added to `REPO_ROOTS`; skills still cannot read it. Note text i
 **Run it:** see the README ("The GUI"). Two processes: the API and `python -m apps.worker.main --serve`.
 
 **Reason codes** shown in the GUI: `path_denied`, `unsafe_repo_config`, `not_a_git_repo`, `git_unavailable`,
-`git_timeout`, `manifest_changed`, `worker_restarted`, `invalid_input`, `timeout`, `internal_error`.
+`git_timeout`, `manifest_changed`, `worker_restarted`, `invalid_input`, `spawn_denied`, `child_failed`, `timeout`,
+`internal_error`.
 
 **Backup and restore:** the database holds run history; artifacts are files. Back up both together:
 `pg_dump` the database and copy `ARTIFACT_ROOT`. After a restore, any artifact whose file is missing or edited is

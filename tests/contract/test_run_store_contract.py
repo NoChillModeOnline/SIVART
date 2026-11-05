@@ -67,6 +67,39 @@ async def test_create_then_get_round_trips_as_queued(store: RunStore) -> None:
     assert await store.get(uuid4()) is None
 
 
+def child_run(parent_id: UUID, offset_seconds: int = 0) -> NewRun:
+    return new_run(offset_seconds).model_copy(update={"parent_run_id": parent_id})
+
+
+async def test_a_child_run_remembers_its_parent(store: RunStore) -> None:
+    parent = await store.create(new_run())
+    child = await store.create(child_run(parent.id, 1))
+    assert child.parent_run_id == parent.id
+    assert (await store.get(child.id)) == child
+    assert (await store.get(parent.id)).parent_run_id is None  # type: ignore[union-attr]
+
+
+async def test_claim_next_never_takes_a_child_run(store: RunStore) -> None:
+    """A child is only ever started by its parent, so a stray queued child must not run alone."""
+    parent = await store.create(new_run())
+    await store.create(child_run(parent.id, 1))
+    claimed = await store.claim_next(NOW)
+    assert claimed is not None
+    assert claimed.id == parent.id
+    assert await store.claim_next(NOW) is None
+
+
+async def test_claim_moves_exactly_one_queued_run_to_running(store: RunStore) -> None:
+    parent = await store.create(new_run())
+    child = await store.create(child_run(parent.id, 1))
+    claimed = await store.claim(child.id, NOW)
+    assert claimed is not None
+    assert (claimed.id, claimed.status, claimed.started_at) == (child.id, RunStatus.RUNNING, NOW)
+    assert (await store.get(parent.id)).status is RunStatus.QUEUED  # type: ignore[union-attr]
+    assert await store.claim(child.id, NOW) is None  # already running
+    assert await store.claim(uuid4(), NOW) is None  # unknown
+
+
 async def test_list_recent_is_newest_first_and_limited(store: RunStore) -> None:
     await store.create(new_run(0))
     second = await store.create(new_run(1))
