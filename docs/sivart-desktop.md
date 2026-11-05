@@ -133,6 +133,13 @@ runs, so a change applies at once.
 - New dependency: `@xterm/addon-webgl` (exact pin, same release line as `@xterm/xterm`), for GPU text rendering
   in the terminal. `npm audit` is clean.
 
+### Known advisory: glib (RUSTSEC-2024-0429)
+
+`cargo audit` ignores RUSTSEC-2024-0429 (`.cargo/audit.toml` in `src-tauri`). The vulnerable `glib` 0.18 comes only
+through Tauri's Linux GTK3 stack, is not compiled into the Windows app, and is never called by our code. The
+patched glib 0.20 needs a gtk release that no stable tauri, tao or wry supports yet. Remove the ignore once Tauri
+moves to gtk-rs 0.20 or later, or Tauri 3 is stable.
+
 ## Voice
 
 Reports can be read aloud with the web view's built-in speech synthesis (Windows voices, offline, no keys, no

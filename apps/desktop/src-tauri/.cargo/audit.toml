@@ -1,0 +1,11 @@
+# cargo-audit settings for the desktop app (CI runs `cargo audit` in this folder).
+#
+# RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g: unsoundness in `glib::VariantStrIter` (glib < 0.20).
+# Ignored on purpose:
+#  - glib 0.18 only arrives through the Linux GTK3 stack (tauri -> tao/wry/webkit2gtk -> gtk 0.18). It is not
+#    compiled into the Windows app (`cargo tree -i glib` on Windows prints nothing).
+#  - Our own code never uses glib, gtk or GVariant.
+#  - No fix is reachable: the latest tauri, tao and wry 2.x releases all pin gtk 0.18, and glib 0.20 needs gtk 0.20.
+# Revisit when tauri moves to gtk-rs 0.20 or later, or Tauri 3 is stable, and delete this ignore then.
+[advisories]
+ignore = ["RUSTSEC-2024-0429"]
