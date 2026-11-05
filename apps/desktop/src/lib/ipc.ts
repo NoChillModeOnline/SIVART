@@ -79,7 +79,7 @@ export const ipc = {
       : "demo transcript",
 
   /**
-   * Report text to natural-sounding MP3 audio, made by the local speech server through the API. The
+   * Report text to natural-sounding WAV audio, made by the local speech server through the API. The
    * text is only spoken. Rejects with a reason code ("voice_off" when no server is configured).
    */
   speakText: async (text: string): Promise<ArrayBuffer> => {

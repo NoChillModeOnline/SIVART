@@ -42,6 +42,10 @@ pgdata/
 # SIVART OS runtime output (artifacts)
 var/
 
+# Local screenshots and design reference images (large; keep them out of history)
+Screenshot*.png
+SIVART UI.jpeg
+
 # Playwright output
 apps/web/test-results/
 apps/web/playwright-report/
