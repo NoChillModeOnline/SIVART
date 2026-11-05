@@ -30,9 +30,18 @@ from packages.runtime.provider import Usage
 from packages.runtime.router import Selection
 from packages.skills.collector import CollectorError
 from packages.skills.paths import PathDeniedError
-from packages.skills.registry import SkillContext, SkillRegistry
+from packages.skills.registry import (
+    ChildRunFailed,
+    RegisteredSkill,
+    SkillContext,
+    SkillRegistry,
+    SpawnDeniedError,
+)
 
 log = structlog.get_logger(__name__)
+
+# A parent may start at most this many sub-agents in one run (children never start any).
+MAX_CHILDREN_PER_RUN = 4
 
 
 class UnknownSkillError(LookupError):
@@ -53,8 +62,12 @@ def _reason_for(exc: BaseException) -> tuple[str, str]:
         return "path_denied", type(exc).__name__
     if isinstance(exc, CollectorError):
         return exc.reason, type(exc).__name__
-    if isinstance(exc, ValidationError):
+    if isinstance(exc, ValidationError | InvalidRunInputError):
         return "invalid_input", type(exc).__name__
+    if isinstance(exc, SpawnDeniedError):
+        return "spawn_denied", type(exc).__name__
+    if isinstance(exc, ChildRunFailed):
+        return "child_failed", type(exc).__name__
     if isinstance(exc, TimeoutError):
         return "timeout", type(exc).__name__
     return "internal_error", type(exc).__name__
@@ -119,13 +132,18 @@ class RunService:
 
     async def execute(self, run: RunRecord) -> None:
         """Run a claimed (status running) run to a terminal state. Never raises for run failures."""
+        await self._execute(run)
+
+    async def _execute(self, run: RunRecord) -> BaseModel | None:
+        """`execute`, returning the skill's output when the run succeeded and None otherwise."""
         await self._status(run.id, "running")
         recorded: list[Usage] = []
+        spawned: list[UUID] = []
         try:
             skill = self._registry.get(run.skill_id)
             if skill is None or skill.manifest.manifest_hash != run.manifest_hash:
                 await self._fail(run.id, "manifest_changed", "ManifestChanged", recorded)
-                return
+                return None
             selection = await self._select()
             await self._store.set_routing(
                 run.id,
@@ -146,11 +164,17 @@ class RunService:
             async def on_text(chunk: str) -> None:
                 await self._event(run.id, EventKind.COMMENTARY, {"text": chunk}, EventSource.MODEL)
 
+            parent_skill: RegisteredSkill = skill
+
+            async def spawn(skill_id: str, raw_input: dict[str, Any]) -> BaseModel:
+                return await self._run_child(run, parent_skill, skill_id, raw_input, spawned)
+
             ctx = SkillContext(
                 roots=self._roots,
                 provider=selection.provider,
                 on_text=on_text,
                 record_usage=recorded.append,
+                spawn=spawn,
             )
             args = skill.manifest.input_model.model_validate(run.input)
             output = await self._run_handler(
@@ -164,15 +188,93 @@ class RunService:
             await self._store.finish(
                 run.id, status=RunStatus.CANCELLED, now=self._clock(), usage=_usage_dict(recorded)
             )
-            return
+            return None
         except Exception as exc:
             reason, error_type = _reason_for(exc)
             log.warning("run.failed", run_id=str(run.id), reason=reason, error_type=error_type)
             await self._fail(run.id, reason, error_type, recorded)
-            return
+            return None
         await self._status(run.id, "succeeded")
         await self._store.finish(
             run.id, status=RunStatus.SUCCEEDED, now=self._clock(), usage=_usage_dict(recorded)
+        )
+        return output
+
+    async def _run_child(
+        self,
+        parent: RunRecord,
+        parent_skill: RegisteredSkill,
+        skill_id: str,
+        raw_input: dict[str, Any],
+        spawned: list[UUID],
+    ) -> BaseModel:
+        """Start a sub-agent: a registered skill the parent's manifest names, as a child run.
+
+        The child runs inline, inside the parent's own execution, because the one worker is busy
+        with the parent and a queued child would never be claimed. Code decides what may spawn:
+        the parent's manifest, one level deep, a few children, and never a skill that needs
+        approval. Anything else is a reason code, not a run.
+        """
+        if (
+            parent.parent_run_id is not None
+            or skill_id not in parent_skill.manifest.spawns
+            or len(spawned) >= MAX_CHILDREN_PER_RUN
+        ):
+            raise SpawnDeniedError(skill_id)
+        child_skill = self._registry.get(skill_id)
+        if child_skill is None or child_skill.manifest.approval_required:
+            raise SpawnDeniedError(skill_id)
+        try:
+            validated = child_skill.manifest.input_model.model_validate(raw_input)
+        except ValidationError:
+            raise InvalidRunInputError(skill_id) from None
+        created = await self._store.create(
+            NewRun(
+                id=uuid4(),
+                skill_id=child_skill.manifest.id,
+                skill_version=child_skill.manifest.version,
+                manifest_hash=child_skill.manifest.manifest_hash,
+                input=validated.model_dump(),
+                requested_by=f"run:{parent.id}",
+                parent_run_id=parent.id,
+                created_at=self._clock(),
+            )
+        )
+        spawned.append(created.id)
+        child = await self._store.claim(created.id, self._clock())
+        if child is None:  # nothing else may claim a child, so this is a store fault
+            raise ChildRunFailed("not_started")
+        await self._event(
+            parent.id,
+            EventKind.STATUS,
+            {"status": "child_started", "child_run_id": str(child.id), "skill_id": skill_id},
+        )
+        try:
+            output = await self._execute(child)
+        except asyncio.CancelledError:
+            # The parent was cancelled or timed out while the child ran: end the child too, so it is
+            # not left 'running' until the next worker start.
+            await asyncio.shield(self._cancel_child(parent.id, child.id))
+            raise
+        final = await self._store.get(child.id)
+        status = "unknown" if final is None else final.status.value
+        await self._child_finished(parent.id, child.id, status)
+        if output is None:
+            raise ChildRunFailed(status)
+        return output
+
+    async def _cancel_child(self, parent_id: UUID, child_id: UUID) -> None:
+        await self._status(child_id, "cancelled")
+        await self._store.finish(
+            child_id, status=RunStatus.CANCELLED, now=self._clock(), usage=_usage_dict([])
+        )
+        await self._child_finished(parent_id, child_id, RunStatus.CANCELLED.value)
+
+    async def _child_finished(self, parent_id: UUID, child_id: UUID, status: str) -> None:
+        await self._event(
+            parent_id,
+            EventKind.STATUS,
+            {"status": "child_finished", "child_run_id": str(child_id), "child_status": status},
         )
 
     async def recover_orphans(self) -> int:

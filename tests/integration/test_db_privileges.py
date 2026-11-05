@@ -102,6 +102,8 @@ async def test_app_role_can_run_the_whole_approval_flow(
         "UPDATE runs SET input = '{}'",
         "UPDATE runs SET requested_by = 'someone'",
         "UPDATE runs SET created_at = now()",
+        "UPDATE runs SET parent_run_id = NULL",
+        "UPDATE runs SET parent_run_id = id",
         "UPDATE run_events SET payload = '{}'",
         "DELETE FROM run_events",
         "TRUNCATE run_events",

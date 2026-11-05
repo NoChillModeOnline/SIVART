@@ -2,6 +2,8 @@
 const REASONS: Record<string, string> = {
   path_denied: "the folder is outside the API's REPO_ROOTS",
   invalid_input: "the skill rejected its input",
+  spawn_denied: "the skill tried to start a sub-agent it may not start",
+  child_failed: "a sub-agent it started did not finish",
   timeout: "the run took too long",
   cancelled: "cancelled",
 };

@@ -1,6 +1,7 @@
 import hashlib
 import json
-from typing import Self
+import re
+from typing import Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -21,6 +22,16 @@ class SkillManifest(BaseModel):
     approval_required: bool
     timeout_seconds: int = Field(gt=0, le=3600)
     schedulable: bool = False
+    # Skill ids this skill may start as sub-agents (child runs). Pinned in the hash like any power.
+    spawns: tuple[str, ...] = ()
+
+    @field_validator("spawns")
+    @classmethod
+    def _spawn_ids_must_look_like_skill_ids(cls, ids: tuple[str, ...]) -> tuple[str, ...]:
+        for skill_id in ids:
+            if re.fullmatch(r"[a-z][a-z0-9-]*", skill_id) is None:
+                raise ValueError(f"not a skill id: {skill_id!r}")
+        return ids
 
     @field_validator("input_model")
     @classmethod
@@ -38,7 +49,7 @@ class SkillManifest(BaseModel):
     @property
     def manifest_hash(self) -> str:
         """Changes whenever anything granting or limiting power changes, so approvals can pin it."""
-        canonical = {
+        canonical: dict[str, Any] = {
             "id": self.id,
             "version": self.version,
             "risk_tier": self.risk_tier.value,
@@ -48,5 +59,7 @@ class SkillManifest(BaseModel):
             "input_schema": self.input_model.model_json_schema(),
             "output_schema": self.output_model.model_json_schema(),
         }
+        if self.spawns:  # left out when empty so skills that spawn nothing keep their hash
+            canonical["spawns"] = sorted(self.spawns)
         blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode()).hexdigest()

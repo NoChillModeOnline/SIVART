@@ -34,6 +34,10 @@ runs_table = Table(
     Column("manifest_hash", Text, nullable=False),
     Column("input", JSONB, nullable=False),
     Column("requested_by", Text, nullable=False),
+    # The run that started this one as a sub-agent. Fixed at insert: sivart_app has no UPDATE on it.
+    Column(
+        "parent_run_id", UUID(as_uuid=True), ForeignKey("runs.id", name="fk_runs_parent_run_id")
+    ),
     Column("status", Text, nullable=False),
     Column("provider", Text),
     Column("model", Text),
@@ -46,6 +50,7 @@ runs_table = Table(
     Column("finished_at", DateTime(timezone=True)),
     CheckConstraint(f"status IN ({_in_list(RunStatus)})", name="ck_runs_status"),
     Index("ix_runs_status_created_at", "status", "created_at"),
+    Index("ix_runs_parent_run_id", "parent_run_id"),
 )
 
 # Append-only: UPDATE, DELETE and TRUNCATE are rejected by database triggers (see migration 0006).

@@ -43,6 +43,7 @@ class NewRun(BaseModel):
     input: dict[str, Any]
     requested_by: str
     created_at: datetime
+    parent_run_id: UUID | None = None  # set only by RunService when a skill starts a sub-agent
 
 
 class RunRecord(BaseModel):
@@ -54,6 +55,7 @@ class RunRecord(BaseModel):
     manifest_hash: str
     input: dict[str, Any]
     requested_by: str
+    parent_run_id: UUID | None = None
     status: RunStatus
     provider: str | None = None
     model: str | None = None
@@ -109,7 +111,15 @@ class RunStore(Protocol):
         ...
 
     async def claim_next(self, now: datetime) -> RunRecord | None:
-        """Oldest queued run -> running, or None. Safe against concurrent workers."""
+        """Oldest queued top-level run -> running, or None. Safe against concurrent workers.
+
+        Child runs (those with a parent) are never taken here: only the parent's own worker
+        starts them, with `claim`.
+        """
+        ...
+
+    async def claim(self, run_id: UUID, now: datetime) -> RunRecord | None:
+        """Move this one queued run to running, or None if it is not queued."""
         ...
 
     async def set_routing(
