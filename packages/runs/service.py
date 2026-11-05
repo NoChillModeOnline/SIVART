@@ -228,19 +228,26 @@ class RunService:
             validated = child_skill.manifest.input_model.model_validate(raw_input)
         except ValidationError:
             raise InvalidRunInputError(skill_id) from None
-        created = await self._store.create(
-            NewRun(
-                id=uuid4(),
-                skill_id=child_skill.manifest.id,
-                skill_version=child_skill.manifest.version,
-                manifest_hash=child_skill.manifest.manifest_hash,
-                input=validated.model_dump(),
-                requested_by=f"run:{parent.id}",
-                parent_run_id=parent.id,
-                created_at=self._clock(),
+        # Reserve the slot before the first await: a skill that spawns concurrently must not pass
+        # the limit check several times before any child is stored.
+        child_id = uuid4()
+        spawned.append(child_id)
+        try:
+            created = await self._store.create(
+                NewRun(
+                    id=child_id,
+                    skill_id=child_skill.manifest.id,
+                    skill_version=child_skill.manifest.version,
+                    manifest_hash=child_skill.manifest.manifest_hash,
+                    input=validated.model_dump(),
+                    requested_by=f"run:{parent.id}",
+                    parent_run_id=parent.id,
+                    created_at=self._clock(),
+                )
             )
-        )
-        spawned.append(created.id)
+        except BaseException:
+            spawned.remove(child_id)  # nothing was stored, so the slot is free again
+            raise
         child = await self._store.claim(created.id, self._clock())
         if child is None:  # nothing else may claim a child, so this is a store fault
             raise ChildRunFailed("not_started")

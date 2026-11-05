@@ -8,12 +8,12 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from packages.runs.memory import InMemoryRunStore
-from packages.runs.models import EventKind, RunRecord, RunStatus
+from packages.runs.models import EventKind, NewRun, RunRecord, RunStatus
 from packages.runs.service import MAX_CHILDREN_PER_RUN, RunService
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.router import Selection
 from packages.skills.manifest import SkillManifest
-from packages.skills.registry import ChildRunFailed, SkillContext, SkillRegistry
+from packages.skills.registry import ChildRunFailed, SkillContext, SkillRegistry, SpawnDeniedError
 from packages.tools.registry import RiskTier
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -62,11 +62,12 @@ def build(
     child_spawns: tuple[str, ...] = (),
     child_approval: bool = False,
     timeout: int = 5,
+    store: InMemoryRunStore | None = None,
 ) -> tuple[RunService, InMemoryRunStore]:
     registry = SkillRegistry()
     registry.register(manifest("parent", spawns=spawns, timeout=timeout), parent)
     registry.register(manifest("child", spawns=child_spawns, approval=child_approval), child)
-    store = InMemoryRunStore()
+    store = store or InMemoryRunStore()
 
     async def select() -> Selection:
         return Selection(NoModelProvider(), "test")
@@ -210,6 +211,31 @@ async def test_a_parent_may_start_only_so_many_children(tmp_path: Path) -> None:
     kids = await children_of(store, run)
     assert len(kids) == MAX_CHILDREN_PER_RUN
     assert {k.status for k in kids} == {RunStatus.SUCCEEDED}
+
+
+async def test_the_child_limit_holds_when_a_skill_spawns_concurrently(tmp_path: Path) -> None:
+    """All the checks pass before any child is stored unless the slot is reserved up front."""
+
+    async def parent(args: BaseModel, ctx: SkillContext) -> BaseModel:
+        results = await asyncio.gather(
+            *(ctx.spawn("child", {}) for _ in range(MAX_CHILDREN_PER_RUN + 3)),
+            return_exceptions=True,
+        )
+        denied = [r for r in results if isinstance(r, SpawnDeniedError)]
+        assert len(denied) == 3
+        return Out()
+
+    class YieldingStore(InMemoryRunStore):
+        """Like Postgres, a write gives other tasks a turn before it lands."""
+
+        async def create(self, run: NewRun) -> RunRecord:
+            await asyncio.sleep(0)
+            return await super().create(run)
+
+    service, store = build(tmp_path, parent, store=YieldingStore())
+    run = await run_parent(service, store)
+    assert run.status is RunStatus.SUCCEEDED
+    assert len(await children_of(store, run)) == MAX_CHILDREN_PER_RUN
 
 
 async def test_a_failed_child_fails_the_parent_unless_it_handles_it(tmp_path: Path) -> None:
