@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ipc } from "../../lib/ipc";
 import { useVoiceStore } from "../../lib/speech";
@@ -49,7 +49,8 @@ describe("reading a report aloud", () => {
     useVoiceStore.setState({ autoRead: true });
     render(<RunsPanel />);
     await screen.findByTestId("run-report");
-    expect(spoken).toEqual(["Status All good. See code."]);
+    // The report is spoken from an effect that runs just after it renders: wait for it, don't race it.
+    await waitFor(() => expect(spoken).toEqual(["Status All good. See code."]));
   });
 
   it("offers no speak button where speech is unavailable", async () => {
