@@ -17,7 +17,8 @@ move or remove a directory.
 | `packages/policy` | Policy engine, approvals, `ActionGate`, executor, Postgres stores |
 | `packages/models` | Model proposers (untrusted output becomes a `Proposal`) |
 | `packages/skills`, `packages/runs`, `packages/runtime` | Skills, run store/service, providers |
-| `packages/orchestrator`, `packages/memory`, `packages/integrations`, `packages/voice` | Supporting libraries |
+| `packages/voice` | Speech-to-text (`transcribe.py`) and text-to-speech (`speak.py`) |
+| `packages/orchestrator`, `packages/memory`, `packages/integrations` | Empty placeholders (`.gitkeep` only), reserved for later milestones |
 | `migrations/` | Alembic revisions |
 | `tests/{unit,integration,contract,security,evals}` | Python tests |
 | `scripts/` | Dev helpers |

@@ -88,7 +88,7 @@ cd apps/desktop
 npm install
 npm run typecheck && npm test && npm run build
 cd src-tauri && cargo test
-npm run tauri dev            # native window against a running API (make api)
+npm run tauri dev            # native window against a running API (see README: uvicorn apps.api.main:create_app --factory)
 npm run tauri build -- --debug
 ```
 

@@ -39,7 +39,8 @@ React, Vite and Tailwind for the GUI. Ollama is optional local inference only; n
 - Node.js 22+ and npm, to build the GUI (`apps/web`)
 - Git; optionally the `code`/`cursor` shell command
 
-**Windows 11:** `make` is not installed by default, so run the underlying commands from the Makefile with
+**Windows 11:** `make` is not installed by default, and the Makefile sets `SHELL := /bin/bash`, so it needs Git
+Bash (or WSL) plus a `make` binary. Without them, run the underlying commands from the Makefile with
 `uv run` (for example `uv run ruff check .`, `uv run pyright`, `uv run pytest`). `tzdata` is installed for you
 (Windows has no IANA time zone database). Python file modes do not apply on Windows, so `.env` is not mode 600
 there: keep it in a folder only your account can read.
@@ -115,6 +116,7 @@ development run `npm run dev` in `apps/web` (port 5173, proxied to the API on 80
 | `make test` | pytest with coverage (fails under 80%) |
 | `make secrets` | detect-secrets against `.secrets.baseline` |
 | `make audit` | pip-audit on locked dependencies |
+| `make evals` | live check of your local Ollama model (opt-in, never in CI; see below) |
 
 Pre-commit runs ruff, pyright and detect-secrets. CI (`.github/workflows/ci.yml`) runs lint, type check, tests,
 secret scan, dependency audit (pip-audit), `npm audit` for the GUI and desktop app, desktop typecheck/tests/build, Rust tests and `cargo audit` for the
@@ -127,7 +129,8 @@ desktop app, browser tests and Compose validation.
 - **Slow or killed containers**: Docker Desktop > Settings > Resources; 6-8 GB memory is plenty for this stack.
 - **Image pull fails with an architecture error**: all images used here publish `linux/arm64`; avoid forcing
   `--platform linux/amd64`.
-- **Port already in use** (5432, 6379, 8000, 3000): stop the other process (`lsof -nP -iTCP:5432 -sTCP:LISTEN`).
+- **Port already in use** (5432 for Postgres, set by `POSTGRES_HOST_PORT`; 8000 for the API): stop the other
+  process (`lsof -nP -iTCP:5432 -sTCP:LISTEN`; on Windows `netstat -ano | findstr :5432`).
 - **Postgres refuses to start after changing `POSTGRES_PASSWORD`**: the password is fixed when the volume is
   first created. Either restore the old value or remove the volume yourself (this deletes the data).
 - **Low disk space**: Docker data and caches grow; `docker system df` shows usage.
@@ -148,7 +151,7 @@ desktop app, browser tests and Compose validation.
   API bound to localhost. Browser sessions are a signed cookie derived from that token: rotating the token,
   signing out, or restarting the API ends every session.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
-  setups get it; an older `.env` needs `.venv/bin/python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
+  setups get it; an older `.env` needs `uv run python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
 - The CI workflow (including the Postgres `integration` job) has not run on GitHub yet; nothing is pushed.
 
