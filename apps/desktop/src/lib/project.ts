@@ -2,9 +2,14 @@ import { useAgentStore } from "../store/useAgentStore";
 import { useProjectStore } from "../store/useProjectStore";
 import { ipc } from "./ipc";
 
-/** Normalise for comparison only: forward slashes, no trailing slash, case-folded on Windows paths. */
+/**
+ * Normalise for comparison only: forward slashes, no trailing slash, case-folded on Windows paths.
+ * The Rust side canonicalizes roots, which on Windows yields `\\?\F:\x` or `\\?\UNC\srv\share`;
+ * those are rewritten to the plain `F:\x` and `\\srv\share` the folder picker gives.
+ */
 function norm(path: string): string {
-  const slashed = path.replaceAll("\\", "/").replace(/\/+$/, "");
+  const plain = path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
+  const slashed = plain.replaceAll("\\", "/").replace(/\/+$/, "");
   return /^[a-zA-Z]:/.test(slashed) ? slashed.toLowerCase() : slashed;
 }
 

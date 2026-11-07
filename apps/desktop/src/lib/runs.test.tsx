@@ -37,6 +37,10 @@ describe("isInside", () => {
     ["/a/b", "/a/b/c", false],
     ["", "/a", false],
     ["/a", "", false],
+    // Rust canonicalize() hands the UI Windows verbatim paths; they must still match plain ones.
+    ["F:\\App Dev Workspace\\SIVART", "\\\\?\\F:\\App Dev Workspace", true],
+    ["F:\\other", "\\\\?\\F:\\App Dev Workspace", false],
+    ["\\\\server\\share\\proj", "\\\\?\\UNC\\server\\share", true],
   ])("%s in %s -> %s", (p, r, want) => expect(isInside(p, r)).toBe(want));
 });
 
