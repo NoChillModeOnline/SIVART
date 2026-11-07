@@ -87,7 +87,7 @@ out a parent ends its running child as `cancelled`. See `docs/adr/0004-sub-agent
 
 ## Configuration
 
-Add these to `.env` (they are not yet in `.env.example`; add them there too when convenient):
+Set these in `.env` (`.env.example` lists every name):
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -98,6 +98,14 @@ Add these to `.env` (they are not yet in `.env.example`; add them there too when
 | `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
 | `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
 | `OBSIDIAN_VAULT` | empty (tools off) | Your Obsidian vault folder; turns on the `obsidian.*` tools |
+| `OWNER_ID` | `owner` | Identity recorded on submitted actions and approval decisions |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local Ollama address; loopback http only |
+| `PLANNER_MODEL` | unset (built-in default) | Claude model for `/propose` when `ANTHROPIC_API_KEY` is set |
+| `VOICE_STT_MODEL` | empty (voice input off) | faster-whisper model name, already on disk (`scripts/fetch_stt_model.py`) |
+| `VOICE_TTS_URL` | empty (Windows voices) | Local Chatterbox server; loopback http only |
+| `VOICE_TTS_VOICE` | `alloy` | Voice name on that server |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (tracing off) | OpenTelemetry collector address |
+| `WEB_DIST` | `apps/web/dist` | Built GUI folder; served only if it exists |
 
 ### Obsidian vault
 
