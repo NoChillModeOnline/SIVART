@@ -87,7 +87,7 @@ out a parent ends its running child as `cancelled`. See `docs/adr/0004-sub-agent
 
 ## Configuration
 
-Add these to `.env` (they are not yet in `.env.example`; add them there too when convenient):
+Set these in `.env` (`.env.example` lists every name):
 
 | Variable | Default | Meaning |
 |---|---|---|
