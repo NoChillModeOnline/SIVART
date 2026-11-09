@@ -1,5 +1,5 @@
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -15,13 +15,26 @@ class Selection:
     reason: str  # recorded on the run so the routing choice is auditable
 
 
-async def select_provider(*, client: httpx.AsyncClient, ollama_model: str | None) -> Selection:
-    """Deterministic, local-only routing. It never falls through to a paid provider by itself."""
+async def select_provider(
+    *,
+    client: httpx.AsyncClient,
+    ollama_model: str | None,
+    fallback_models: Sequence[str] = (),
+) -> Selection:
+    """Deterministic, local-only routing. It never falls through to a paid provider by itself.
+
+    The primary model wins; otherwise the first installed fallback, in the order given.
+    Fallbacks alone never turn a model on.
+    """
     if not ollama_model:
         return Selection(NoModelProvider(), "no_model_configured")
-    ollama = OllamaProvider(client=client, model=ollama_model)
-    if await ollama.available():
-        return Selection(ollama, "ollama_available")
+    primary = OllamaProvider(client=client, model=ollama_model)
+    if await primary.available():
+        return Selection(primary, "ollama_available")
+    for name in fallback_models:
+        fallback = OllamaProvider(client=client, model=name)
+        if await fallback.available():
+            return Selection(fallback, "ollama_fallback")
     return Selection(NoModelProvider(), "ollama_unavailable")
 
 

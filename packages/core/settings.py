@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434"
     planner_model: str | None = None
     ollama_model: str | None = None
+    # Comma-separated models to try, in order, when ollama_model is not installed. Not secret.
+    ollama_fallback_models: str = ""
 
     # Local speech-to-text (faster-whisper model name, e.g. base.en). Empty = voice input is off.
     # The model must already be on disk; the API never downloads it (scripts/fetch_stt_model.py).
@@ -114,6 +116,11 @@ class Settings(BaseSettings):
     def ollama_base_url_checked(self) -> str | None:
         """The Ollama address if it is plain http to this machine; otherwise None (Ollama off)."""
         return loopback_http_url(self.ollama_base_url)
+
+    @property
+    def ollama_fallback_model_list(self) -> tuple[str, ...]:
+        names = (name.strip() for name in self.ollama_fallback_models.split(","))
+        return tuple(dict.fromkeys(n for n in names if n and n != self.ollama_model))
 
     @property
     def allowed_host_list(self) -> tuple[str, ...]:
