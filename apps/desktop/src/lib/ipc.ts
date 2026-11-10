@@ -4,6 +4,7 @@ import { useSystemStore } from "../store/useSystemStore";
 import {
   onApiHealth,
   onApprovalsPending,
+  onApprovalsState,
   onMcpStatus,
   onRunList,
   onStateTransition,
@@ -14,6 +15,7 @@ import {
   isAgentHandle,
   isContextManifest,
   isEnvStatus,
+  isApprovalsState,
   isHealthEvent,
   isMcpStatus,
   isPendingApproval,
@@ -147,6 +149,7 @@ export async function bindEvents(): Promise<() => void> {
     on("mcp://server-status", isMcpStatus, onMcpStatus),
     on("api://health", isHealthEvent, (p) => onApiHealth(p.state)),
     on("run://list", arrayOf(isRunSummary), onRunList),
+    on("approval://state", isApprovalsState, (p) => onApprovalsState(p.reason)),
     on("approval://pending", arrayOf(isPendingApproval), onApprovalsPending),
     on("system://stats", isSystemStats, (p) => useSystemStore.getState().pushStats(p)),
   ]);

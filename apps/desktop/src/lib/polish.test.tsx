@@ -1,9 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { formatCountdown, secondsLeft, summarize } from "./approvals";
-import { onApiHealth, onApprovalsPending } from "./events";
+import { TopBar } from "../layouts/TopBar";
+import { isApprovalsState } from "./guards";
+import { onApiHealth, onApprovalsPending, onApprovalsState } from "./events";
 import { ipc } from "./ipc";
 import { cyclePane, isTyping } from "./panes";
 import { trayStatus } from "./useTrayStatus";
@@ -19,7 +21,7 @@ import {
 import { useUiStore } from "../store/useUiStore";
 
 beforeEach(() => {
-  useApprovalStore.setState({ queue: [], trustedKinds: [], modalOpen: true });
+  useApprovalStore.setState({ queue: [], unavailable: null, modalOpen: true });
   useConnectionStore.setState({ status: "disconnected", error: null, dialogOpen: false });
   useToastStore.setState({ toasts: [] });
   useUiStore.setState({ shortcutsOpen: false });
@@ -202,5 +204,31 @@ describe("themes", () => {
     useThemeStore.getState().cycle();
     expect(useThemeStore.getState().theme).toBe("dark");
     applyTheme("dark");
+  });
+});
+
+describe("approvals unavailable", () => {
+  it("shows the reason code, never hides a failure as no approvals, and clears on recovery", () => {
+    render(<TopBar />);
+    expect(screen.queryByTestId("approvals-unavailable")).toBeNull();
+    act(() => onApprovalsState("unauthorized"));
+    expect(screen.getByTestId("approvals-unavailable")).toHaveTextContent("Approvals unavailable (unauthorized");
+    act(() => onApprovalsState("http_500"));
+    expect(screen.getByTestId("approvals-unavailable")).toHaveTextContent("http_500");
+    act(() => onApprovalsState(null));
+    expect(screen.queryByTestId("approvals-unavailable")).toBeNull();
+  });
+
+  it("accepts only a reason string or null from the wire", () => {
+    expect(isApprovalsState({ reason: null })).toBe(true);
+    expect(isApprovalsState({ reason: "unreachable" })).toBe(true);
+    expect(isApprovalsState({ reason: { body: "x" } })).toBe(false);
+    expect(isApprovalsState({})).toBe(false);
+  });
+
+  it("labels autonomy as a UI-only preference", () => {
+    render(<TopBar />);
+    expect(screen.getByText(/UI only, not enforced/)).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Autonomy level" })).toHaveAttribute("title", expect.stringContaining("does not see or enforce"));
   });
 });

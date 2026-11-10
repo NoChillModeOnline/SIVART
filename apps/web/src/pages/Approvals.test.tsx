@@ -1,0 +1,119 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../lib/api";
+import { argLines, countdownText, mergeRows, secondsLeft } from "../lib/approvals";
+import { reasonText } from "../lib/reasons";
+import type { ApprovalRequest } from "../lib/types";
+import { Approvals } from "./Approvals";
+
+vi.mock("../state/auth", () => {
+  const auth = { state: "in", signIn: vi.fn(), signOut: vi.fn(), expire: vi.fn() };
+  return { useAuth: () => auth };
+});
+
+const FUTURE = new Date(Date.now() + 3_600_000).toISOString();
+
+const req = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
+  id: "11111111-1111-1111-1111-111111111111",
+  tool: "notes.append",
+  fingerprint: "abcdef0123456789abcdef",
+  idempotency_key: "k",
+  arguments_redacted: { text: "hello", token: "[redacted]" },
+  requested_by: "owner",
+  status: "pending",
+  created_at: new Date().toISOString(),
+  expires_at: FUTURE,
+  decided_at: null,
+  decided_by: null,
+  hidden_fields: ["token"],
+  ...over,
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("approval helpers", () => {
+  it("counts down in whole seconds and never goes negative", () => {
+    const now = Date.parse("2026-01-01T00:00:00Z");
+    expect(secondsLeft("2026-01-01T00:01:05Z", now)).toBe(65);
+    expect(secondsLeft("2026-01-01T00:01:05Z", now + 70_000)).toBe(0);
+    expect(secondsLeft("garbage", now)).toBe(0);
+    expect(countdownText(65)).toBe("1m 5s left");
+    expect(countdownText(7300)).toBe("2h 1m left");
+    expect(countdownText(9)).toBe("9s left");
+    expect(countdownText(0)).toBe("expired");
+  });
+
+  it("maps decision errors to reason text", () => {
+    for (const code of ["not_pending", "expired", "not_owner", "unknown_request"]) {
+      expect(reasonText(code)).not.toBe(code);
+    }
+  });
+
+  it("marks hidden fields even when no value is present", () => {
+    const lines = argLines({ arguments_redacted: { a: 1 }, hidden_fields: ["secret"] });
+    expect(lines).toEqual([
+      { key: "a", hidden: false, text: "1" },
+      { key: "secret", hidden: true, text: "" },
+    ]);
+  });
+
+  it("keeps a just-decided request visible on the pending tab with the returned status", () => {
+    const decided = req({ status: "approved" });
+    expect(mergeRows([], { [decided.id]: decided }, "pending")).toEqual([decided]);
+    expect(mergeRows([], { [decided.id]: decided }, "decided")).toEqual([]);
+  });
+});
+
+describe("Approvals page", () => {
+  it("renders arguments as text, never as HTML", async () => {
+    const evil = '<img src=x onerror="alert(1)">';
+    vi.spyOn(api, "approvals").mockResolvedValue([req({ arguments_redacted: { text: evil } })]);
+    const { container } = render(<Approvals />);
+    expect(await screen.findByText(new RegExp("onerror"))).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("hidden")).toBeInTheDocument();
+    expect(screen.getByText("abcdef012345")).toBeInTheDocument();
+    expect(screen.getByText(/left\)/)).toBeInTheDocument();
+  });
+
+  it("needs a second click that previews the exact tool and arguments before approving", async () => {
+    vi.spyOn(api, "approvals").mockResolvedValue([req()]);
+    const approve = vi.spyOn(api, "approve").mockResolvedValue(req({ status: "approved" }));
+    render(<Approvals />);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(approve).not.toHaveBeenCalled();
+    const group = screen.getByRole("group", { name: "Confirm approval" });
+    expect(group).toHaveTextContent("notes.append");
+    expect(group).toHaveTextContent("hello");
+    fireEvent.click(screen.getByRole("button", { name: /Confirm approve notes\.append/ }));
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("approved")).toBeInTheDocument();
+  });
+
+  it("shows the reason for a 409 and does not claim a decision", async () => {
+    vi.spyOn(api, "approvals").mockResolvedValue([req()]);
+    vi.spyOn(api, "deny").mockRejectedValue(new ApiError(409, "expired"));
+    render(<Approvals />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(reasonText("expired"));
+    expect(screen.queryByText("denied")).toBeNull();
+  });
+
+  it("shows 403 not_owner", async () => {
+    vi.spyOn(api, "approvals").mockResolvedValue([req()]);
+    vi.spyOn(api, "deny").mockRejectedValue(new ApiError(403, "not_owner"));
+    render(<Approvals />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(reasonText("not_owner"));
+  });
+
+  it("shows empty and error states", async () => {
+    const spy = vi.spyOn(api, "approvals").mockResolvedValue([]);
+    const view = render(<Approvals />);
+    expect(await screen.findByText("Nothing is waiting for approval.")).toBeInTheDocument();
+    view.unmount();
+    spy.mockRejectedValue(new ApiError(0, "unreachable"));
+    render(<Approvals />);
+    expect(await screen.findByText(reasonText("unreachable"))).toBeInTheDocument();
+  });
+});

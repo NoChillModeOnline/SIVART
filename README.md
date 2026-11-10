@@ -4,8 +4,12 @@
 
 SIVART is intended to become an approval-gated personal AI chief of staff and automation platform.
 It has an approval-gated policy core, a local-first **web GUI** (SIVART OS) that starts and watches skill runs,
-and a read-only `project-status` skill. No external actions or autonomous behavior exist yet; see
-[docs/sivart-os.md](docs/sivart-os.md) for how the GUI, skills, runs and worker fit together.
+a read-only `project-status` skill, and (new, uncommitted, tests pass, not yet run against a live desktop) a **work-order
+pipeline**: signal, plan, owner approval, execution, receipt, independent verification. Its only external-effect
+tool is `fake.tasks.create`, a **demo adapter** that writes a row to a local table; no real external system is
+touched and there is no autonomous behavior. This is a development-stage, single-owner system, not production-ready.
+See [docs/sivart-os.md](docs/sivart-os.md), [docs/implementation-status.md](docs/implementation-status.md) and
+[docs/threat-model.md](docs/threat-model.md).
 
 ## Architecture at this stage
 
@@ -25,7 +29,9 @@ and a read-only `project-status` skill. No external actions or autonomous behavi
  packages/skills         skill manifests, path guard, read-only repo fact collector, project-status
  packages/runtime        model providers (Ollama, no-model fallback) and a local-only router
  packages/runs           run, event and artifact storage, RunService, worker loop
- packages/{orchestrator,integrations,memory}  empty, reserved for later milestones
+ packages/orchestrator  work orders: planner, state machine, service, Postgres store
+ packages/verification  read-back verifiers (create_task)
+ packages/{integrations,memory}  empty, reserved for later milestones
 ```
 
 Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy (async) + asyncpg, structlog, OpenTelemetry;
@@ -137,13 +143,21 @@ desktop app, browser tests and Compose validation.
 
 ## Current limitations
 
-- One tool exists: `notes.create`, an internal write to the local database. No tool has an external effect, so
-  nothing can act outside this machine, and the approval path is exercised only by tests.
+- Tools: `notes.create` (internal write), the opt-in `obsidian.*` tools, and `fake.tasks.create`, an
+  external-effect tool by risk tier that is a **FAKE demo adapter** (a local `fake_tasks` row). Nothing can act
+  outside this machine. The approval path is exercised by tests and by the work-order routes below.
+- Work orders: only the type `create_task`, with one step. Nothing sweeps stuck work orders; reconcile is a manual call,
+  allowed only after a 10 minute lease, and the executor has no handler timeout. Duplicate detection is the same
+  UTC day plus case-folded text, or an explicit `dedupe_key` (reused with different text: 409 `dedupe_conflict`).
+  A work-order approval is spent only via `/workorders/{id}/execute`; `/approvals/{id}/execute` answers 409
+  `work_order_approval`. The generic `/actions` route still exists for other approvals. The crash tests
+  simulate a crash; they do not SIGKILL a process.
 - Single-use tracking of authorized actions is per process and in memory; run one API process.
 - Skills do not go through the approval gate yet: the one skill, `project-status`, is read-only and needs no
   approval. A skill that writes or sends must be wired to `ActionGate` before it is registered.
-- The GUI's approvals, automations, memory, research, content and settings pages are not built; the sidebar marks
-  them Deferred. There is no scheduler yet: runs start only from the GUI.
+- The GUI has an Approvals page (uncommitted, unit-tested, no e2e spec); Command and Workflows pages are implemented (web vitest 41 and e2e 18 passing, reported by the web agent, not re-verified here).
+  Automations, memory, research, content and settings pages are not built; the sidebar marks them Deferred. There is
+  no scheduler yet: runs start only from the GUI. The desktop's autonomy control is a UI label only.
 - The model only writes a summary sentence. It gets no tools. The Claude Agent SDK adapter is not built, so the
   hosted-model path for runs is absent (the `/propose` route still supports Anthropic).
 - Cancelling a run stops the skill, but a `git` command already started is allowed to finish (20 second limit).
@@ -170,7 +184,7 @@ Enabled only when `OWNER_API_TOKEN` is set in `.env` (at least 32 characters; `g
 `--upgrade` adds it to an existing `.env`). Without it every endpoint answers 503.
 
 Owner endpoints are rate limited per client address (429 with `Retry-After`): 60 requests a minute across
-`/approvals` and `/actions`, 10 a minute for `/propose`, and a lockout after 5 bad tokens in a minute, which also
+`/approvals` and `/actions` (`/signals` and `/workorders` share the GUI budget of 240), 10 a minute for `/propose`, and a lockout after 5 bad tokens in a minute, which also
 blocks the right token until the window passes. Requests with a bad token never spend the request budget. The
 counters live in the API process, so a restart resets them; that is enough for one owner on one process.
 
@@ -227,9 +241,38 @@ the real route on every CI run. `make evals` runs a live check of your local mod
 scores how often benign requests become a `notes.create` proposal and how often questions or hostile prompts
 wrongly do. Rerun it whenever you change the model, the system prompt or a tool description.
 
+### Work orders (owner only, demo adapter)
+
+A signal that starts with `add task:` becomes a work order for the **fake** `fake.tasks.create` tool. Anything else
+is stored as `blocked` (`unsupported_request`). The planner is code, so the text cannot pick a tool or skip approval.
+
+```bash
+# 1. submit a signal: 201 with a new work order, 200 with the existing one for a duplicate
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8000/signals \
+  -d '{"text": "add task: renew passport", "dedupe_key": "optional"}'
+# 2. read it: status should be awaiting_approval, with approval.request_id
+curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/workorders?status=awaiting_approval'
+curl -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>
+# 3. approve through the existing approvals route, then run and verify
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<request_id>/approve
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/execute
+# other actions
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/cancel
+curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/reconcile
+```
+
+`execute` answers 200 whatever the outcome: read `status`. A work order is `completed` only when a verifier reads the
+task back and it matches; `receipt` (the action that ran, `adapter: "fake"`) is shown apart from `verification`.
+`reconcile` settles an interrupted action by reading back and never resends; it answers 409 `too_recent` until the 10 minute lease has passed since
+`running`, `ready` or `verifying`. Refusals are 409 with a reason code (`not_awaiting_approval`, `approval_pending`, `approval_spent`,
+`conflict`, `not_cancellable`, `not_reconcilable`), 404 `unknown_work_order`, 422 for a bad signal. Responses never
+carry tool arguments, idempotency keys or sealed data. These routes also accept the browser session cookie (with the
+CSRF header on writes), as `/approvals` and `/actions` now do. States: [docs/workflow-states.md](docs/workflow-states.md).
+
 ## Next milestone
 
-Approvals in the GUI (over the existing owner API and `ActionGate`), then memory search over an approved vault
-folder and the remaining starter skills, then a scheduler that creates runs through the same `RunService`. The
+Run the slice against a live desktop, then
+memory search over an approved vault folder, then a scheduler that creates runs through the same `RunService`. A real
+connector replacing the fake adapter needs its own design review (ADR 0005). The
 Claude Agent SDK adapter waits for an `ANTHROPIC_API_KEY`; the SDK must not be used with a claude.ai login. Any skill
 with an external effect needs a design review before it is built.

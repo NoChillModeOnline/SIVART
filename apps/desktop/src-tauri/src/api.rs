@@ -163,10 +163,13 @@ impl Api {
         if !is_id(id) {
             return Err("invalid_id".into());
         }
+        Self::send(self.decide_request(id, approve), Self::SHORT).await.map(|_| ())
+    }
+
+    /// Cookie jar (client) plus CSRF header; never the bearer, which only `login` sends.
+    fn decide_request(&self, id: &str, approve: bool) -> RequestBuilder {
         let verb = if approve { "approve" } else { "deny" };
-        Self::send(self.req(Method::POST, &format!("/approvals/{id}/{verb}")), Self::SHORT)
-            .await
-            .map(|_| ())
+        self.req(Method::POST, &format!("/approvals/{id}/{verb}"))
     }
 
     /// Send one recording to the local speech-to-text route and return the words. The text is
@@ -308,6 +311,21 @@ mod tests {
         assert_eq!(run(&"a".repeat(MAX_SPEECH_CHARS + 1)), Err("invalid_input".to_string()));
         assert_eq!(run("hello"), Err("unreachable".to_string())); // valid text does reach the network
         assert_eq!(voice_reason(502), "tts_failed");
+    }
+
+    #[test]
+    fn decisions_carry_csrf_and_never_the_bearer() {
+        let api = Api::new("http://127.0.0.1:9").unwrap();
+        for approve in [true, false] {
+            let r = api.decide_request("3f2a-1", approve).build().unwrap();
+            assert_eq!(r.method(), Method::POST);
+            assert_eq!(r.headers().get(CSRF_HEADER).unwrap(), "1");
+            assert!(r.headers().get(header::AUTHORIZATION).is_none());
+            assert!(r.url().path().ends_with(if approve { "/approve" } else { "/deny" }));
+        }
+        // login is the only request that sends the bearer
+        let login = api.req(Method::POST, "/session").header(header::AUTHORIZATION, "Bearer t").build().unwrap();
+        assert!(login.headers().get(header::AUTHORIZATION).is_some());
     }
 
     #[test]

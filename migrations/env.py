@@ -10,9 +10,18 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from packages.core.db import metadata
 from packages.core.settings import get_settings
+from packages.orchestrator.db import (
+    receipts_table,
+    signals_table,
+    work_order_events_table,
+    work_order_steps_table,
+    work_orders_table,
+)
 from packages.policy.db import approvals_table, audit_log_table
 from packages.runs.db import artifacts_table, run_events_table, runs_table
+from packages.tools.fake_tasks import fake_tasks_table
 from packages.tools.notes import notes_table
+from packages.verification.db import verification_results_table
 
 config = context.config
 
@@ -27,6 +36,13 @@ REGISTERED_TABLES = (
     runs_table,
     run_events_table,
     artifacts_table,
+    signals_table,
+    work_orders_table,
+    work_order_steps_table,
+    work_order_events_table,
+    receipts_table,
+    verification_results_table,
+    fake_tasks_table,
 )
 target_metadata = metadata
 

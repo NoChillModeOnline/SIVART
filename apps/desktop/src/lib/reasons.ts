@@ -6,6 +6,9 @@ const REASONS: Record<string, string> = {
   child_failed: "a sub-agent it started did not finish",
   timeout: "the run took too long",
   cancelled: "cancelled",
+  unauthorized: "the session is not accepted",
+  unreachable: "the API is not answering",
+  bad_response: "the API sent something unexpected",
 };
 
 export function reasonText(code: string | null): string {

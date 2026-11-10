@@ -82,6 +82,12 @@ pub struct StateTransitionEvent {
     pub at: String,
 }
 
+/// Whether the pending-approvals poll works. `reason` is a reason code only (never a body); null = fine.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ApprovalsStateEvent {
+    pub reason: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct HealthEvent {
     pub state: &'static str,

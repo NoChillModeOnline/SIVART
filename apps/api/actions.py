@@ -4,6 +4,7 @@ Nothing here decides anything: the ActionGate authorizes, the Executor runs. Res
 echo arguments, and failures report an error type only.
 """
 
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Literal
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, SecretStr
 from apps.api.auth import owner_guard
 from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.responses import respond
+from apps.api.session import SessionSigner
 from packages.policy.executor import ExecutionStatus, Executor
 from packages.policy.gate import ActionGate, GateKind
 from packages.policy.models import AuthorizedAction
@@ -35,8 +37,17 @@ def build_actions_router(
     owner_token: SecretStr | None,
     failures: SlidingWindowLimiter | None = None,
     requests: SlidingWindowLimiter | None = None,
+    sessions: SessionSigner | None = None,
+    allowed_hosts: Sequence[str] = (),
+    is_work_order_approval: Callable[[UUID], Awaitable[bool]] | None = None,
 ) -> APIRouter:
-    guard = owner_guard(owner_token, failures=failures, requests=requests)
+    guard = owner_guard(
+        owner_token,
+        failures=failures,
+        requests=requests,
+        sessions=sessions,
+        allowed_hosts=allowed_hosts,
+    )
     router = APIRouter(tags=["actions"], dependencies=[Depends(guard)])
 
     async def run(action: AuthorizedAction) -> JSONResponse:
@@ -66,7 +77,16 @@ def build_actions_router(
 
     @router.post("/approvals/{request_id}/execute")
     async def execute_approved(request_id: UUID) -> JSONResponse:
-        """Run an approved request once, using the arguments stored (encrypted) with it."""
+        """Run an approved request once, using the arguments stored (encrypted) with it.
+
+        409 `work_order_approval`: an approval parked by a work order is spent only through
+        /workorders/{id}/execute, so the receipt and verification are never skipped.
+        """
+        if is_work_order_approval is not None and await is_work_order_approval(request_id):
+            refused = ActionResponse(
+                status="denied", reason="work_order_approval", request_id=request_id
+            )
+            return respond(409, refused)
         outcome = await gate.authorize_stored(request_id)
         if outcome.action is None:
             status_code = 404 if outcome.reason == "unknown_request" else 409

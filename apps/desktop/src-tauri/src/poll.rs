@@ -3,7 +3,7 @@
 
 use crate::api::Api;
 use crate::model::{
-    HealthEvent, McpServerStatusEvent, McpTool, PendingApproval, RunSummary, StateTransitionEvent, StdoutEvent,
+    ApprovalsStateEvent, HealthEvent, McpServerStatusEvent, McpTool, PendingApproval, RunSummary, StateTransitionEvent, StdoutEvent,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -106,12 +106,31 @@ pub fn pending_from(v: &Value) -> Option<PendingApproval> {
     })
 }
 
-/// Emits the full pending set whenever it changes, so approved or expired ones drop away.
+/// The pending set, or the reason code it could not be read. An error or a non-array answer must
+/// never look like "no approvals".
+pub fn pending_result(result: &Result<Value, String>) -> Result<Vec<PendingApproval>, String> {
+    match result {
+        Ok(Value::Array(items)) => Ok(items.iter().filter_map(pending_from).collect()),
+        Ok(_) => Err("bad_response".into()),
+        Err(reason) => Err(reason.clone()),
+    }
+}
+
+/// Emits the full pending set whenever it changes, so approved or expired ones drop away, and an
+/// `approval://state` event (reason code or null) whenever the poll starts or stops working.
 async fn poll_approvals(app: AppHandle, api: Arc<Api>) {
     let mut last: Option<Vec<PendingApproval>> = None;
+    let mut last_reason: Option<Option<String>> = None;
     loop {
-        if let Ok(Value::Array(items)) = api.get_json("/approvals?status=pending").await {
-            let pending: Vec<PendingApproval> = items.iter().filter_map(pending_from).collect();
+        let (pending, reason) = match pending_result(&api.get_json("/approvals?status=pending").await) {
+            Ok(p) => (Some(p), None),
+            Err(r) => (None, Some(r)),
+        };
+        if last_reason.as_ref() != Some(&reason) {
+            let _ = app.emit("approval://state", ApprovalsStateEvent { reason: reason.clone() });
+            last_reason = Some(reason);
+        }
+        if let Some(pending) = pending {
             if last.as_ref() != Some(&pending) {
                 let _ = app.emit("approval://pending", pending.clone());
                 last = Some(pending);
@@ -477,6 +496,17 @@ mod tests {
         assert_eq!(v["kind"], "status");
         assert!(parse_frame(": keepalive\n\n").is_none());
         assert!(parse_frame("data: not json\n\n").is_none());
+    }
+
+    #[test]
+    fn approvals_failure_is_a_reason_code_not_an_empty_list() {
+        assert_eq!(pending_result(&Ok(json!([]))), Ok(vec![]));
+        assert_eq!(pending_result(&Err("unauthorized".into())), Err("unauthorized".to_string()));
+        assert_eq!(pending_result(&Err("unreachable".into())), Err("unreachable".to_string()));
+        assert_eq!(pending_result(&Err("http_500".into())), Err("http_500".to_string()));
+        assert_eq!(pending_result(&Ok(json!({"detail": "secret body"}))), Err("bad_response".to_string()));
+        let ok = pending_result(&Ok(json!([{"id": "a", "tool": "t"}, {"tool": "malformed"}]))).unwrap();
+        assert_eq!(ok.len(), 1); // malformed items are skipped, as before
     }
 
     #[test]

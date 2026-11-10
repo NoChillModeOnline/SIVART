@@ -85,6 +85,9 @@ export const isPendingApproval: Guard<PendingApproval> = (x): x is PendingApprov
 export const isHealthEvent: Guard<{ state: string }> = (x): x is { state: string } =>
   isRecord(x) && isString(x.state);
 
+export const isApprovalsState: Guard<{ reason: string | null }> = (x): x is { reason: string | null } =>
+  isRecord(x) && isStringOrNull(x.reason);
+
 export const isEnvStatus: Guard<EnvStatus> = (x): x is EnvStatus =>
   isRecord(x) && isBoolean(x.found) && isBoolean(x.has_token) && isStringOrNull(x.path);
 

@@ -15,6 +15,8 @@ hashed. Nothing here can act outside this machine.
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
 | Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
 | Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the no-model fallback | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
+| Phase 1: work orders (signal, plan, approval, execute, receipt, verify, manual reconcile), `/signals` and `/workorders` routes | Backend implemented; unit and Postgres integration tests pass (`make test` 1132 passed, 1 skipped, 96.74% coverage, before a last small backend change). Not yet run against a live GUI/desktop. Uncommitted | Only a FAKE adapter (`fake.tasks.create`); no real connector | Sweeper for stuck work orders, resume of `blocked`, more types and steps |
+| Web Approvals page; cookie auth on `/approvals`, `/actions`, `/workorders` | Implemented in the working tree, unit-tested; Approvals unit-tested | | Command and Workflows pages implemented (web vitest 41, e2e 18, reported by the web agent, not re-verified) |
 | Scheduler | | | Phase 3 |
 | Memory / Obsidian search | | | Phase 2 |
 | Voice, Codex, connectors | | | Phase 4 |
@@ -43,6 +45,36 @@ busy with the parent. What may spawn is decided by code: the parent's manifest l
 approval cannot be a child. The parent's events show `child_started` and `child_finished`; a failed or cancelled
 child raises `ChildRunFailed` (handle it to degrade, or the parent fails with `child_failed`). Cancelling or timing
 out a parent ends its running child as `cancelled`. See `docs/adr/0004-sub-agents.md`.
+
+## Work orders (Phase 1 backend)
+
+Routes (all owner-guarded, bearer or session cookie with CSRF on writes; `apps/api/workorders.py`): `POST /signals`
+(201 new, 200 duplicate), `GET /workorders` (`status`, `limit` up to 100), `GET /workorders/{id}`,
+`POST /workorders/{id}/execute`, `/cancel`, `/reconcile`. Approving goes through the existing
+`POST /approvals/{id}/approve`; `execute` then runs the approved step once and verifies it. They share the GUI
+request budget (240 a minute). The router receives the orchestration service only, built in `apps/api/main.py`
+(`_mount_owner_api`); the model has no part in it: the planner is code (`packages/orchestrator/planner.py`).
+
+- States and transitions: `workflow-states.md` section 3 (table copied from `packages/orchestrator/transitions.py`,
+  mirrored by a trigger in migration 0011).
+- Tables: `signals`, `work_orders`, `work_order_steps`, `work_order_events` (append-only), `receipts`,
+  `verification_results`, `fake_tasks` (demo only). `sivart_app` can update only a work order's lifecycle columns and
+  delete nothing (`tests/integration/test_db_privileges.py`).
+- Reason codes shown by the API: `unsupported_request`, `empty_title`, `title_too_long`, `empty_signal`,
+  `signal_too_long`, `dedupe_key_too_long`, `dedupe_conflict`, `work_order_approval` (from
+  `POST /approvals/{id}/execute`), `approval_consumed`, `returned_before_run`, `gate_error`, `approval_denied`, `approval_expired`, `approval_pending`,
+  `approval_spent`, `not_awaiting_approval`, `unknown_approval`, `unknown_work_order`, `unknown_verifier`,
+  `not_cancellable`, `not_reconcilable`, `too_recent`, `conflict`, `interrupted`, `reconciling`,
+  `cancelled_by_owner`, `cancelled_after_effect`, `task_missing`, `title_mismatch`, `verified`.
+- **The adapter is fake.** `fake.tasks.create` is an external-effect tool by tier, so it always needs approval, but it
+  only writes a row to a local table. It is registered in the owner API only, not in the `/propose` registry.
+- Signal text is capped at 2000 characters after normalization (422 `signal_too_long`; a coarse 8000 bound applies
+  before). A reused `dedupe_key` with different text is 409 `dedupe_conflict`. Reconcile works on `running`, `ready`
+  and `verifying` only after a 10 minute lease (else 409 `too_recent`). A work-order approval cannot be spent via
+  `POST /approvals/{id}/execute` (409 `work_order_approval`).
+- Limits: one type (`create_task`), one step; no sweeper (reconcile is a manual call); the executor has no handler
+  timeout, so the lease is not tied to one; the generic `/actions` route still exists for non-work-order approvals;
+  dedupe is the same UTC day plus case-folded text; no new environment variables were added. See ADR 0005 and `threat-model.md` (T14 onward).
 
 ## Security model
 
