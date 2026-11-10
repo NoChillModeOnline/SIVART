@@ -1,90 +1,10 @@
 # AGENTS.md
 
-Project guidance for Codex in SIVART, an approval-gated personal AI chief of staff.
-Read `README.md` for setup and commands. This file mirrors `CLAUDE.md`: change both together.
+Guidance for Codex and other agent tools in SIVART. The rules are the same for every agent, so they live in one place:
 
-## Non-negotiable rules
+- Follow `CLAUDE.md` (non-negotiable rules, layout, checks to run before finishing).
+- Use `ARCHITECTURE.md` for the system map and `README.md` for setup and commands.
 
-- Preserve typed interfaces: full annotations, Pydantic models at boundaries, pyright strict stays green.
-- Never bypass the policy or approval layer. Every external side effect goes through it.
-- Never execute an external side effect directly from model output. Model output is a proposal; deterministic
-  application code decides and acts.
-- Keep authorization in deterministic application code, never in prompts or model judgment.
-- Write tools must be idempotent (idempotency keys, safe retries).
-- Redact secrets from logs (`packages/observability/logging.py`); never log or print credentials, tokens or keys.
-- All database changes go through Alembic migrations; no ad-hoc DDL outside `scripts/db-init`.
-- Every tool and every policy decision gets tests, including the denial paths.
-- Do not introduce unrestricted shell or browser access, and do not add them as tools.
-- Do not add dependencies without a stated justification; run `make audit` after changes to `uv.lock`.
-- Never commit secrets. `.env*` stays git-ignored except `.env.example`.
-
-## Before marking work complete
-
-```bash
-make lint && make typecheck && make test && make secrets
-```
-
-All four must pass, and say so only if they actually ran. Follow TDD: failing test first, then implementation.
-
-## Layout
-
-- `apps/` runnable services (`api`, `worker`, `discord_bot`, `web`); `packages/` shared libraries. See
-  `docs/sivart-os.md` for the GUI, skills and runs, and `docs/adr/` for why they differ from the original brief.
-- `packages/core` settings and health checks; `packages/observability` logging and tracing.
-- `packages/tools` tool registry and call validation; `packages/policy` engine, approvals, `ActionGate`,
-  Postgres stores. Only `ActionGate` may produce an `AuthorizedAction`; executors must accept nothing else.
-- New tools: declare a risk tier, forbid extra argument fields, give write tools an idempotency key, add tests
-  for the allow, deny and approval paths. External effects can never be allowlisted.
-- Tool handlers run only through `packages.policy.executor.Executor`, which verifies the gate's seal and runs each
-  action once. Never call a handler directly, build an `AuthorizedAction` by hand, or share an `ActionSealer`
-  outside the gate/executor pair. Write handlers must be idempotent on the key (see `packages/tools/notes.py`).
-- Never log or return handler exception messages or tool arguments; report the exception type only.
-  `sealed_arguments` is ciphertext for the gate alone and must never be serialized.
-- Table changes: edit `packages/policy/db.py` and add an Alembic revision (`make migrate`);
-  `test_models_match_migrations` fails on drift. `audit_log` is append-only; never work around its triggers.
-- Database roles: the app connects as `sivart_app` (`DATABASE_URL`); only Alembic uses the owner
-  (`MIGRATION_DATABASE_URL`). Each migration must grant `sivart_app` exactly what new tables need; never grant
-  DELETE, TRUNCATE or ownership, and add the denied statements to `tests/integration/test_db_privileges.py`.
-- Model proposers (`packages/models`, route in `apps/api/propose.py`): a model's reply is untrusted text that may
-  become a `Proposal`, never an action. `build_propose_router` takes the registry only; never give it the gate,
-  executor or a handler. Idempotency keys come from `derive_key` in code; never offer one to the model in a tool
-  schema or accept one in arguments. A new backend must reuse `wire_names` and `proposal_for`, return a reason
-  code on every failure, and never log or return prompts, arguments or upstream error text. Add it to the
-  `BACKENDS` table in `tests/evals/test_proposer_adversarial.py` so it faces the same hostile replies.
-- Every owner route is guarded by `owner_guard` with the shared limiters from `build_limits()` in
-  `apps/api/main.py` (failed-auth lockout plus a request budget). A new owner router must take `failures` and
-  `requests` and pass them to `owner_guard`, and `create_app` must wire it; test the 429 path.
-- Skills (`packages/skills`) and runs (`packages/runs`, `packages/runtime`): a skill is registered explicitly in
-  code with a `SkillManifest` (input model forbids extras; external effects require approval). Only `RunService`
-  executes skills, and only the worker (`apps.worker.main --serve`) calls it; the API starts, watches and cancels
-  runs. Only one worker may run: it takes a Postgres advisory lock before recovering orphans, which fail every
-  started run. Skills read only through `resolve_within` and `collect_facts` (which also checks the git directory is
-  inside the approved roots); never run a shell, and route any write or send
-  through `ActionGate`. Model output reaches a run only as `summary` text and `model`-tagged events; give the model no
-  tools. Record failures as a reason code plus exception type, never messages, paths or prompts. The collector
-  refuses repos whose local git config can name a program; widen its allowlist only with a test that the key is inert.
-  Sub-agents (`docs/adr/0004-sub-agents.md`): a skill starts another only through `ctx.spawn`, which `RunService` runs
-  inline as a child run (`parent_run_id`); what may spawn is code (the parent manifest's `spawns`, depth one, at most
-  `MAX_CHILDREN_PER_RUN`, never a skill that needs approval). A child is never queued for the worker and
-  `claim_next` never takes one; `parent_run_id` is insert-only for `sivart_app`.
-- GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
-  tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
-  `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from
-  `scripts/e2e_stack.py`; never point it at dev data). Add a spec for each new screen or security behavior.
-- Desktop (`apps/desktop`, see `docs/sivart-desktop.md`): the Rust side is a thin client of the owner API. It never
-  spawns processes, runs a shell or writes project files; `apply_file_patch` stays refused. Keep error strings as
-  reason codes, never response bodies. The Rust side may read `OWNER_API_TOKEN` from `.env` to sign in (the token never
-  reaches the web view, a log or a return value) plus the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS`,
-  `REPO_ROOTS` and `SIVART_CONTEXT_FILES`; no other `.env` key is read, and the last non-empty value of a key wins
-  (as in the API). Check with `npm run typecheck`, `npm test`, `cargo test`.
-- Evals: `tests/evals/test_proposer_adversarial.py` is deterministic and runs in CI. `make evals` runs the live
-  local-model eval (needs Ollama; opt-in via `RUN_LIVE_EVALS=1`, never in CI). Rerun it after changing the system
-  prompt, the tool descriptions or the model, and add a case for every real failure you find.
-- `tests/{unit,integration,contract,security,evals}`; `migrations/` for Alembic; `scripts/` for dev helpers.
-
-## Environment notes
-
-- Python 3.12 via uv. Managed Pythons live in `~/.local/share/uv-python` (`UV_PYTHON_INSTALL_DIR`, set by the Makefile).
-- PostgreSQL (pgvector) runs only in Docker (`make services-up`); do not install it natively.
-- Ollama is optional local inference. Do not pull models without being asked.
-- Do not read or print `.env`.
+Short version: model output is a proposal, never an action. Every external side effect goes through the policy
+and approval layer (`ActionGate`, then `Executor`). Never log secrets, never read or print `.env`, and run
+`make lint && make typecheck && make test && make secrets` before calling work complete.
