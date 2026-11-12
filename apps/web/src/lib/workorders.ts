@@ -64,7 +64,7 @@ export function canReconcile(status: WorkOrderStatus): boolean {
 }
 
 export function canCancel(status: WorkOrderStatus): boolean {
-  return ["captured", "planned", "awaiting_approval", "ready"].includes(status);
+  return ["captured", "planned", "awaiting_approval", "ready", "blocked"].includes(status);
 }
 
 /** Display text for a history detail value; always rendered as a text node. */

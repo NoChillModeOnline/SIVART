@@ -1,4 +1,9 @@
-"""The work-order state machine. Migration 0011 mirrors this table in a database trigger."""
+"""The work-order state machine. Migration 0011 mirrors this table in a database trigger.
+
+The trigger stops illegal moves, not every path around approval: planned -> ready is allowed, so a
+hand-written UPDATE can reach `ready`, and with an inserted passed verification, `completed`, with
+no side effect run. Running a tool still needs the ActionGate and Executor.
+"""
 
 from packages.orchestrator.models import WorkOrderStatus as S
 

@@ -13,7 +13,7 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from apps.api.actions import build_actions_router
+from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
@@ -182,7 +182,7 @@ def _mount_owner_api(
             requests=limits.owner_requests,
             sessions=signer,
             allowed_hosts=settings.allowed_host_list,
-            is_work_order_approval=work_orders.approval_is_linked,
+            is_work_order_approval=work_order_approval_check(work_orders, store),
         )
     )
     service = OrchestratorService(

@@ -277,5 +277,5 @@ function Detail({ id }: { id: string }) {
 
 export function Workflows() {
   const { id } = useParams();
-  return id ? <Detail id={id} /> : <List />;
+  return id ? <Detail key={id} id={id} /> : <List />;
 }

@@ -15,8 +15,8 @@ hashed. Nothing here can act outside this machine.
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
 | Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
 | Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the no-model fallback | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
-| Phase 1: work orders (signal, plan, approval, execute, receipt, verify, manual reconcile), `/signals` and `/workorders` routes | Backend implemented; unit and Postgres integration tests pass (`make test` 1132 passed, 1 skipped, 96.74% coverage, before a last small backend change). Not yet run against a live GUI/desktop. Uncommitted | Only a FAKE adapter (`fake.tasks.create`); no real connector | Sweeper for stuck work orders, resume of `blocked`, more types and steps |
-| Web Approvals page; cookie auth on `/approvals`, `/actions`, `/workorders` | Implemented in the working tree, unit-tested; Approvals unit-tested | | Command and Workflows pages implemented (web vitest 41, e2e 18, reported by the web agent, not re-verified) |
+| Phase 1: work orders (signal, plan, approval, execute, receipt, verify, manual reconcile), `/signals` and `/workorders` routes | Backend implemented; unit and Postgres integration tests pass (`make test` 1132 passed, 1 skipped, 96.74% coverage, before a last small backend change). Not yet run against a live GUI/desktop. In PR #27 | Only a FAKE adapter (`fake.tasks.create`); no real connector | Sweeper for stuck work orders, resume of `blocked`, more types and steps |
+| Web Approvals page; cookie auth on `/approvals`, `/actions`, `/workorders` | Implemented in PR #27, unit-tested. Command and Workflows pages implemented; `e2e/workflows.spec.ts` (which approves through the Approvals page) was not run locally (no Docker/Postgres), CI runs it | | |
 | Scheduler | | | Phase 3 |
 | Memory / Obsidian search | | | Phase 2 |
 | Voice, Codex, connectors | | | Phase 4 |

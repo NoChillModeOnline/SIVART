@@ -62,6 +62,19 @@ describe("approval helpers", () => {
     expect(mergeRows([], { [decided.id]: decided }, "pending")).toEqual([decided]);
     expect(mergeRows([], { [decided.id]: decided }, "decided")).toEqual([]);
   });
+
+  it("drops non-pending server rows from the pending tab", () => {
+    const stale = req({ status: "approved" });
+    expect(mergeRows([stale], {}, "pending")).toEqual([]);
+    expect(mergeRows([req()], {}, "pending")).toHaveLength(1);
+  });
+
+  it("says nothing has run on an approved row", async () => {
+    vi.spyOn(api, "approvals").mockResolvedValue([req({ status: "approved", decided_at: FUTURE })]);
+    render(<Approvals />);
+    fireEvent.click(screen.getByRole("tab", { name: "Decided" }));
+    expect(await screen.findByText(/Approved\. Nothing has run yet/)).toBeTruthy();
+  });
 });
 
 describe("Approvals page", () => {

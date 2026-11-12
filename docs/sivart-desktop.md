@@ -74,7 +74,8 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 - The project's `origin` remote is read from the repo config as text (no git process, no network), reduced to
   a credential-free https URL, and shown with a Copy button. It is never rendered as a link.
 
-- Approval bypass exists only for low-risk kinds; medium and critical always prompt, at any autonomy level.
+- There is no approval bypass: the trust/bypass switch was removed (see "Approvals sign-in fix and honesty pass"
+  below). Every approval is decided by the owner through the API.
 - `Ctrl/Cmd+K` opens the palette. Double `Esc` (within 400 ms) halts all runs. The UI flips to halted
   first, then tells the backend; if the backend is unreachable the top bar says so.
 - Tray menu: Show, Halt all agents, Quit. Global shortcut `Ctrl/Cmd+Shift+Space` shows the window.

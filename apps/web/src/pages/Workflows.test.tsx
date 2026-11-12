@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../lib/api";
 import { reasonText } from "../lib/reasons";
 import type { WorkOrderDetail } from "../lib/types";
-import { DEMO_NOTICE, STATUSES, canExecute, canReconcile, isStale, statusLabel, statusTone } from "../lib/workorders";
+import { DEMO_NOTICE, STATUSES, canCancel, canExecute, canReconcile, isStale, statusLabel, statusTone } from "../lib/workorders";
 import { Command } from "./Command";
 import { Workflows } from "./Workflows";
 
@@ -104,6 +104,8 @@ describe("work order helpers", () => {
   });
 
   it("allows execute only for an approved approval on an awaiting order", () => {
+    expect(canCancel("blocked")).toBe(true);
+    expect(canCancel("completed")).toBe(false);
     expect(canExecute(order())).toBe(false);
     expect(canExecute(order({ approval: { request_id: "x", status: "approved", expires_at: FUTURE } }))).toBe(
       true,

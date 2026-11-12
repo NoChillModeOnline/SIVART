@@ -14,7 +14,9 @@ The application role may read and insert everywhere, but:
   `approval_request_id` change only from NULL.
 - A trigger allows exactly the status transitions of packages/orchestrator/transitions.py, and
   only `captured` as the initial state, so a bug or a hand-written UPDATE cannot revive a
-  finished work order or skip approval.
+  finished work order. It does not force approval: the allowed (planned, ready) pair lets a
+  direct UPDATE reach `ready`, and with an inserted passed verification, `completed`, with no
+  side effect run. Running a tool still needs the ActionGate and Executor.
 - `work_order_events` is append-only, enforced by triggers like `run_events`.
 - Steps, receipts, verification results and signals are immutable; so is `fake_tasks`.
 Nothing here is deletable by the application role.

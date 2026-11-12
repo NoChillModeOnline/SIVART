@@ -134,6 +134,11 @@ function ApprovalRow({
             </div>
           </div>
         )}
+        {item.status === "approved" && (
+          <p className="mt-3 text-sm">
+            Approved. Nothing has run yet: press Execute (on its work order, if it belongs to one).
+          </p>
+        )}
         {error && (
           <p role="alert" className="mt-2 text-bad">
             {error}
@@ -149,7 +154,7 @@ export function Approvals() {
   // Decisions made here stay visible with the status the API returned, even after polling drops them.
   const [local, setLocal] = useState<Record<string, ApprovalRequest>>({});
   const now = useNow();
-  const list = usePoll(() => api.approvals(tab === "pending" ? "pending" : undefined), 3000);
+  const list = usePoll(() => api.approvals(tab === "pending" ? "pending" : undefined), 5000);
   const reload = list.reload;
   useEffect(() => {
     reload();

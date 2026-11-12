@@ -34,6 +34,10 @@ class WorkOrderStore(Protocol):
         """True if any work order parked this approval request."""
         ...
 
+    async def has_step(self, tool: str, idempotency_key: str) -> bool:
+        """True if any work order planned a step with this tool and key (stored before the gate)."""
+        ...
+
     async def list_recent(
         self, limit: int, status: WorkOrderStatus | None = None
     ) -> list[WorkOrder]: ...

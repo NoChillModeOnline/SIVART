@@ -86,6 +86,14 @@ class InMemoryWorkOrderStore:
         await asyncio.sleep(0)
         return any(o.approval_request_id == approval_request_id for o in self._orders.values())
 
+    async def has_step(self, tool: str, idempotency_key: str) -> bool:
+        await asyncio.sleep(0)
+        return any(
+            s.tool == tool and s.idempotency_key == idempotency_key
+            for steps in self._steps.values()
+            for s in steps
+        )
+
     async def list_recent(
         self, limit: int, status: WorkOrderStatus | None = None
     ) -> list[WorkOrder]:

@@ -1,7 +1,7 @@
 # Implementation status
 
-Status: 2026-11-10, worktree `ollama-model-roles` at `db79cd1` plus uncommitted working-tree edits (Phase 1 backend,
-approvals cookie auth, web Approvals page, desktop honesty pass). This is a development-stage, single-owner, localhost system. It is not production-ready and nothing here
+Status: 2026-11-12, branch `worktree-ollama-model-roles` (PR #27: Phase 1 backend, approvals cookie auth, web
+Approvals, Command and Workflows pages, desktop honesty pass). This is a development-stage, single-owner, localhost system. It is not production-ready and nothing here
 claims otherwise.
 
 Vocabulary: **implemented** (code exists), **verified** (a test or live run passed, date given),
@@ -9,16 +9,18 @@ Vocabulary: **implemented** (code exists), **verified** (a test or live run pass
 repo), **blocked** (must not be enabled yet), **deferred** (decided for later). "Implemented" never implies
 "verified".
 
-## Verified after the Phase 1 backend (working tree, 2026-11-10)
+## Verified after the Phase 1 backend (2026-11-10)
 
 | Check | Result |
 |---|---|
 | `make test` | **1132 passed, 1 skipped**, coverage 96.74% (run before a last small backend change); lint, typecheck and secrets exit 0 |
 | `make typecheck` | clean |
 
-Reported by the backend session; web, desktop, cargo, e2e, lint, secrets and audit were **not** rerun after the
-backend, Approvals page or desktop edits. **Not run at all:** `cargo audit`; CI on GitHub. Web vitest 41 and e2e 18 (including Command and Workflows) are reported by the web agent and not re-verified. The Command and Workflows
-pages were still being written when this was updated.
+The `make test` figures were reported by the backend session; cargo, lint, secrets and audit were not rerun for this
+PR's later edits. **Not run locally:** `npm run e2e` (including `e2e/workflows.spec.ts`, which approves through the
+Approvals page) because Docker/Postgres were unavailable; the SQL tests and e2e run only in CI. **Not run at all:**
+`cargo audit`; a live desktop run; live Ollama; `pg_dump`/`pg_restore`. Web vitest, typecheck and build were rerun for
+the review fixes (see the PR).
 
 ## Verified baseline before Phase 1 (2026-11-10, `db79cd1`)
 
@@ -36,7 +38,7 @@ pages were still being written when this was updated.
 **Not run:** `cargo audit`; the GitHub CI workflow (`.github/workflows/ci.yml` has never run on GitHub, README
 Current limitations). Two first-run failures were environmental and passed on rerun; the e2e cause is unknown, so
 treat e2e as flaky until it passes repeatedly. Source: the plan's "Verification of this report"; re-run before
-relying on it after any change. The working-tree edits to `apps/api/{actions,approvals,main}.py`,
+relying on it after any change. The edits in PR #27 to `apps/api/{actions,approvals,main}.py`,
 `tests/unit/test_approvals_session.py` and everything under `packages/orchestrator` and `packages/verification` post-date
 this baseline; the section above covers only `make test` and `make typecheck` for them.
 
@@ -50,9 +52,9 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Policy engine, ActionGate, Executor | implemented, verified | `packages/policy/engine.py:52`, `gate.py:92,112,155`, `executor.py:67`; `tests/security/test_action_gate.py`, `test_executor.py` | Any change to fingerprint binding (provider, account, target) is a safety-boundary change: owner review |
 | Approval state machine + DB trigger | implemented, verified (Postgres tests) | `approvals.py:14`, migration `0008` :43-72 | Same as above |
 | Approval API (bearer) | implemented, verified | `apps/api/approvals.py` | n/a |
-| Approval API (cookie session) | implemented in working tree, uncommitted; unit tests pass | `apps/api/approvals.py`, `actions.py`, `main.py` diffs; `tests/unit/test_approvals_session.py` (cookie, CSRF, forged, foreign Host, signed-out, budget). At HEAD the router is bearer-only. No e2e spec, no live desktop run | Commit; owner review of auth change; e2e spec |
-| Approval GUI (web) | in working tree, uncommitted | `apps/web/src/pages/Approvals.tsx` (+ test, `lib/approvals.ts`); `nav.ts` diff adds an Approvals entry. Not covered by the baseline; no e2e spec for approvals | Run web typecheck/test/build/e2e, then commit |
-| Work orders, signals, deterministic planner, receipts, verifier, manual reconciliation | implemented (unit/integration tests pass; not yet run against a live desktop) | `packages/orchestrator/{transitions,service,planner,intake,sql}.py`, `packages/verification/create_task.py`, migration `0011` (trigger mirrors the transition table), routes `apps/api/workorders.py`; tests `tests/unit/test_orchestrator.py`, `test_workorders_api.py`, `tests/integration/test_work_orders_postgres.py`. One type (`create_task`), one step. Uncommitted | Owner review of migration `0011` and the working tree, then commit; live GUI run |
+| Approval API (cookie session) | implemented in PR #27; unit tests pass | `apps/api/approvals.py`, `actions.py`, `main.py`; `tests/unit/test_approvals_session.py` (cookie, CSRF, forged, foreign Host, signed-out, budget). Before this PR the router was bearer-only. No live desktop run | Owner review of auth change; live desktop run |
+| Approval GUI (web) | implemented in PR #27; web unit tests pass | `apps/web/src/pages/Approvals.tsx` (+ test, `lib/approvals.ts`); `nav.ts` adds an Approvals entry. `e2e/workflows.spec.ts` approves through this page but was not run locally (no Docker/Postgres); CI runs it | Confirm the CI e2e run is green |
+| Work orders, signals, deterministic planner, receipts, verifier, manual reconciliation | implemented (unit/integration tests pass; not yet run against a live desktop) | `packages/orchestrator/{transitions,service,planner,intake,sql}.py`, `packages/verification/create_task.py`, migration `0011` (trigger mirrors the transition table), routes `apps/api/workorders.py`; tests `tests/unit/test_orchestrator.py`, `test_workorders_api.py`, `tests/integration/test_work_orders_postgres.py`. One type (`create_task`), one step. | Owner review of migration `0011`; live GUI run |
 | Sweeper / automatic recovery of stuck work orders | not built | Nothing moves stuck orders automatically; `POST /workorders/{id}/reconcile` is a manual call, allowed for `running`, `ready` and `verifying` only after the 10 minute lease (`DEFAULT_RUNNING_LEASE`, `service.reconcile`). The executor has no handler timeout, so the lease is not tied to one | Design review; a handler timeout |
 | Work-order dedupe | implemented, coarse | Same UTC day plus case-folded text, or explicit `dedupe_key` (`intake.py`; a reused key with different text is 409 `dedupe_conflict`) | Owner decides if too coarse |
 | Runs and skills | implemented, verified | `packages/runs/`, `packages/skills/`; one read-only skill `project-status`; run states in `workflow-states.md` | A skill with an external effect needs design review and `ActionGate` wiring |
@@ -66,9 +68,9 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Connectors: calendar (Outlook, read-only), email, issues | disconnected / proposed | `packages/integrations/` empty; no app credentials | Own app registration and OAuth; read-only first; every write via `ActionGate` |
 | Connector: Discord bot | disconnected (stub) | `apps/discord_bot/main.py:13,21` exits without token; gateway not built | Token plus design review |
 | GUI: Overview, Skills, Runs | implemented, verified (unit + e2e) | `apps/web/src/App.tsx`, `nav.ts` (HEAD) | n/a |
-| GUI: Command, Workflows | implemented; web vitest 41 and e2e 18 passing, as reported by the web agent (not re-run by this doc's author) | The API they call: `apps/api/workorders.py`; I did not read the page code | Re-verify, then live desktop run |
+| GUI: Command, Workflows | implemented; web unit tests pass; e2e specs exist (`e2e/workflows.spec.ts`) but were not run locally (no Docker/Postgres), CI runs them | `apps/web/src/pages/Command.tsx`, `Workflows.tsx`; the API they call: `apps/api/workorders.py` | Confirm CI e2e, then live desktop run |
 | GUI: Memory, Calendar, Integrations, Operations | proposed / deferred | `nav.ts` marks Memory, Projects, Automations, Research, Content, Settings "deferred"; Calendar, Integrations and Operations have no entry. (The "9 surfaces" list is from the plan; this repo does not contain it, so the mapping is the plan's.) | One screen per phase, each with a spec |
-| Desktop (Tauri) | implemented, verified (214 TS + 45 Rust tests at the baseline); live approvals path unverified | `docs/sivart-desktop.md` (section "Approvals sign-in fix and honesty pass (2026-11-10)": approvals-unavailable indicator, dead trust/bypass switch removed, "autonomy is UI only" label); `api.rs:84,169`. Those edits are in the working tree and post-date the baseline | Confirm `/approvals` works with the cookie against a live API once the auth change is committed |
+| Desktop (Tauri) | implemented, verified (214 TS + 45 Rust tests at the baseline); live approvals path unverified | `docs/sivart-desktop.md` (section "Approvals sign-in fix and honesty pass (2026-11-10)": approvals-unavailable indicator, dead trust/bypass switch removed, "autonomy is UI only" label); `api.rs:84,169`. Those edits are in PR #27 and post-date the baseline | Confirm `/approvals` works with the cookie against a live API (not done) |
 | Voice (faster-whisper STT, Chatterbox/Windows TTS) | implemented; on-demand start/stop unverified | `packages/voice/`, `apps/api/voice.py` | n/a |
 | Observability | implemented (redacting logs); OpenTelemetry off by default | `packages/observability/logging.py:52`; `tests/security/test_log_redaction.py` | n/a |
 | Security controls | implemented, verified; gaps in `threat-model.md` | `apps/api/auth.py:36`, `ratelimit.py`, `session.py`; DB roles `tests/integration/test_db_privileges.py` | Process-local limits and replay state stay a known limit |
@@ -81,6 +83,6 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 ## Reading this table
 
 - A `proposed` row means a design exists in the plan, not in the repo. Check `git status` and the paths before
-  trusting any row; another session is editing the tree.
+  trusting any row.
 - The Postgres-backed tests (`tests/integration`, many security tests) need `make services-up`; without it the suite
   skips them and a green run proves less.

@@ -91,9 +91,9 @@ Work orders (`workflow-states.md` section 3) have a reconcile route. Nothing swe
 look for them yourself:
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/workorders?status=running'
-curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/workorders?status=needs_reconciliation'
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/reconcile
+curl -H "Authorization: Bearer $TOKEN" '127.0.0.1:8000/workorders?status=running'
+curl -H "Authorization: Bearer $TOKEN" '127.0.0.1:8000/workorders?status=needs_reconciliation'
+curl -X POST -H "Authorization: Bearer $TOKEN" 127.0.0.1:8000/workorders/<id>/reconcile
 ```
 
 - `running`, `ready`, `verifying` or `needs_reconciliation` after a crash: call `reconcile`. For the first three it

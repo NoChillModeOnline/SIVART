@@ -4,17 +4,20 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
 
-from apps.api.actions import build_actions_router
+from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.session import CSRF_HEADER, SESSION_COOKIE, SessionSigner
 from apps.api.workorders import build_workorders_router
+from packages.orchestrator.memory import InMemoryWorkOrderStore
+from packages.orchestrator.models import WorkOrder, WorkOrderStatus
+from packages.tools.calls import ToolCall
 from tests.unit.test_orchestrator import OWNER, World, build_world
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
@@ -336,3 +339,74 @@ async def test_the_generic_execute_route_refuses_a_work_order_approval() -> None
         spent = await client.post(f"/approvals/{other_id}/execute", headers=AUTH)
         assert spent.status_code == 409
         assert len(w.handler_calls) == 1
+
+
+class LinkLostStore(InMemoryWorkOrderStore):
+    """Dies after the gate parked the approval, before the order was linked to it."""
+
+    async def transition(self, work_order_id: UUID, **kwargs: Any) -> WorkOrder | None:
+        if kwargs["to"] is WorkOrderStatus.AWAITING_APPROVAL:
+            raise RuntimeError("process died")
+        return await super().transition(work_order_id, **kwargs)
+
+
+def _actions_app(w: World) -> FastAPI:
+    app = FastAPI()
+    app.include_router(
+        build_actions_router(
+            gate=w.gate,
+            executor=w.executor,
+            owner_id=OWNER,
+            owner_token=SecretStr(TOKEN),
+            allowed_hosts=("test",),
+            is_work_order_approval=work_order_approval_check(w.store, w.approvals),
+        )
+    )
+    return app
+
+
+async def test_the_generic_execute_route_refuses_an_approval_whose_link_was_never_written() -> None:
+    w = build_world(store=LinkLostStore())
+    with pytest.raises(RuntimeError):
+        await w.service.submit_signal(ADD["text"])
+    (request,) = w.approvals.requests.values()
+    assert await w.store.approval_is_linked(request.id) is False
+    await w.gate.decide(request.id, approver=OWNER, approve=True)
+
+    transport = httpx.ASGITransport(app=_actions_app(w))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        refused = await client.post(f"/approvals/{request.id}/execute", headers=AUTH)
+        unknown = await client.post(f"/approvals/{uuid4()}/execute", headers=AUTH)
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "work_order_approval")
+    assert unknown.status_code == 404
+    assert w.handler_calls == []
+    assert len(w.tasks.rows) == 0
+
+
+async def test_an_approval_with_another_key_still_executes_through_the_generic_route() -> None:
+    w = build_world()
+    await w.service.submit_signal(ADD["text"])
+    call = ToolCall(
+        tool="fake.tasks.create", arguments={"title": "other"}, idempotency_key="not-a-step-key"
+    )
+    outcome = await w.gate.submit(call, requested_by=OWNER)
+    assert outcome.request is not None
+    await w.gate.decide(outcome.request.id, approver=OWNER, approve=True)
+
+    transport = httpx.ASGITransport(app=_actions_app(w))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        done = await client.post(f"/approvals/{outcome.request.id}/execute", headers=AUTH)
+
+    # The test gate has no argument cipher, so the gate itself refuses; what matters is that
+    # the work-order guard did not (it would say `work_order_approval`).
+    assert done.json()["reason"] == "arguments_unavailable"
+
+
+async def test_memory_store_has_step_matches_tool_and_key() -> None:
+    w = build_world()
+    order, _ = await w.service.submit_signal(ADD["text"])
+    (step,) = await w.store.steps(order.id)
+    assert await w.store.has_step(step.tool, step.idempotency_key)
+    assert not await w.store.has_step(step.tool, "other")
+    assert not await w.store.has_step("notes.create", step.idempotency_key)

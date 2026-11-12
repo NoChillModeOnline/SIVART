@@ -58,6 +58,8 @@ const REASONS: Record<string, string> = {
   title_too_long: "The task title is too long (200 characters at most).",
   unknown_verifier: "No verifier is registered for this step.",
   unknown_run: "That run does not exist.",
+  "rate limit exceeded":
+    "Too many requests from this computer (other tabs or the desktop app share the limit). Wait a minute and try again.",
 };
 
 export function reasonText(code: string | null | undefined): string {

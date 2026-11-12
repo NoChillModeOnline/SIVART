@@ -354,6 +354,17 @@ async def test_crash_between_write_and_receipt_reconciles_by_read_back(
     assert statuses[-4:] == [S.RUNNING, S.NEEDS_RECONCILIATION, S.VERIFYING, S.COMPLETED]
 
 
+async def test_sql_has_step_matches_a_planned_step_by_tool_and_key(app_engine: AsyncEngine) -> None:
+    stack = build_stack(app_engine)
+    order, _ = await stack.service.submit_signal(f"add task: {uuid4().hex}")
+    key = await stack.key_of(order.id)
+    store = SqlWorkOrderStore(app_engine)
+
+    assert await store.has_step(FAKE_TASKS_CREATE.name, key)
+    assert not await store.has_step(FAKE_TASKS_CREATE.name, uuid4().hex)
+    assert not await store.has_step("notes.create", key)
+
+
 async def test_denied_approval_never_reaches_the_adapter(app_engine: AsyncEngine) -> None:
     stack = build_stack(app_engine)
     order, _ = await stack.service.submit_signal(f"add task: {uuid4().hex}")

@@ -80,11 +80,11 @@ export function Command() {
           )}
           {plan.status === "awaiting_approval" && (
             <Notice tone="warn">
-              Nothing has run. It is waiting for your approval on the{" "}
+              Nothing has run. Approve it on the{" "}
               <Link className="underline" to="/approvals">
                 Approvals
               </Link>{" "}
-              page.
+              page, then open the work order and press Execute.
             </Notice>
           )}
           <p className="mt-3">

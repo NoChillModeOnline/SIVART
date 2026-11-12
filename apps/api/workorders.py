@@ -3,7 +3,9 @@
 Nothing here decides anything: the planner picks the tool, the ActionGate authorizes, the Executor
 runs and a verifier reads the effect back (see packages.orchestrator.service). Responses never
 carry tool arguments, idempotency keys, sealed data or exception messages; failures are reason
-codes. Approving is done through the existing /approvals/{id}/approve route.
+codes. One intentional exception: `WorkOrderSummary.title` is the owner-typed title, the same
+string as the step's argument. It is limited to that field.
+Approving is done through the existing /approvals/{id}/approve route.
 """
 
 from collections.abc import Sequence
@@ -108,6 +110,7 @@ def _summary(order: WorkOrder) -> WorkOrderSummary:
         type=order.type,
         status=order.status,
         reason=order.reason,
+        # Intentional exception to "no tool arguments": the owner's own title text, nothing else.
         title=order.params.get("title"),
         approval_request_id=order.approval_request_id,
         created_at=order.created_at,

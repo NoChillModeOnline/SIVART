@@ -97,6 +97,14 @@ class SqlWorkOrderStore:
         async with self._engine.connect() as connection:
             return (await connection.execute(statement.limit(1))).first() is not None
 
+    async def has_step(self, tool: str, idempotency_key: str) -> bool:
+        steps = work_order_steps_table.c
+        statement = select(steps.id).where(
+            steps.tool == tool, steps.idempotency_key == idempotency_key
+        )
+        async with self._engine.connect() as connection:
+            return (await connection.execute(statement.limit(1))).first() is not None
+
     async def list_recent(
         self, limit: int, status: WorkOrderStatus | None = None
     ) -> list[WorkOrder]:

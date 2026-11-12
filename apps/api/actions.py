@@ -16,10 +16,29 @@ from apps.api.auth import owner_guard
 from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.responses import respond
 from apps.api.session import SessionSigner
+from packages.orchestrator.store import WorkOrderStore
 from packages.policy.executor import ExecutionStatus, Executor
 from packages.policy.gate import ActionGate, GateKind
-from packages.policy.models import AuthorizedAction
+from packages.policy.models import ApprovalStore, AuthorizedAction
 from packages.tools.calls import ToolCall
+
+
+def work_order_approval_check(
+    store: WorkOrderStore, approvals: ApprovalStore
+) -> Callable[[UUID], Awaitable[bool]]:
+    """An approval belongs to a work order if it is linked, or matches a planned step.
+
+    Steps are stored before the gate is called, so the step match covers a crash between
+    `gate.submit` and writing the link. An unknown approval id is not a work-order approval.
+    """
+
+    async def check(request_id: UUID) -> bool:
+        if await store.approval_is_linked(request_id):
+            return True
+        request = await approvals.get(request_id)
+        return request is not None and await store.has_step(request.tool, request.idempotency_key)
+
+    return check
 
 
 class ActionResponse(BaseModel):

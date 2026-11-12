@@ -45,7 +45,7 @@ export function mergeRows(
   tab: "pending" | "decided",
 ): ApprovalRequest[] {
   const shown = server
-    .filter((r) => tab === "pending" || r.status !== "pending")
+    .filter((r) => (tab === "pending" ? r.status === "pending" || r.id in local : r.status !== "pending"))
     .map((r) => local[r.id] ?? r);
   if (tab === "decided") return shown;
   const ids = new Set(shown.map((r) => r.id));
