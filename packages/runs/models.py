@@ -1,6 +1,7 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -19,6 +20,12 @@ class RunStatus(StrEnum):
 
 TERMINAL = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED})
 ACTIVE = frozenset({RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.CANCELLING})
+# Claimed by a worker: only these can finish. AWAITING_APPROVAL is deliberately not here.
+STARTED = frozenset({RunStatus.RUNNING, RunStatus.CANCELLING})
+# Where a cancel request moves a run. Stores apply it atomically (never read then write).
+CANCEL_TO: Mapping[RunStatus, RunStatus] = MappingProxyType(
+    {RunStatus.QUEUED: RunStatus.CANCELLED, RunStatus.RUNNING: RunStatus.CANCELLING}
+)
 
 
 class EventKind(StrEnum):
