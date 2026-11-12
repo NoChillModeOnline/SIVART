@@ -45,8 +45,6 @@ export function statusLabel(status: WorkOrderStatus): string {
 
 /** Statuses a person is not waiting on: if they stop changing, something is stuck. */
 const ACTIVE = new Set<WorkOrderStatus>(["captured", "planned", "ready", "running", "verifying"]);
-/** The API refuses reconcile (too_recent) until 10 minutes after the last change. */
-export const RECONCILE_LEASE_MS = 600_000;
 export const STALE_AFTER_MS = 120_000;
 
 export function isStale(status: WorkOrderStatus, updatedAt: string, now: number): boolean {

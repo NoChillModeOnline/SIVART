@@ -212,8 +212,8 @@ Changed:
   as `unavailable`. `src/layouts/TopBar.tsx` shows "Approvals unavailable (<reason>)" beside the pending button,
   using `reasonText` (`src/lib/reasons.ts` gained the three transport codes).
 - Trust/bypass: removed rather than relabelled (smaller). `trust`, `trustedKinds`, `canBypass` and the switch in
-  `src/components/hitl/ApprovalModal.tsx` are gone. The `@radix-ui/react-switch` dependency is now unused; it was not
-  removed here.
+  `src/components/hitl/ApprovalModal.tsx` are gone. The `@radix-ui/react-switch` dependency, which only the switch used,
+  was removed too.
 - Autonomy: kept, labelled "Autonomy level (UI only, not enforced)" with a tooltip saying every action still needs
   approval. No backend behaviour was invented.
 - `src-tauri/src/api.rs`: `decide` now builds its request in `decide_request` so it can be tested.
