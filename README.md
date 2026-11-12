@@ -4,7 +4,7 @@
 
 SIVART is intended to become an approval-gated personal AI chief of staff and automation platform.
 It has an approval-gated policy core, a local-first **web GUI** (SIVART OS) that starts and watches skill runs,
-and a read-only `project-status` skill. No external actions or autonomous behavior exist yet; see
+and a read-only `project-status` skill. No autonomous behavior exists yet, and the one external-effect tool (`obsidian.write`) always needs the owner's approval; see
 [docs/sivart-os.md](docs/sivart-os.md) for how the GUI, skills, runs and worker fit together.
 
 ## Architecture at this stage

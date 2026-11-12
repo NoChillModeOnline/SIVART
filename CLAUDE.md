@@ -88,3 +88,17 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 - PostgreSQL (pgvector) runs only in Docker (`make services-up`); do not install it natively.
 - Ollama is optional local inference. Do not pull models without being asked.
 - Do not read or print `.env`.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues via the `gh` CLI (`NoChillModeOnline/SIVART`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
