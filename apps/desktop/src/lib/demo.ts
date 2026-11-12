@@ -1,5 +1,5 @@
 import { onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
-import { STAGES } from "./types";
+import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
@@ -100,3 +100,50 @@ export function startDemo(): () => void {
     window.clearInterval(statsTimer);
   };
 }
+
+/** Harmless answers for every ipc command when running outside Tauri (plain `vite dev`, tests). */
+export const demoIpc = {
+  connect: (_token: string): Promise<void> => Promise.resolve(),
+
+  envStatus: (): Promise<EnvStatus> => Promise.resolve({ found: false, has_token: false, path: null }),
+
+  connectFromEnv: (): Promise<void> => Promise.resolve(),
+
+  spawnSubagent: (_taskSpec: AgentTask): Promise<AgentHandle> =>
+    Promise.resolve({ run_id: crypto.randomUUID(), status: "queued" }),
+
+  haltAllAgents: (): Promise<void> => Promise.resolve(),
+
+  apiRoots: (): Promise<string[]> => Promise.resolve(["/workspace/demo"]),
+
+  transcribeAudio: async (_audio: Uint8Array, _mediaType: string): Promise<string> => "demo transcript",
+
+  speakText: async (_text: string): Promise<ArrayBuffer> => {
+    throw "voice_off";
+  },
+
+  runReport: (_runId: string): Promise<RunReport> =>
+    Promise.resolve({ text: "# Demo report\n\nNo API connected.", truncated: false }),
+
+  approvedRoots: (): Promise<string[]> => Promise.resolve(["/workspace/demo"]),
+
+  readProjectContext: (path: string): Promise<ContextManifest> =>
+    Promise.resolve({
+      root: path,
+      origin: "https://github.com/NoChillModeOnline/SIVART",
+      files: ["CLAUDE.md", "ARCHITECTURE.md", "GEMINI.md"].map((name, i) => ({
+        name,
+        present: i === 0,
+        size_bytes: i === 0 ? 12_400 : 0,
+        est_tokens: i === 0 ? 3_100 : 0,
+      })),
+    }),
+
+  disconnect: (): Promise<void> => Promise.resolve(),
+
+  setTrayStatus: (_state: string): Promise<void> => Promise.resolve(),
+
+  emergencyHalt: (): Promise<void> => Promise.resolve(),
+
+  decideApproval: (_id: string, _approve: boolean): Promise<void> => Promise.resolve(),
+};
