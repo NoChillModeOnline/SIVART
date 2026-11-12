@@ -49,3 +49,7 @@ SIVART UI.jpeg
 # Playwright output
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Local agent / planning tool state
+.court/
+.paul/

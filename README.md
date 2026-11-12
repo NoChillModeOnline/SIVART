@@ -4,10 +4,11 @@
 
 SIVART is intended to become an approval-gated personal AI chief of staff and automation platform.
 It has an approval-gated policy core, a local-first **web GUI** (SIVART OS) that starts and watches skill runs,
-a read-only `project-status` skill, and (new, uncommitted, tests pass, not yet run against a live desktop) a **work-order
-pipeline**: signal, plan, owner approval, execution, receipt, independent verification. Its only external-effect
-tool is `fake.tasks.create`, a **demo adapter** that writes a row to a local table; no real external system is
-touched and there is no autonomous behavior. This is a development-stage, single-owner system, not production-ready.
+a read-only `project-status` skill, and (tests pass, not yet run against a live desktop) a **work-order
+pipeline**: signal, plan, owner approval, execution, receipt, independent verification. The work-order pipeline's
+only external-effect tool is `fake.tasks.create`, a **demo adapter** that writes a row to a local table; no real
+external system is touched by it. The one other external-effect tool, `obsidian.write`, always needs the owner's
+approval. There is no autonomous behavior. This is a development-stage, single-owner system, not production-ready.
 See [docs/sivart-os.md](docs/sivart-os.md), [docs/implementation-status.md](docs/implementation-status.md) and
 [docs/threat-model.md](docs/threat-model.md).
 
