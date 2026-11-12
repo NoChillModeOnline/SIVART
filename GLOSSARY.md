@@ -18,6 +18,14 @@ _Avoid_: Action, request, command
 A tool call that the action gate has cleared to run, either by policy or by owner approval. Only the gate produces one, and only the executor accepts one.
 _Avoid_: Action, approved call
 
+**Approval request**:
+The pending record the owner decides on when policy requires approval for a tool call. The owner's decision to allow it is the **approval**.
+_Avoid_: Request (alone), ticket
+
+**Proposer**:
+The model-backed component that turns request text into a proposal. It never executes anything.
+_Avoid_: Planner, agent
+
 ### People
 
 **Owner**:
@@ -43,6 +51,14 @@ The classification of a tool or skill by the harm it could cause: read, internal
 _Avoid_: Permission level, severity
 
 ### Runs
+
+**Model provider**:
+The local-only model interface a run uses for commentary. Distinct from the proposer.
+_Avoid_: Backend, LLM
+
+**Approved roots**:
+The directories a skill may read; nothing outside them is readable.
+_Avoid_: Allowed paths, repo roots
 
 **Run**:
 One execution of a skill.
