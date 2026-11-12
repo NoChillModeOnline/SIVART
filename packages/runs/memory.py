@@ -6,7 +6,8 @@ from typing import Any
 from uuid import UUID
 
 from packages.runs.models import (
-    ACTIVE,
+    CANCEL_TO,
+    STARTED,
     TERMINAL,
     ArtifactRecord,
     EventKind,
@@ -59,8 +60,7 @@ class InMemoryRunStore:
         return release
 
     async def list_started(self) -> list[RunRecord]:
-        started = {RunStatus.RUNNING, RunStatus.CANCELLING}
-        return [r for r in self._runs.values() if r.status in started]
+        return [r for r in self._runs.values() if r.status in STARTED]
 
     async def claim_next(self, now: datetime) -> RunRecord | None:
         queued = [
@@ -124,7 +124,7 @@ class InMemoryRunStore:
         if status not in TERMINAL:
             raise ValueError("finish needs a terminal status")
         run = self._runs.get(run_id)
-        if run is None or run.status not in {RunStatus.RUNNING, RunStatus.CANCELLING}:
+        if run is None or run.status not in STARTED:
             return False
         self._runs[run_id] = run.model_copy(
             update={"status": status, "finished_at": now, "usage": usage, "error_type": error_type}
@@ -135,23 +135,19 @@ class InMemoryRunStore:
         run = self._runs.get(run_id)
         if run is None:
             return None
-        if run.status is RunStatus.QUEUED:
-            run = run.model_copy(
-                update={
-                    "status": RunStatus.CANCELLED,
-                    "cancel_requested": True,
-                    "finished_at": now,
-                }
-            )
-        elif run.status is RunStatus.RUNNING:
-            run = run.model_copy(update={"status": RunStatus.CANCELLING, "cancel_requested": True})
+        target = CANCEL_TO.get(run.status)
+        if target is not None:
+            update: dict[str, Any] = {"status": target, "cancel_requested": True}
+            if target in TERMINAL:
+                update["finished_at"] = now
+            run = run.model_copy(update=update)
         self._runs[run_id] = run
         return run
 
     async def cancel_all(self, now: datetime) -> int:
         stopped = 0
         for run_id, run in list(self._runs.items()):
-            if run.status in ACTIVE and run.status is not RunStatus.CANCELLING:
+            if run.status in CANCEL_TO:
                 await self.request_cancel(run_id, now)
                 stopped += 1
         return stopped

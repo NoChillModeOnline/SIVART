@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from packages.runs.db import artifacts_table, run_events_table, runs_table
 from packages.runs.models import (
+    CANCEL_TO,
+    STARTED,
     TERMINAL,
     ArtifactRecord,
     EventKind,
@@ -20,9 +22,15 @@ from packages.runs.models import (
     RunStatus,
 )
 
-_FINISHABLE = (RunStatus.RUNNING.value, RunStatus.CANCELLING.value)
 _TRY_LOCK = "SELECT pg_try_advisory_lock(hashtext('sivart-worker'))"
 _UNLOCK = "SELECT pg_advisory_unlock(hashtext('sivart-worker'))"
+
+
+def _cancel_values(target: RunStatus, now: datetime) -> dict[str, Any]:
+    values: dict[str, Any] = {"status": target.value, "cancel_requested": True}
+    if target in TERMINAL:
+        values["finished_at"] = now
+    return values
 
 
 class SqlRunStore:
@@ -84,7 +92,7 @@ class SqlRunStore:
         return release
 
     async def list_started(self) -> list[RunRecord]:
-        statement = select(runs_table).where(runs_table.c.status.in_(_FINISHABLE))
+        statement = select(runs_table).where(runs_table.c.status.in_(STARTED))
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).mappings().all()
         return [RunRecord.model_validate(dict(row)) for row in rows]
@@ -189,7 +197,7 @@ class SqlRunStore:
         statement = (
             update(runs_table)
             .where(runs_table.c.id == run_id)
-            .where(runs_table.c.status.in_(_FINISHABLE))
+            .where(runs_table.c.status.in_(STARTED))
             .values(status=status.value, finished_at=now, usage=usage, error_type=error_type)
         )
         async with self._engine.begin() as connection:
@@ -198,27 +206,14 @@ class SqlRunStore:
 
     async def request_cancel(self, run_id: UUID, now: datetime) -> RunRecord | None:
         async with self._engine.begin() as connection:
-            for current, values in (
-                (
-                    RunStatus.QUEUED,
-                    {
-                        "status": RunStatus.CANCELLED.value,
-                        "cancel_requested": True,
-                        "finished_at": now,
-                    },
-                ),
-                (
-                    RunStatus.RUNNING,
-                    {"status": RunStatus.CANCELLING.value, "cancel_requested": True},
-                ),
-            ):
+            for current, target in CANCEL_TO.items():
                 changed = (
                     (
                         await connection.execute(
                             update(runs_table)
                             .where(runs_table.c.id == run_id)
                             .where(runs_table.c.status == current.value)
-                            .values(**values)
+                            .values(**_cancel_values(target, now))
                             .returning(runs_table)
                         )
                     )
@@ -230,19 +225,15 @@ class SqlRunStore:
         return await self.get(run_id)
 
     async def cancel_all(self, now: datetime) -> int:
-        queued = (
-            update(runs_table)
-            .where(runs_table.c.status == RunStatus.QUEUED.value)
-            .values(status=RunStatus.CANCELLED.value, cancel_requested=True, finished_at=now)
-        )
-        running = (
-            update(runs_table)
-            .where(runs_table.c.status == RunStatus.RUNNING.value)
-            .values(status=RunStatus.CANCELLING.value, cancel_requested=True)
-        )
+        stopped = 0
         async with self._engine.begin() as connection:
-            stopped = (await connection.execute(queued)).rowcount
-            stopped += (await connection.execute(running)).rowcount
+            for current, target in CANCEL_TO.items():
+                statement = (
+                    update(runs_table)
+                    .where(runs_table.c.status == current.value)
+                    .values(**_cancel_values(target, now))
+                )
+                stopped += (await connection.execute(statement)).rowcount
         return stopped
 
     async def add_artifact(self, artifact: ArtifactRecord) -> None:
