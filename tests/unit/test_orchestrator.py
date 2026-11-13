@@ -989,3 +989,25 @@ async def test_reconcile_of_a_ready_order_marks_its_spent_approval_failed() -> N
     assert (done.status, done.reason) == (S.FAILED, "task_missing")
     assert w.handler_calls == []
     assert await approval_status(w, wo) is ApprovalStatus.FAILED
+
+
+class RivalStepStore(InMemoryWorkOrderStore):
+    """A racing resume stored its step first, so this caller's insert is ignored."""
+
+    async def add_steps(self, work_order_id: UUID, steps: Any) -> None:
+        rival = [s.model_copy(update={"id": uuid4(), "idempotency_key": "rival"}) for s in steps]
+        await super().add_steps(work_order_id, rival)
+        await super().add_steps(work_order_id, steps)
+
+
+async def test_the_gate_is_asked_about_the_stored_step_not_the_local_plan() -> None:
+    w = build_world(store=RivalStepStore())
+
+    wo, _ = await w.service.submit_signal(ADD)
+
+    assert wo.approval_request_id is not None
+    request = w.approvals.requests[wo.approval_request_id]
+    stored = (await w.store.steps(wo.id))[0]
+    assert request.idempotency_key == stored.idempotency_key == "rival"
+    # What the unlinked-approval guard relies on: the approval matches a stored step.
+    assert await w.store.has_step(request.tool, request.idempotency_key)
