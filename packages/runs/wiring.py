@@ -47,7 +47,11 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
     async def probe() -> Selection:
         if ollama is None:
             return Selection(NoModelProvider(), "no_model_configured")
-        return await select_provider(client=ollama, ollama_model=settings.ollama_model)
+        return await select_provider(
+            client=ollama,
+            ollama_model=settings.ollama_model,
+            fallback_models=settings.ollama_fallback_model_list,
+        )
 
     choose = cache_selection(probe, ttl_seconds=SELECTION_TTL_SECONDS)
 

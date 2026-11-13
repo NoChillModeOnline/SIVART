@@ -3,7 +3,10 @@ import { Shell } from "./components/layout/Shell";
 import { SkipLink } from "./components/layout/SkipLink";
 import { Notice } from "./components/ui/card";
 import { reasonText } from "./lib/reasons";
+import { Approvals } from "./pages/Approvals";
+import { Command } from "./pages/Command";
 import { Login } from "./pages/Login";
+import { Workflows } from "./pages/Workflows";
 import { Overview } from "./pages/Overview";
 import { Runs } from "./pages/Runs";
 import { Skills } from "./pages/Skills";
@@ -28,6 +31,10 @@ function Gate() {
           <Route index element={<Overview />} />
           <Route path="skills" element={<Skills />} />
           <Route path="runs" element={<Runs />} />
+          <Route path="command" element={<Command />} />
+          <Route path="workflows" element={<Workflows />} />
+          <Route path="workflows/:id" element={<Workflows />} />
+          <Route path="approvals" element={<Approvals />} />
           <Route path="runs/:id" element={<Runs />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

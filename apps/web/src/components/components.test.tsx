@@ -30,7 +30,7 @@ describe("Sidebar", () => {
         <Sidebar collapsed={false} />
       </MemoryRouter>,
     );
-    for (const name of ["Overview", "Skills", "Runs"]) {
+    for (const name of ["Overview", "Command", "Workflows", "Skills", "Runs", "Approvals"]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
     for (const name of ["Projects", "Automations", "Memory", "Research", "Content", "Settings"]) {

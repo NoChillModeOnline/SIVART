@@ -74,7 +74,8 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
 - The project's `origin` remote is read from the repo config as text (no git process, no network), reduced to
   a credential-free https URL, and shown with a Copy button. It is never rendered as a link.
 
-- Approval bypass exists only for low-risk kinds; medium and critical always prompt, at any autonomy level.
+- There is no approval bypass: the trust/bypass switch was removed (see "Approvals sign-in fix and honesty pass"
+  below). Every approval is decided by the owner through the API.
 - `Ctrl/Cmd+K` opens the palette. Double `Esc` (within 400 ms) halts all runs. The UI flips to halted
   first, then tells the backend; if the backend is unreachable the top bar says so.
 - Tray menu: Show, Halt all agents, Quit. Global shortcut `Ctrl/Cmd+Shift+Space` shows the window.
@@ -189,3 +190,44 @@ Setup, once:
 
 New dependency: `faster-whisper` (MIT; brings CTranslate2, PyAV, onnxruntime, Hugging Face Hub). It is the only
 free, local, CPU-friendly speech-to-text engine that needs no key. `make audit` is clean.
+
+## Approvals sign-in fix and honesty pass (2026-11-10)
+
+Found by reading the code (not by running the desktop against a live API):
+
+- The API's `/approvals` and `/approvals/{id}/...` routes were bearer-only, while the desktop signs in once with the
+  bearer and afterwards sends only the session cookie plus the CSRF header. The server side was fixed separately
+  (same guard as `/runs`); this pass covers the desktop only.
+- `poll_approvals` swallowed every error, so a 401 or an outage looked like "no approvals".
+- The approval dialog's "skip prompts for this kind" switch wrote `trustedKinds`, which nothing ever read. Approvals
+  are always graded critical, so it was also always disabled for real requests.
+- The autonomy selector only changes a UI store value; the API never sees it.
+
+Changed:
+
+- `src-tauri/src/poll.rs`: new `pending_result` maps the poll result to the pending list or a reason code
+  (`unauthorized`, `unreachable`, `http_<n>`, `bad_response`; never a body). `poll_approvals` emits the new
+  `approval://state` event (`{reason: string | null}`) when that changes, and still emits `approval://pending`
+  only on success. `src-tauri/src/model.rs`: `ApprovalsStateEvent`.
+- `src/lib/guards.ts`, `ipc.ts`, `events.ts`, `store/useApprovalStore.ts`: the event is validated, bound, and stored
+  as `unavailable`. `src/layouts/TopBar.tsx` shows "Approvals unavailable (<reason>)" beside the pending button,
+  using `reasonText` (`src/lib/reasons.ts` gained the three transport codes).
+- Trust/bypass: removed rather than relabelled (smaller). `trust`, `trustedKinds`, `canBypass` and the switch in
+  `src/components/hitl/ApprovalModal.tsx` are gone. The `@radix-ui/react-switch` dependency, which only the switch used,
+  was removed too.
+- Autonomy: kept, labelled "Autonomy level (UI only, not enforced)" with a tooltip saying every action still needs
+  approval. No backend behaviour was invented.
+- `src-tauri/src/api.rs`: `decide` now builds its request in `decide_request` so it can be tested.
+
+Tests added: Rust `approvals_failure_is_a_reason_code_not_an_empty_list` (poll.rs) and
+`decisions_carry_csrf_and_never_the_bearer` (api.rs); TS "approvals unavailable" block in `src/lib/polish.test.tsx`
+(indicator shows, updates and clears; guard rejects non-reason payloads; autonomy label). Removed the two
+`canBypass` tests and replaced the switch assertion in `desktop.test.tsx` with "no switch".
+
+Not done:
+
+- Real autonomy enforcement is deferred; it needs a backend setting and policy tests first.
+- The decide test checks the built request (method, CSRF header, no `Authorization`, path). The cookie jar is
+  applied by reqwest at send time, so it is not visible without a mock server; that was not added.
+- The desktop only calls approve and deny; it has no "execute" call. Whether execute is needed was not examined.
+- Nothing was verified against a live API or in the running desktop window; no e2e was run.

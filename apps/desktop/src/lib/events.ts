@@ -135,6 +135,11 @@ export function onRunList(list: RunSummary[]): void {
   }
 }
 
+/** The approvals poll failed (reason code) or recovered (null). Shown, never hidden as "no approvals". */
+export function onApprovalsState(reason: string | null): void {
+  useApprovalStore.getState().setUnavailable(reason);
+}
+
 /** Approval requests from the API become queue items; their arguments are already redacted. */
 export function onApprovalsPending(list: PendingApproval[]): void {
   useApprovalStore.getState().setPending(

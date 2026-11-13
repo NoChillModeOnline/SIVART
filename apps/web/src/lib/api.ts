@@ -1,4 +1,14 @@
-import type { Health, ProviderStatus, Run, RunDetail, Skill } from "./types";
+import type {
+  ApprovalRequest,
+  ApprovalStatus,
+  Health,
+  ProviderStatus,
+  Run,
+  RunDetail,
+  Skill,
+  WorkOrderDetail,
+  WorkOrderSummary,
+} from "./types";
 
 /** status 0 means the API could not be reached at all. `detail` is a server reason code. */
 export class ApiError extends Error {
@@ -59,6 +69,19 @@ export const api = {
     json<Run>("/runs", { method: "POST", body: JSON.stringify({ skill_id: skillId, input }) }),
   cancel: (id: string) => json<Run>(`/runs/${id}/cancel`, { method: "POST" }),
   stopAll: () => json<{ stopped: number }>("/runs/stop-all", { method: "POST" }),
+  approvals: (status?: ApprovalStatus, limit = 100) =>
+    json<ApprovalRequest[]>(`/approvals?limit=${limit}${status ? `&status=${status}` : ""}`),
+  approve: (id: string) => json<ApprovalRequest>(`/approvals/${id}/approve`, { method: "POST" }),
+  deny: (id: string) => json<ApprovalRequest>(`/approvals/${id}/deny`, { method: "POST" }),
+  /** 201 for a new work order, 200 for a duplicate signal; both carry the detail. */
+  submitSignal: (text: string) =>
+    json<WorkOrderDetail>("/signals", { method: "POST", body: JSON.stringify({ text }) }),
+  workOrders: (limit = 100) => json<WorkOrderSummary[]>(`/workorders?limit=${limit}`),
+  workOrder: (id: string) => json<WorkOrderDetail>(`/workorders/${id}`),
+  executeWorkOrder: (id: string) => json<WorkOrderDetail>(`/workorders/${id}/execute`, { method: "POST" }),
+  cancelWorkOrder: (id: string) => json<WorkOrderDetail>(`/workorders/${id}/cancel`, { method: "POST" }),
+  reconcileWorkOrder: (id: string) =>
+    json<WorkOrderDetail>(`/workorders/${id}/reconcile`, { method: "POST" }),
   artifactText: async (id: string) => (await send(`/artifacts/${id}`)).text(),
   /** Unauthenticated; reports dependency checks. 503 still carries a body worth showing. */
   health: async (): Promise<Health> => {

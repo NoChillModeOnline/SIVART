@@ -115,6 +115,42 @@ async def test_router_degrades_to_no_model_when_ollama_is_down(client: httpx.Asy
     assert chosen.reason == "ollama_unavailable"
 
 
+@respx.mock
+async def test_router_uses_a_fallback_when_the_primary_is_not_installed(
+    client: httpx.AsyncClient,
+) -> None:
+    respx.get(f"{BASE}/api/tags").mock(
+        return_value=httpx.Response(200, json={"models": [{"name": "small"}]})
+    )
+    chosen = await select_provider(client=client, ollama_model="big", fallback_models=("small",))
+    assert chosen.provider.name == "ollama"
+    assert chosen.reason == "ollama_fallback"
+
+
+@respx.mock
+async def test_router_prefers_the_primary_over_fallbacks(client: httpx.AsyncClient) -> None:
+    respx.get(f"{BASE}/api/tags").mock(
+        return_value=httpx.Response(200, json={"models": [{"name": "big"}, {"name": "small"}]})
+    )
+    chosen = await select_provider(client=client, ollama_model="big", fallback_models=("small",))
+    assert chosen.reason == "ollama_available"
+
+
+@respx.mock
+async def test_router_with_no_installed_model_degrades_to_no_model(
+    client: httpx.AsyncClient,
+) -> None:
+    respx.get(f"{BASE}/api/tags").mock(return_value=httpx.Response(200, json={"models": []}))
+    chosen = await select_provider(client=client, ollama_model="big", fallback_models=("small",))
+    assert chosen.provider.is_model is False
+    assert chosen.reason == "ollama_unavailable"
+
+
+async def test_fallbacks_alone_never_enable_a_model(client: httpx.AsyncClient) -> None:
+    chosen = await select_provider(client=client, ollama_model=None, fallback_models=("small",))
+    assert chosen.reason == "no_model_configured"
+
+
 async def test_router_with_nothing_configured_never_reaches_for_a_paid_provider(
     client: httpx.AsyncClient,
 ) -> None:

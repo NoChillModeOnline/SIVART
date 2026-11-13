@@ -14,7 +14,7 @@ import { DiffView } from "../components/center/DiffView";
 import { onApprovalsPending, onStateTransition } from "./events";
 import { ipc } from "./ipc";
 import { runningCount, useAgentStore } from "../store/useAgentStore";
-import { canBypass, useApprovalStore } from "../store/useApprovalStore";
+import { useApprovalStore } from "../store/useApprovalStore";
 import { initialEdges, initialNodes, usePipelineStore } from "../store/usePipelineStore";
 import { drainChunks, pushChunk, resetTerminalQueue } from "../store/useTerminalStore";
 
@@ -28,7 +28,7 @@ vi.mock("./monaco", () => ({}));
 beforeEach(() => {
   useAgentStore.setState(useAgentStore.getInitialState(), true);
   usePipelineStore.setState({ nodes: initialNodes(), edges: initialEdges() });
-  useApprovalStore.setState({ queue: [], trustedKinds: [] });
+  useApprovalStore.setState({ queue: [], unavailable: null });
   resetTerminalQueue();
 });
 
@@ -237,11 +237,10 @@ describe("failed runs on the DAG", () => {
 describe("real approvals", () => {
   const pending = { id: "p1", tool: "notes.append", arguments: { text: "[redacted]" }, hidden_fields: ["text"], expires_at: "" };
 
-  it("are graded critical so they always prompt and never bypass", () => {
+  it("are graded critical so they always prompt", () => {
     onApprovalsPending([pending]);
     const item = useApprovalStore.getState().queue[0];
     expect(item).toMatchObject({ id: "p1", risk: "critical", kind: "tool", hidden: ["text"] });
-    expect(item && canBypass(item)).toBe(false);
   });
 
   it("drop away when the API no longer lists them", () => {
@@ -346,19 +345,13 @@ describe("approval modal", () => {
     id: "a1", kind: "shell" as const, risk: "critical" as const, title: "rm", body: "rm -rf <b>x</b>",
   };
 
-  it("never allows bypass above low risk", () => {
-    expect(canBypass(critical)).toBe(false);
-    expect(canBypass({ ...critical, risk: "medium" })).toBe(false);
-    expect(canBypass({ ...critical, risk: "low" })).toBe(true);
-  });
-
-  it("shows the exact body as text, not HTML, and disables the toggle", () => {
+  it("shows the exact body as text, not HTML, and has no dead trust switch", () => {
     useApprovalStore.getState().enqueue(critical);
     render(<ApprovalModal />);
     expect(screen.getByTestId("approval-body").textContent).toBe("rm -rf <b>x</b>");
     expect(screen.getByTestId("approval-body").querySelector("b")).toBeNull();
     expect(screen.getByTestId("risk-grade")).toHaveTextContent("critical");
-    expect(screen.getByRole("switch")).toBeDisabled();
+    expect(screen.queryByRole("switch")).toBeNull(); // the old "skip prompts" switch did nothing
   });
 
   it("keeps the request pending when the decision fails to send", async () => {

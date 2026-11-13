@@ -13,7 +13,7 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from apps.api.actions import build_actions_router
+from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
@@ -22,6 +22,7 @@ from apps.api.runs import build_runs_router
 from apps.api.session import SessionSigner
 from apps.api.spa import SpaStaticFiles
 from apps.api.voice import build_speech_router, build_voice_router
+from apps.api.workorders import build_workorders_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
@@ -29,6 +30,9 @@ from packages.models.ollama import OllamaProposer
 from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
+from packages.orchestrator.planner import CREATE_TASK_VERIFIER
+from packages.orchestrator.service import OrchestratorService
+from packages.orchestrator.sql import SqlWorkOrderStore
 from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
 from packages.policy.executor import Executor, ToolHandler
@@ -37,6 +41,7 @@ from packages.policy.models import ApprovalStore
 from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
 from packages.runs.wiring import build_run_runtime
+from packages.tools.fake_tasks import FAKE_TASKS_CREATE, FakeTasksCreateHandler, SqlFakeTaskAdapter
 from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
 from packages.tools.obsidian import (
     OBSIDIAN_READ,
@@ -48,6 +53,8 @@ from packages.tools.obsidian import (
     vault_tools,
 )
 from packages.tools.registry import ToolRegistry
+from packages.verification.create_task import CreateTaskVerifier
+from packages.verification.registry import VerifierRegistry
 from packages.voice.speak import ChatterboxSpeaker
 from packages.voice.transcribe import WhisperTranscriber
 
@@ -115,7 +122,7 @@ async def _sweep_expired(store: ApprovalStore, interval_seconds: float) -> None:
 
 
 def _mount_owner_api(
-    app: FastAPI, settings: Settings, limits: Limits
+    app: FastAPI, settings: Settings, limits: Limits, signer: SessionSigner | None
 ) -> tuple[AsyncEngine, ApprovalStore] | None:
     """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
 
@@ -131,7 +138,8 @@ def _mount_owner_api(
     vault = settings.obsidian_vault_path
     gate = ActionGate(
         engine=PolicyEngine(
-            ToolRegistry([NOTES_CREATE, *vault_tools(vault)]),
+            # fake.tasks.create is mounted here only, never in the proposer's registry.
+            ToolRegistry([NOTES_CREATE, FAKE_TASKS_CREATE, *vault_tools(vault)]),
             internal_write_allowlist=[NOTES_CREATE.name],
         ),
         approvals=store,
@@ -140,7 +148,11 @@ def _mount_owner_api(
         cipher=ArgumentCipher(key.get_secret_value()) if key is not None else None,
         sealer=sealer,
     )
-    handlers: dict[str, ToolHandler] = {NOTES_CREATE.name: NotesCreateHandler(database)}
+    tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
+    handlers: dict[str, ToolHandler] = {
+        NOTES_CREATE.name: NotesCreateHandler(database),
+        FAKE_TASKS_CREATE.name: FakeTasksCreateHandler(tasks),
+    }
     if vault is not None:
         handlers[OBSIDIAN_SEARCH.name] = ObsidianSearchHandler(vault)
         handlers[OBSIDIAN_READ.name] = ObsidianReadHandler(vault)
@@ -155,8 +167,11 @@ def _mount_owner_api(
             owner_token=owner_token,
             failures=limits.failures,
             requests=limits.owner_requests,
+            sessions=signer,
+            allowed_hosts=settings.allowed_host_list,
         )
     )
+    work_orders = SqlWorkOrderStore(database)
     app.include_router(
         build_actions_router(
             gate=gate,
@@ -165,22 +180,44 @@ def _mount_owner_api(
             owner_token=owner_token,
             failures=limits.failures,
             requests=limits.owner_requests,
+            sessions=signer,
+            allowed_hosts=settings.allowed_host_list,
+            is_work_order_approval=work_order_approval_check(work_orders, store),
+        )
+    )
+    service = OrchestratorService(
+        store=work_orders,
+        gate=gate,
+        executor=executor,
+        approvals=store,
+        verifiers=VerifierRegistry({CREATE_TASK_VERIFIER: CreateTaskVerifier(tasks)}),
+        owner_id=owner_id,
+    )
+    app.include_router(
+        build_workorders_router(
+            service=service,
+            owner_token=owner_token,
+            failures=limits.failures,
+            requests=limits.run_requests,  # the GUI polls these routes
+            sessions=signer,
+            allowed_hosts=settings.allowed_host_list,
         )
     )
     return database, store
 
 
 def _mount_runs_api(
-    app: FastAPI, settings: Settings, limits: Limits, database: AsyncEngine
+    app: FastAPI,
+    settings: Settings,
+    limits: Limits,
+    database: AsyncEngine,
+    signer: SessionSigner | None,
 ) -> Closer | None:
     """Serve the GUI's session and run routes. They start and watch runs; a worker executes them."""
     owner_token = settings.owner_api_token
-    if owner_token is None:
+    if owner_token is None or signer is None:
         return None
     runtime = build_run_runtime(settings, database)
-    signer = SessionSigner(
-        owner_token, ttl=timedelta(minutes=settings.session_ttl_minutes), clock=utc_now
-    )
     hosts = settings.allowed_host_list
     app.include_router(
         build_session_router(
@@ -335,11 +372,21 @@ def create_app(
         FastAPIInstrumentor.instrument_app(app)
 
     limits = build_limits()
-    owner_api = _mount_owner_api(app, settings, limits)
+    # One signer for every owner router, so a session works on approvals as well as runs.
+    signer = (
+        SessionSigner(
+            settings.owner_api_token,
+            ttl=timedelta(minutes=settings.session_ttl_minutes),
+            clock=utc_now,
+        )
+        if settings.owner_api_token is not None
+        else None
+    )
+    owner_api = _mount_owner_api(app, settings, limits, signer)
     if owner_api is not None:
         databases.append(owner_api[0])
         sweeps.append(owner_api[1])
-        close_runs = _mount_runs_api(app, settings, limits, owner_api[0])
+        close_runs = _mount_runs_api(app, settings, limits, owner_api[0], signer)
         if close_runs is not None:
             closers.append(close_runs)
     close_proposer = _mount_proposer(app, settings, limits)

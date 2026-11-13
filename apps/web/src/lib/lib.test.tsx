@@ -3,7 +3,42 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "./api";
 import { reasonText, routingText } from "./reasons";
 import type { RunEventView } from "./types";
+import { usePoll } from "./usePoll";
 import { mergeEvent, useRunEvents } from "./useRunEvents";
+
+vi.mock("../state/auth", () => {
+  const auth = { state: "in", signIn: vi.fn(), signOut: vi.fn(), expire: vi.fn() };
+  return { useAuth: () => auth };
+});
+
+describe("usePoll", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("does not refresh while the document is hidden", async () => {
+    vi.useFakeTimers();
+    const load = vi.fn().mockResolvedValue(1);
+    renderHook(() => usePoll(load, 1000));
+    await act(async () => {});
+    expect(load).toHaveBeenCalledTimes(1);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains a 429 in plain words", () => {
+    expect(reasonText("rate limit exceeded")).not.toBe("rate limit exceeded");
+  });
+});
 
 function respond(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status });

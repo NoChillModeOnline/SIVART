@@ -67,6 +67,13 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   inline as a child run (`parent_run_id`); what may spawn is code (the parent manifest's `spawns`, depth one, at most
   `MAX_CHILDREN_PER_RUN`, never a skill that needs approval). A child is never queued for the worker and
   `claim_next` never takes one; `parent_run_id` is insert-only for `sivart_app`.
+- Work orders (`packages/orchestrator`, `packages/verification`, `apps/api/workorders.py`, `docs/adr/0005-*`): a signal
+  becomes a work order of a closed enum type; code, never the text or a model, picks the tool, scope and risk. State
+  changes follow the transition table in `transitions.py` and the DB trigger (`docs/workflow-states.md`); persist
+  before acknowledging. Every step runs through `ActionGate` and `Executor`; completion needs a passed verifier that
+  reads the effect back through a path separate from the adapter's return value. After a possible write with an
+  unknown outcome, reconcile by read-back; never resend. `fake.tasks.create` is a demo adapter and stays out of the
+  proposer registry. Responses and history carry reason codes, never arguments, keys or exception messages.
 - GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
   tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
   `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from

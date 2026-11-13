@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { Button } from "../components/ui/button";
 import { Logo } from "../components/ui/logo";
 import { Sparkline } from "../components/ui/sparkline";
+import { reasonText } from "../lib/reasons";
 import { emergencyHalt, haltAll } from "../lib/halt";
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS } from "../lib/types";
 import { useHudSampler } from "../lib/useHudSampler";
@@ -110,6 +111,7 @@ export function TopBar() {
   const failedCount = useRunsStore((s) => s.unseenFailed.length);
   const markSeen = useRunsStore((s) => s.markFailuresSeen);
   const pendingApprovals = useApprovalStore((s) => s.queue.length);
+  const unavailable = useApprovalStore((s) => s.unavailable);
   const setApprovalOpen = useApprovalStore((s) => s.setModalOpen);
   const origin = useToolStore((s) => s.manifest?.origin ?? null);
 
@@ -146,8 +148,10 @@ export function TopBar() {
       </div>
 
       <div>
-        <div className="mb-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">Autonomy level</div>
-        <div role="radiogroup" aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">
+        <div className="mb-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">Autonomy level (UI only, not enforced)</div>
+        <div
+          role="radiogroup"
+          title="UI preference only: the API does not see or enforce this. Every action still needs your approval." aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">
           {AUTONOMY_LEVELS.map((level) => (
             <button
               key={level}
@@ -175,6 +179,11 @@ export function TopBar() {
           <Button variant="ghost" onClick={resume}>
             Halted. Resume UI
           </Button>
+        )}
+        {unavailable !== null && (
+          <span role="alert" className="text-xs text-fault" data-testid="approvals-unavailable">
+            Approvals unavailable ({reasonText(unavailable)})
+          </span>
         )}
         {pendingApprovals > 0 && (
           <Button

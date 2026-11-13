@@ -99,3 +99,13 @@ async def test_with_a_model_the_client_is_built_and_closed(
 
     assert len(built) == 1
     assert built[0].is_closed
+
+
+def test_fallback_models_are_trimmed_and_drop_blanks_and_the_primary(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        artifact_root=tmp_path,
+        ollama_model="a",
+        ollama_fallback_models=" b, ,a,c ",
+    )
+    assert settings.ollama_fallback_model_list == ("b", "c")

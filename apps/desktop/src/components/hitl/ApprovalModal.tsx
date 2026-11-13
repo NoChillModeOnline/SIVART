@@ -1,12 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import * as Switch from "@radix-ui/react-switch";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatCountdown, summarize, useCountdown } from "../../lib/approvals";
 import { ipc } from "../../lib/ipc";
 import type { RiskGrade } from "../../lib/types";
 import { cn } from "../../lib/utils";
-import { canBypass, useApprovalStore } from "../../store/useApprovalStore";
+import { useApprovalStore } from "../../store/useApprovalStore";
 import { Button } from "../ui/button";
 
 const RISK_STYLE: Record<RiskGrade, string> = {
@@ -19,8 +18,6 @@ const RISK_STYLE: Record<RiskGrade, string> = {
 export function ApprovalModal() {
   const request = useApprovalStore((s) => s.queue[0]);
   const resolve = useApprovalStore((s) => s.resolve);
-  const trust = useApprovalStore((s) => s.trust);
-  const [bypass, setBypass] = useState(false);
   const [failed, setFailed] = useState(false);
   const modalOpen = useApprovalStore((s) => s.modalOpen);
   const setModalOpen = useApprovalStore((s) => s.setModalOpen);
@@ -33,7 +30,6 @@ export function ApprovalModal() {
   useEffect(() => setFailed(false), [requestId]);
 
   if (request === undefined || !modalOpen) return null;
-  const bypassAllowed = canBypass(request);
   const expired = left !== null && left <= 0;
   const summary = summarize(request);
 
@@ -48,8 +44,6 @@ export function ApprovalModal() {
     } finally {
       setBusy(false);
     }
-    if (approve && bypass && bypassAllowed) trust(request.kind);
-    setBypass(false);
     setFailed(false);
     resolve(request.id);
   };
@@ -106,20 +100,6 @@ export function ApprovalModal() {
           >
             {request.body}
           </pre>
-
-          <label className="mt-3 flex items-center gap-2 text-xs">
-            <Switch.Root
-              checked={bypass && bypassAllowed}
-              disabled={!bypassAllowed}
-              onCheckedChange={setBypass}
-              aria-label="Skip prompts for this kind this session"
-              className="h-4 w-8 rounded-full bg-line data-[state=checked]:bg-auditor disabled:opacity-40"
-            >
-              <Switch.Thumb className="block h-3 w-3 translate-x-0.5 rounded-full bg-white transition-transform data-[state=checked]:translate-x-4" />
-            </Switch.Root>
-            Skip prompts for low-risk {request.kind} this session
-            {!bypassAllowed && <span className="text-zinc-400">(not available for {request.risk} risk)</span>}
-          </label>
 
           {failed && (
             <p role="alert" className="mt-2 text-xs text-fault">

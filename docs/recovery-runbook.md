@@ -1,0 +1,186 @@
+# Recovery runbook
+
+Status: 2026-11-10 (updated for work orders; the reconcile route is tested with simulated crashes, not a real
+SIGKILL). Operator steps for the dev-stage stack (Postgres in Docker; API, worker and GUI on the host).
+Single owner, single machine. Not a production runbook. Every command below exists in `Makefile`, `README.md` or
+`docs/sivart-os.md`, except where marked **not in repo**. Do not paste `.env` contents into tickets or chat.
+
+Rules that apply to every step:
+
+- Exactly one API process and one worker. A second worker exits with code 3 (it cannot take the advisory lock).
+- After a crash mid-effect: **look, do not resend.** Reconcile by read-back; never re-submit the same action to
+  "make sure".
+- Windows: use `127.0.0.1`, not `localhost`, in URLs and in `OLLAMA_BASE_URL` / `DATABASE_URL`. `localhost` can
+  resolve to `::1` first and hang or fail. `make` needs Git Bash or WSL; otherwise run the underlying `uv run ...`
+  commands from the Makefile.
+
+## Quick health check
+
+```bash
+make doctor                         # uv, python, node, docker, .env present, compose services, disk
+curl http://127.0.0.1:8000/health/live
+curl http://127.0.0.1:8000/health/ready     # 200 only when Postgres answers
+```
+
+## Restart the API
+
+```bash
+# stop the running uvicorn (Ctrl+C), then:
+uv run uvicorn apps.api.main:create_app --factory --no-proxy-headers
+```
+
+- Keep `--no-proxy-headers`; without it a local caller can pick its own client address and dodge the lockout.
+- A restart **ends every browser and desktop session** and **resets the rate-limit and failed-login counters**
+  (in-memory). The web app asks you to sign in again; the desktop app renews itself from `.env` if it can.
+- The sealer key is per process, so any `AuthorizedAction` not yet executed is void after a restart. Approved but
+  unexecuted requests stay `approved` in the database; run `POST /approvals/<id>/execute` again to spend them
+  (within their expiry), or let them expire.
+
+## Restart the worker (only one)
+
+```bash
+uv run python -m apps.worker.main --serve
+```
+
+- Exit `0` stopped normally; `2` no `DATABASE_URL`; `3` another worker holds the lock
+  (`packages/runs/worker.py:32`, `apps/worker/main.py`). Exit 3 means a worker is already alive: find and stop it
+  instead of starting another. A lock held by a dead connection frees itself when Postgres closes the session.
+- On start the worker fails every run still `running` or `cancelling` with reason `worker_restarted`
+  (`packages/runs/service.py:287`). That is expected after a crash; the run did not finish, and an effect inside it
+  is unknown (see "Crash mid-effect").
+
+## Stuck runs and orphans
+
+1. Open the Runs page (`/#/runs`) or `GET /runs`. A run `running` with no live worker is an orphan.
+2. Start the worker once. Startup recovery marks it `failed` / `worker_restarted`. Do not edit rows by hand; the
+   app role cannot, and the owner role bypasses safety triggers.
+3. A run stuck `queued`: no worker is running. Start one.
+4. A run that will not stop: `POST /runs/<id>/cancel`; to stop everything, `POST /runs/stop-all`
+   (`apps/api/runs.py:156,165`). A `git` command already started may finish (20 s limit).
+5. Re-run by starting a new run. Do not reuse the failed one.
+
+## Expired approvals
+
+- The API sweeps stale `pending` and `approved` rows to `expired` every 300 s while it runs
+  (`apps/api/main.py:62,107`); listing `GET /approvals` also expires them first. Expired rows drop their encrypted
+  arguments and free the idempotency key, so the same call can be requested again.
+- If the API was down, just start it; the next sweep or list call catches up. Nothing executes in the meantime:
+  expiry is also checked in code at approve and consume time.
+- Default lifetime is 15 minutes (`packages/policy/gate.py:32`).
+
+## Crash mid-effect (reconcile, never resend)
+
+Situation: the process died after an external effect may have started. Today the tools are internal
+(`notes.create`, `obsidian.write`) or the fake demo adapter, so the check is local; the same rule governs future
+adapters.
+
+1. Find the approval: `GET /approvals?status=consumed` (or `failed`). A `consumed` request with no matching
+   `execution_succeeded` audit row is an interrupted effect. It is never reopened by design.
+2. Read back the target directly: for `notes.create`, look for the note; for `obsidian.write`, look at the vault file.
+   Handlers are idempotent on the key, so one effect at most exists.
+3. Effect present: nothing to do; record it in your notes. Effect absent: ask for the action again. The gate issues
+   a fresh approval because `failed`/`expired` free the key; a `consumed` row with the same key replies
+   `already_executed`, so use a new request (new key) only after confirming no effect exists.
+4. Never approve "the same thing again" to be safe before step 2.
+
+This procedure is manual and covers direct `/actions` calls. For **work orders** use the next section.
+
+## Stuck work orders (reconcile, never resend)
+
+Work orders (`workflow-states.md` section 3) have a reconcile route. Nothing sweeps them in the background, so you
+look for them yourself:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" '127.0.0.1:8000/workorders?status=running'
+curl -H "Authorization: Bearer $TOKEN" '127.0.0.1:8000/workorders?status=needs_reconciliation'
+curl -X POST -H "Authorization: Bearer $TOKEN" 127.0.0.1:8000/workorders/<id>/reconcile
+```
+
+- `running`, `ready`, `verifying` or `needs_reconciliation` after a crash: call `reconcile`. For the first three it
+  answers 409 `too_recent` until 10 minutes (`DEFAULT_RUNNING_LEASE`) have passed since the order's last move; a
+  handler may still be writing, and the executor has no handler timeout, so a handler running longer than that can
+  still lose the race (the order may be failed and a late receipt is refused). Then:
+  - `ready` with its approval still `approved`: the order goes back to `awaiting_approval`
+    (`returned_before_run`); nothing was sent. Run `execute` again if you still want it.
+  - otherwise it reads the effect back and never calls the tool again: found -> `completed` (receipt source
+    `reconciled`), not found -> `failed`, unreadable -> `needs_reconciliation`; retry later.
+- `captured`, `planned`: submit the same signal again to resume it, or cancel. `blocked`, `awaiting_approval`: no
+  effect has happened; cancel with `POST .../cancel` (it denies the approval first).
+- A denied or expired approval turns an `awaiting_approval` order `denied` on `execute` or on the next `GET`.
+- Do not spend a work-order approval with `POST /approvals/<id>/execute`: it answers 409 `work_order_approval`. Use
+  `POST /workorders/<id>/execute`. If an approval was consumed by something else, `execute` moves the order to
+  `needs_reconciliation` (`approval_consumed`).
+- The only adapter is the fake demo one (`fake.tasks.create`), so "the effect" is a row in `fake_tasks`; there is no
+  real system to check yet.
+
+## Rotate `OWNER_API_TOKEN` (ends all sessions)
+
+1. Generate a new value of at least 32 characters in your password manager. Do not reuse the old one.
+2. Edit `.env` (do not print it): replace `OWNER_API_TOKEN`.
+3. Restart the API. The session key derives from the token, so every cookie is invalid at once.
+4. Restart the desktop app or sign in again in the browser with the new token. The desktop reads the token from
+   `.env` to sign in; the web app needs it typed once.
+5. Update any script or `curl` that sends the bearer. If the old token may have leaked, also check `audit_log` for
+   approvals decided after the suspected time.
+
+<!-- pragma: allowlist secret --> Other secrets: `uv run python scripts/gen_dev_secrets.py --upgrade` only *adds* settings newer than your `.env`;
+it does not rotate existing values. Changing `POSTGRES_PASSWORD` after the volume exists does not change the stored
+password (README Troubleshooting); `ENCRYPTION_MASTER_KEY` changes make live sealed arguments unreadable
+(`arguments_unreadable`), so rotate only with no pending approvals.
+
+## Backup and restore (manual; **not in repo**)
+
+What to save: the Postgres data, `ARTIFACT_ROOT` (default `var/artifacts`, run reports), and your `.env` stored
+separately and securely. Without `ENCRYPTION_MASTER_KEY` only pending approvals are affected.
+
+```bash
+# Postgres service name is "postgres" (compose.yaml); variables come from your own .env (do not print it):
+docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > sivart-backup.dump
+# copy var/artifacts (or your ARTIFACT_ROOT) alongside it
+```
+
+Restore into an empty stack:
+
+```bash
+make services-up
+docker compose exec -T postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists < sivart-backup.dump
+make migrate        # brings the schema to head and re-sets the app role's password from .env
+```
+
+These `pg_dump` / `pg_restore` lines are standard Postgres tooling, not scripts from this repo, and have **not been
+tested here**. Test a restore on a throwaway volume before depending on it. Restoring with the owner role can bypass
+the append-only triggers; keep the dump private. Prune old run reports with
+`uv run python -m scripts.prune_artifacts --days 90` (dry run) and add `--apply` to delete; history rows stay.
+
+## Docker or Postgres down
+
+```bash
+make doctor                 # docker NOT RUNNING? start Docker Desktop first
+make services-up            # starts postgres and waits until healthy
+make logs                   # follow container logs
+```
+
+- `/health/ready` returns non-200 until Postgres answers; the worker logs the error type and retries, it does not
+  exit (`packages/runs/worker.py:71-73`). Wait, then confirm with `make doctor`.
+- Data lives in the named volume `postgres_data`; `make services-down` keeps it. Never remove the volume unless you
+  mean to delete everything.
+- Port 5432 busy: change `POSTGRES_HOST_PORT` in `.env` (README Troubleshooting).
+- After a long outage, restart the worker once so orphan recovery runs.
+
+## Ollama down or cold
+
+- Runs still succeed without a model, with a deterministic summary that says so (`docs/sivart-os.md`). `/propose`
+  returns `unavailable` (502, reason code only).
+- First call after a load can exceed the timeout: the live eval hit a 180 s `ReadTimeout` on a cold model and
+  passed on rerun (2026-11-10). Warm the model once, then retry.
+- `OLLAMA_BASE_URL` must be plain `http` on loopback or Ollama is treated as off
+  (`packages/core/settings.py:116-118`); on Windows set it to `http://127.0.0.1:11434`. Restart the API and worker
+  after changing `.env`.
+- Model not installed: the router tries `OLLAMA_FALLBACK_MODELS` in order. Fallback tool-calling is
+  configured-but-unverified. Do not pull models unless you decide to.
+- Re-run `make evals` after changing the model, prompt or a tool description.
+
+## When none of this fits
+
+Stop the worker, leave Postgres running, and do not hand-edit rows. Read `audit_log` and `run_events` (append-only)
+to reconstruct what happened, then decide with the owner.
