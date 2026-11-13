@@ -1011,3 +1011,28 @@ async def test_the_gate_is_asked_about_the_stored_step_not_the_local_plan() -> N
     assert request.idempotency_key == stored.idempotency_key == "rival"
     # What the unlinked-approval guard relies on: the approval matches a stored step.
     assert await w.store.has_step(request.tool, request.idempotency_key)
+
+
+class DuplicateFirstStore(InMemoryWorkOrderStore):
+    """A duplicate of the same signal arrives and is advanced before its creator moves on."""
+
+    service: OrchestratorService
+
+    async def create(self, signal: Any, work_order: WorkOrder) -> tuple[WorkOrder, bool]:
+        order, created = await super().create(signal, work_order)
+        if created:
+            await self.service.submit_signal(signal.text)
+        return order, created
+
+
+async def test_the_creator_is_not_refused_when_a_duplicate_advanced_the_order_first() -> None:
+    store = DuplicateFirstStore()
+    w = build_world(store=store)
+    store.service = w.service
+
+    order, created = await w.service.submit_signal(ADD)
+
+    assert created is True
+    assert order.status is S.AWAITING_APPROVAL
+    assert len(w.approvals.requests) == 1
+    assert len(await w.store.steps(order.id)) == 1

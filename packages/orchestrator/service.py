@@ -117,7 +117,10 @@ class OrchestratorService:
         )
         order, created = await self._store.create(signal, captured)
         if created:
-            return await self._advance(order, plan), True
+            try:
+                return await self._advance(order, plan), True
+            except OrchestratorError:  # a duplicate submit advanced it first; its result stands
+                return await self._require(order.id), True
         earlier = await self._store.signal(order.id)
         if earlier is None or earlier.text.casefold() != signal.text.casefold():
             raise OrchestratorError("dedupe_conflict")  # same key, different request
