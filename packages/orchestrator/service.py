@@ -192,7 +192,13 @@ class OrchestratorService:
         gated = await self._gate.authorize_approved(request_id, call)
         if gated.action is None:
             return await self._move(ready, S.DENIED, reason=gated.reason)
-        running = await self._move(ready, S.RUNNING)
+        try:
+            running = await self._move(ready, S.RUNNING)
+        except OrchestratorError:
+            # The owner cancelled in between: the approval is spent and nothing will run. Record
+            # that as the gate does; left `consumed` it would read as executed.
+            await self._gate.mark_failed(request_id)
+            raise
 
         result = await self._executor.execute(gated.action)
         if result.status is not ExecutionStatus.SUCCEEDED:
@@ -220,6 +226,9 @@ class OrchestratorService:
                     return await self._move(
                         order, S.AWAITING_APPROVAL, reason="returned_before_run"
                     )
+                if request is not None and request.status is ApprovalStatus.CONSUMED:
+                    # Spent by an execute that died before the move to RUNNING: nothing ran.
+                    await self._gate.mark_failed(request.id)
             if order.status is not S.VERIFYING:
                 order = await self._move(order, S.NEEDS_RECONCILIATION, reason="interrupted")
         elif order.status is not S.NEEDS_RECONCILIATION:
