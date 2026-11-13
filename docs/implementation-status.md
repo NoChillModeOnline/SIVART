@@ -1,6 +1,6 @@
 # Implementation status
 
-Status: 2026-11-12, branch `worktree-ollama-model-roles` (PR #27: Phase 1 backend, approvals cookie auth, web
+Status: 2026-11-12, `main` after PR #27 (Phase 1 backend, approvals cookie auth, web
 Approvals, Command and Workflows pages, desktop honesty pass). This is a development-stage, single-owner, localhost system. It is not production-ready and nothing here
 claims otherwise.
 
@@ -19,8 +19,11 @@ repo), **blocked** (must not be enabled yet), **deferred** (decided for later). 
 The `make test` figures were reported by the backend session; cargo, lint, secrets and audit were not rerun for this
 PR's later edits. **Not run locally:** `npm run e2e` (including `e2e/workflows.spec.ts`, which approves through the
 Approvals page) because Docker/Postgres were unavailable; the SQL tests and e2e run only in CI. **Not run at all:**
-`cargo audit`; a live desktop run; live Ollama; `pg_dump`/`pg_restore`. Web vitest, typecheck and build were rerun for
+a live desktop run; live Ollama; `pg_dump`/`pg_restore`. Web vitest, typecheck and build were rerun for
 the review fixes (see the PR).
+
+CI on the PR head `433276c` and on the merge commit `ece18c2` (2026-11-12): all 12 workflow jobs green, including
+`integration` (Postgres), `e2e` and `desktop-cargo-audit` (`cargo audit`).
 
 ## Verified baseline before Phase 1 (2026-11-10, `db79cd1`)
 
@@ -35,8 +38,8 @@ the review fixes (see the PR).
 | `npm run e2e` | first run **failed** (stack exited early, cause not found; ran while cargo compiled); rerun **12 passed**. No e2e spec covers approvals. |
 | `make evals` (`qwen3.5:latest`) | first run **failed** (ReadTimeout at 180 s, cold model load); rerun **passed** (benign 100% proposed; no-tool and hostile 0% proposed), 9m29s |
 
-**Not run:** `cargo audit`; the GitHub CI workflow (`.github/workflows/ci.yml` has never run on GitHub, README
-Current limitations). Two first-run failures were environmental and passed on rerun; the e2e cause is unknown, so
+**Not run in this local baseline:** `cargo audit` and the GitHub CI workflow (CI runs both on every pull request;
+see the section above). Two first-run failures were environmental and passed on rerun; the e2e cause is unknown, so
 treat e2e as flaky until it passes repeatedly. Source: the plan's "Verification of this report"; re-run before
 relying on it after any change. The edits in PR #27 to `apps/api/{actions,approvals,main}.py`,
 `tests/unit/test_approvals_session.py` and everything under `packages/orchestrator` and `packages/verification` post-date
@@ -53,7 +56,7 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Approval state machine + DB trigger | implemented, verified (Postgres tests) | `approvals.py:14`, migration `0008` :43-72 | Same as above |
 | Approval API (bearer) | implemented, verified | `apps/api/approvals.py` | n/a |
 | Approval API (cookie session) | implemented in PR #27; unit tests pass | `apps/api/approvals.py`, `actions.py`, `main.py`; `tests/unit/test_approvals_session.py` (cookie, CSRF, forged, foreign Host, signed-out, budget). Before this PR the router was bearer-only. No live desktop run | Owner review of auth change; live desktop run |
-| Approval GUI (web) | implemented in PR #27; web unit tests pass | `apps/web/src/pages/Approvals.tsx` (+ test, `lib/approvals.ts`); `nav.ts` adds an Approvals entry. `e2e/workflows.spec.ts` approves through this page but was not run locally (no Docker/Postgres); CI runs it | Confirm the CI e2e run is green |
+| Approval GUI (web) | implemented in PR #27; web unit tests pass | `apps/web/src/pages/Approvals.tsx` (+ test, `lib/approvals.ts`); `nav.ts` adds an Approvals entry. `e2e/workflows.spec.ts` approves through this page; not run locally (no Docker/Postgres), green in CI's `e2e` job on `433276c` | Live desktop run |
 | Work orders, signals, deterministic planner, receipts, verifier, manual reconciliation | implemented (unit/integration tests pass; not yet run against a live desktop) | `packages/orchestrator/{transitions,service,planner,intake,sql}.py`, `packages/verification/create_task.py`, migration `0011` (trigger mirrors the transition table), routes `apps/api/workorders.py`; tests `tests/unit/test_orchestrator.py`, `test_workorders_api.py`, `tests/integration/test_work_orders_postgres.py`. One type (`create_task`), one step. | Owner review of migration `0011`; live GUI run |
 | Sweeper / automatic recovery of stuck work orders | not built | Nothing moves stuck orders automatically; `POST /workorders/{id}/reconcile` is a manual call, allowed for `running`, `ready` and `verifying` only after the 10 minute lease (`DEFAULT_RUNNING_LEASE`, `service.reconcile`). The executor has no handler timeout, so the lease is not tied to one | Design review; a handler timeout |
 | Work-order dedupe | implemented, coarse | Same UTC day plus case-folded text, or explicit `dedupe_key` (`intake.py`; a reused key with different text is 409 `dedupe_conflict`) | Owner decides if too coarse |
@@ -68,7 +71,7 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Connectors: calendar (Outlook, read-only), email, issues | disconnected / proposed | `packages/integrations/` empty; no app credentials | Own app registration and OAuth; read-only first; every write via `ActionGate` |
 | Connector: Discord bot | disconnected (stub) | `apps/discord_bot/main.py:13,21` exits without token; gateway not built | Token plus design review |
 | GUI: Overview, Skills, Runs | implemented, verified (unit + e2e) | `apps/web/src/App.tsx`, `nav.ts` (HEAD) | n/a |
-| GUI: Command, Workflows | implemented; web unit tests pass; e2e specs exist (`e2e/workflows.spec.ts`) but were not run locally (no Docker/Postgres), CI runs them | `apps/web/src/pages/Command.tsx`, `Workflows.tsx`; the API they call: `apps/api/workorders.py` | Confirm CI e2e, then live desktop run |
+| GUI: Command, Workflows | implemented; web unit tests pass; e2e specs exist (`e2e/workflows.spec.ts`); not run locally (no Docker/Postgres), green in CI's `e2e` job on `433276c` | `apps/web/src/pages/Command.tsx`, `Workflows.tsx`; the API they call: `apps/api/workorders.py` | Live desktop run |
 | GUI: Memory, Calendar, Integrations, Operations | proposed / deferred | `nav.ts` marks Memory, Projects, Automations, Research, Content, Settings "deferred"; Calendar, Integrations and Operations have no entry. (The "9 surfaces" list is from the plan; this repo does not contain it, so the mapping is the plan's.) | One screen per phase, each with a spec |
 | Desktop (Tauri) | implemented, verified (214 TS + 45 Rust tests at the baseline); live approvals path unverified | `docs/sivart-desktop.md` (section "Approvals sign-in fix and honesty pass (2026-11-10)": approvals-unavailable indicator, dead trust/bypass switch removed, "autonomy is UI only" label); `api.rs:84,169`. Those edits are in PR #27 and post-date the baseline | Confirm `/approvals` works with the cookie against a live API (not done) |
 | Voice (faster-whisper STT, Chatterbox/Windows TTS) | implemented; on-demand start/stop unverified | `packages/voice/`, `apps/api/voice.py` | n/a |
@@ -77,7 +80,7 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Isolation for engineering execution | blocked | No sandbox; only fixed-argv `git` (`packages/skills/collector.py:90,111`) | Real boundary (e.g. no-network container, no credentials) before any unattended execution |
 | Standing consent | deferred | Not built; external effects cannot be allowlisted (`engine.py:42`) | Phase 5 or later; never for high-risk classes |
 | Budgets (steps, retries, daily cost) | proposed | Usage recorded, never enforced; only the last usage entry kept (`service.py:76-87`) | Owner sets limits |
-| Ops and CI | CI configured-but-unverified; local checks verified | `.github/workflows/ci.yml` never run on GitHub; `make` targets in `Makefile`; Postgres in Docker only | Push and observe a green CI run; run `cargo audit` |
+| Ops and CI | CI verified (2026-11-12: all 12 jobs green on PR #27's head `433276c` and on `main`); local checks verified | `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, including `integration`, `e2e` and `desktop-cargo-audit`; `make` targets in `Makefile`; Postgres in Docker only | n/a |
 | Backup and restore | proposed (manual) | No script in the repo; see `recovery-runbook.md` | Test a restore before relying on it |
 
 ## Reading this table
