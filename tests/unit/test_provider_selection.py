@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from packages.core.settings import Settings
-from packages.runs import wiring
 from packages.runs.wiring import build_run_runtime
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.router import Selection, cache_selection
@@ -66,7 +65,7 @@ async def test_without_a_model_no_http_client_is_built(
     def forbidden(*args: object, **kwargs: object) -> httpx.AsyncClient:
         raise AssertionError("an Ollama client was built although OLLAMA_MODEL is unset")
 
-    monkeypatch.setattr(wiring.httpx, "AsyncClient", forbidden)
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
     settings = Settings(_env_file=None, artifact_root=tmp_path)  # type: ignore[call-arg]
     engine = create_async_engine(URL)
     runtime = build_run_runtime(settings, engine)
@@ -90,7 +89,7 @@ async def test_with_a_model_the_client_is_built_and_closed(
         built.append(client)
         return client
 
-    monkeypatch.setattr(wiring.httpx, "AsyncClient", tracking)
+    monkeypatch.setattr(httpx, "AsyncClient", tracking)
     settings = Settings(_env_file=None, artifact_root=tmp_path, ollama_model="m")  # type: ignore[call-arg]
     engine = create_async_engine(URL)
     runtime = build_run_runtime(settings, engine)
