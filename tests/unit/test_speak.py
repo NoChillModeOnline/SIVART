@@ -4,12 +4,11 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
 
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.voice import MAX_SPEECH_CHARS, build_speech_router
 from packages.core.settings import Settings
 from packages.voice.speak import MAX_AUDIO_BYTES, ChatterboxSpeaker, SpeechError
+from tests.fakes import owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -120,20 +119,10 @@ class StubSpeaker:
         return self.result
 
 
-def client_for(
-    stub: StubSpeaker, requests: SlidingWindowLimiter | None = None
-) -> httpx.AsyncClient:
+def client_for(stub: StubSpeaker) -> httpx.AsyncClient:
     app = FastAPI()
-    app.include_router(
-        build_speech_router(speaker=stub, owner_token=SecretStr(TOKEN), requests=requests)
-    )
+    app.include_router(build_speech_router(access=owner_access(), speaker=stub))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
-
-
-async def test_the_route_needs_the_owner_token() -> None:
-    async with client_for(StubSpeaker()) as client:
-        denied = await client.post("/voice/speak", json={"text": "hi"})
-    assert denied.status_code == 401
 
 
 async def test_the_route_returns_wav_audio() -> None:
@@ -170,13 +159,3 @@ async def test_failures_are_a_status_and_a_bare_reason(code: str, status: int) -
         response = await client.post("/voice/speak", json={"text": "hi"}, headers=AUTH)
     assert response.status_code == status
     assert response.json() == {"detail": code}
-
-
-async def test_the_request_budget_returns_429() -> None:
-    limiter = SlidingWindowLimiter(limit=1, window_seconds=60.0)
-    async with client_for(StubSpeaker(), requests=limiter) as client:
-        assert (
-            await client.post("/voice/speak", json={"text": "a"}, headers=AUTH)
-        ).status_code == 200
-        limited = await client.post("/voice/speak", json={"text": "a"}, headers=AUTH)
-    assert limited.status_code == 429

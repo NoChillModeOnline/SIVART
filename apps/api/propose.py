@@ -8,10 +8,9 @@ from typing import Literal, Protocol
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
+from apps.api.auth import Budget, OwnerAccess
 from apps.api.responses import respond
 from packages.models.proposer import MAX_REQUEST_LENGTH, Proposal, ProposerError
 from packages.tools.calls import InvalidCallError, ToolCall, validate_call
@@ -38,13 +37,11 @@ class ProposeResponse(BaseModel):
 
 def build_propose_router(
     *,
+    access: OwnerAccess,
     proposer: Proposer,
     registry: ToolRegistry,
-    owner_token: SecretStr | None,
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
-    guard = owner_guard(owner_token, failures=failures, requests=requests)
+    guard = access.guard(Budget.PROPOSE)
     router = APIRouter(tags=["propose"], dependencies=[Depends(guard)])
 
     @router.post("/propose")

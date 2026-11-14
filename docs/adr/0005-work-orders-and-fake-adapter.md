@@ -30,8 +30,8 @@ real blast radius to every bug in that path.
   `EXTERNAL_EFFECT`, writing to a local `fake_tasks` table with a unique idempotency key. It is mounted in the owner
   API's policy registry only, never in the proposer's registry. Receipts and responses carry `adapter: "fake"`.
   It exists to test the path; it does not touch any real task system.
-- `/approvals` and `/actions` now accept the signed session cookie as well as the bearer token, through the same
-  `owner_guard` and shared limiters, so the web GUI and desktop can approve without holding the token.
+- `/approvals` and `/actions` now accept the signed session cookie as well as the bearer token, through
+  the shared `OwnerAccess` guard and limiters, so the web GUI and desktop can approve without holding the token.
 
 ## Consequences
 

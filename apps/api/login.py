@@ -1,37 +1,26 @@
 """Exchange the owner token for a browser session cookie. The token never reaches page storage."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import SecretStr
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
-from apps.api.session import SESSION_COOKIE, SessionSigner
+from apps.api.auth import Budget, OwnerAccess
+from apps.api.session import SESSION_COOKIE
 from packages.core.clock import utc_now
 
 
 def build_session_router(
-    owner_token: SecretStr | None,
-    signer: SessionSigner,
+    access: OwnerAccess,
     *,
-    allowed_hosts: Sequence[str] = (),
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
     clock: Callable[[], datetime] = utc_now,
     secure_cookie: bool = False,  # the local GUI is served over plain http on 127.0.0.1
 ) -> APIRouter:
     router = APIRouter(prefix="/session", tags=["session"])
+    signer = access.sessions
     # Logging in takes the bearer token only; checking a session accepts the cookie as well.
-    login_guard = owner_guard(owner_token, failures=failures, requests=requests)
-    session_guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=signer,
-        allowed_hosts=allowed_hosts,
-    )
+    login_guard = access.guard(Budget.RUN, login=True)
+    session_guard = access.guard(Budget.RUN)
 
     @router.post("", dependencies=[Depends(login_guard)])
     async def login(response: Response) -> dict[str, str]:

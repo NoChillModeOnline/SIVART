@@ -51,9 +51,12 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   schema or accept one in arguments. A new backend must reuse `wire_names` and `proposal_for`, return a reason
   code on every failure, and never log or return prompts, arguments or upstream error text. Add it to the
   `BACKENDS` table in `tests/evals/test_proposer_adversarial.py` so it faces the same hostile replies.
-- Every owner route is guarded by `owner_guard` with the shared limiters from `build_limits()` in
-  `apps/api/main.py` (failed-auth lockout plus a request budget). A new owner router must take `failures` and
-  `requests` and pass them to `owner_guard`, and `create_app` must wire it; test the 429 path.
+- Every owner route is guarded by the one `OwnerAccess` object in `apps/api/auth.py` (shared failed-auth
+  lockout, one request budget per `Budget`, session signer, Host/Origin/CSRF checks). A new owner router takes
+  `access: OwnerAccess`, uses `access.guard(Budget.X)` (only login passes `login=True`), and is wired from
+  `create_app`. `tests/unit/test_owner_route_sweep.py` sweeps every route (401 without credentials, 429 at
+  its budget); a deliberately public route must be added to its explicit allowlist. Tests that do not care
+  about limits use `OwnerAccess.unlimited` (via `tests.fakes.owner_access`); production wiring never does.
 - Skills (`packages/skills`) and runs (`packages/runs`, `packages/runtime`): a skill is registered explicitly in
   code with a `SkillManifest` (input model forbids extras; external effects require approval). Only `RunService`
   executes skills, and only the worker (`apps.worker.main --serve`) calls it; the API starts, watches and cancels
