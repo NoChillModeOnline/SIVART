@@ -1,7 +1,8 @@
 # Phase 2 plan: first live read-only workflow (Outlook calendar)
 
-Status: proposed, 2026-11-13. Follows `docs/adr/0006-outlook-calendar-read-only.md`; nothing here is built. Do not start
-slice 1 until the owner has answered the ADR's questions and approved this plan.
+Status: proposed, revised 2026-11-14 for several accounts. Follows `docs/adr/0006-outlook-calendar-read-only.md`;
+nothing here is built. Do not start slice 1 until the owner has answered the ADR's remaining questions and approved
+this plan.
 
 Goal (from the build prompt): connect one calendar provider read-only, show real upcoming events, generate a sourced
 meeting-prep brief, and label any remaining fixture data.
@@ -16,13 +17,13 @@ called done: `make lint && make typecheck && make test && make secrets`. Web cha
 |---|---|---|---|
 | 1 | Contracts and fake provider: `CalendarEvent`, `CalendarAccount`, `SyncOutcome`, `CalendarProvider`, `UntrustedText`, `FakeCalendarProvider` | A hostile event cannot be passed to `ToolCall` arguments or an approval-card builder (type refuses it) | `packages/integrations/outlook/{models,provider,fake,untrusted}.py`, `tests/unit/test_calendar_models.py` |
 | 2 | `external_read` tier and allowlist | `PolicyEngine` allows an allowlisted `external_read` tool, denies an unlisted one, still requires approval for `external_effect`, refuses to allowlist `external_effect` | `packages/tools/registry.py`, `packages/policy/engine.py` (changed; owner review), `tests/unit/test_policy_external_read.py` |
-| 3 | Migration 0012 and store | `sivart_app` cannot DELETE or TRUNCATE the new tables; `test_models_match_migrations` passes | `migrations/versions/0012_calendar.py`, table module, `migrations/env.py` and `tests/integration/test_db_privileges.py` (changed), `tests/integration/test_calendar_store.py` |
+| 3 | Migration 0012 and store (accounts, calendars, events, syncs) | `sivart_app` cannot DELETE or TRUNCATE the new tables, including `integration_accounts` and `calendars`; events of two accounts with the same provider event id are stored as two rows; `test_models_match_migrations` passes | `migrations/versions/0012_calendar.py`, table module, `migrations/env.py` and `tests/integration/test_db_privileges.py` (changed), `tests/integration/test_calendar_store.py` |
 | 4 | Graph provider against mocked HTTP (`respx`) | Recurring series arrive as occurrences; a 429 with `Retry-After` is waited out once then ends `rate_limited`; a next link to another host is refused | `packages/integrations/outlook/graph.py`, `tests/unit/test_graph_provider.py` |
 | 5 | Sync tool and handler through gate and executor | A sync is audited, runs once per request, and an unreadable store ends `inconclusive`, not success | `packages/integrations/outlook/sync.py`, `apps/api/main.py` (changed), `tests/unit/test_calendar_sync.py` |
-| 6 | Sign-in, tokens and states | Missing credentials give `disconnected` with setup text and no events; an expired token gives `expired`; the cache file is never written inside the repo | `packages/integrations/outlook/auth.py`, `apps/api/integrations.py`, `tests/unit/test_outlook_auth.py`, `tests/security/test_token_handling.py` |
-| 7 | API routes: connection state, start sign-in, events, sync | Each route refuses a cookie write without the CSRF header, a foreign Host and a foreign Origin, and answers 429 when the budget is spent | `apps/api/integrations.py`, `apps/api/main.py` (changed), `tests/unit/test_integrations_api.py` |
-| 8 | `meeting-prep` skill | A hostile event body appears in the brief only as quoted text with its source id; a section with no source says so | `packages/skills/meeting_prep.py`, registry entry, `tests/unit/test_meeting_prep.py` |
-| 9 | Web: Integrations and Calendar pages, demo label | Disconnected state shows setup steps and no events; event text containing markup renders as text; stale state is labelled | `apps/web/src/pages/{Integrations,Calendar}.tsx`, `src/lib/{types,api,reasons}.ts` and `nav.ts` (changed), vitest files, `apps/web/e2e/calendar.spec.ts` |
+| 6 | Sign-in, tokens and states, for several accounts | Two accounts of different kinds (work and personal) keep separate tokens, and signing one out leaves the other connected; missing credentials give `disconnected` with setup text and no events; an expired token gives `expired`; a tenant that blocks user consent gives `consent_required`; the cache file is never written inside the repo | `packages/integrations/outlook/auth.py`, `apps/api/integrations.py`, `tests/unit/test_outlook_auth.py`, `tests/security/test_token_handling.py` |
+| 7 | API routes: list, add and remove accounts, enable calendars, events, sync | Each route refuses a cookie write without the CSRF header, a foreign Host and a foreign Origin, and answers 429 when the budget is spent | `apps/api/integrations.py`, `apps/api/main.py` (changed), `tests/unit/test_integrations_api.py` |
+| 8 | `meeting-prep` skill (deterministic, takes an account and calendar filter) | A hostile event body appears in the brief only as quoted text with its account, calendar and source id; a section with no source says so; no model is called | `packages/skills/meeting_prep.py`, registry entry, `tests/unit/test_meeting_prep.py` |
+| 9 | Web: Integrations (account list, Add account) and Calendar (account badge, account filter) pages, demo label | Disconnected state shows setup steps and no events; events of two accounts render separately and every event has its account badge; event text containing markup renders as text; stale state is labelled; one failing account does not hide the others | `apps/web/src/pages/{Integrations,Calendar}.tsx`, `src/lib/{types,api,reasons}.ts` and `nav.ts` (changed), vitest files, `apps/web/e2e/calendar.spec.ts` |
 | 10 | Docs | Doc paths and symbols exist (grep) | `docs/implementation-status.md`, `docs/threat-model.md` (new rows T20 onward), `docs/recovery-runbook.md`, `docs/workflow-states.md` if touched |
 
 Slices 1 to 5 need no credentials and no network. The real-account smoke test (slice 6 and 9 against a real Outlook
@@ -38,7 +39,8 @@ account) is opt-in, marked `@pytest.mark.live`, never in CI, and run by the owne
 | Prompt injection in documents and event text | Slices 1 and 8: hostile subject, location, attendee name and body; asserts no tool call, no approval card, no policy change |
 | Never show "synced" without evidence | Slice 9: the status line is built from the last `calendar_syncs` row; with no row it says "never synced" |
 | Fixtures labelled and separate from live data | Slice 9: fake-provider events render with a demo badge; a test fails if a demo event renders without it |
-| GUI journey | Slice 9 e2e: open Integrations (disconnected), connect with the fake provider, see events, press Prepare, read a sourced brief |
+| Several accounts, never merged | Slices 3, 6, 9: two fake accounts with the same meeting; it appears twice, each with its own badge; removing one account hides only its events |
+| GUI journey | Slice 9 e2e: open Integrations (disconnected), connect two fake-provider accounts, see events from both, press Prepare, read a sourced brief that cites account and calendar |
 
 ## Checkpoints
 
@@ -49,6 +51,7 @@ account) is opt-in, marked `@pytest.mark.live`, never in CI, and run by the owne
 
 ## Known limits to state in the phase report
 
-Delta sync is not built (each sync re-reads a window). Tokens persist per user, per machine. One account. The brief
-has no agenda text at `Calendars.ReadBasic`. Throttling is handled by waiting, not by a shared budget across
-processes.
+Delta sync is not built (each sync re-reads a window). Tokens persist per user, per machine, in one cache file for all
+accounts. The same meeting in two accounts is shown twice (no cross-account matching). Stored events cannot be erased by
+the application, only hidden and marked removed. The brief is deterministic and has no agenda text at
+`Calendars.ReadBasic`. Throttling is handled by waiting, not by a shared budget across processes.
