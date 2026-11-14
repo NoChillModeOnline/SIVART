@@ -180,9 +180,11 @@ manual call:
 - `awaiting_approval`: no effect. A denied or expired approval turns the order `denied` on the next `execute` or `GET`.
 - `ready`, `running`, `verifying`: `POST .../reconcile` answers 409 `too_recent` until `DEFAULT_RUNNING_LEASE`
   (10 minutes since the last move) has passed. After it: `ready` with an approval still `approved` goes back to
-  `awaiting_approval` (`returned_before_run`, nothing was sent); a `ready` order whose approval is `consumed`
-  has it marked `failed` (an execute died before running, so nothing was sent); otherwise `ready` and `running`
-  go to `needs_reconciliation` (`interrupted`); `verifying` is verified again in place. Then the effect is read back. The
+  `awaiting_approval` (`returned_before_run`, nothing was sent); every other `ready` order, and every `running`
+  one, goes to `needs_reconciliation` (`interrupted`); `verifying` is verified again in place. A `ready` order
+  whose approval is `consumed` (an execute spent it and never reached `running`) also has that approval marked
+  `failed`, but only once the move to `needs_reconciliation` has won: if a slow execute wins `ready -> running`
+  first, reconcile answers 409 `conflict` and the approval stays `consumed`. Then the effect is read back. The
   tool is never called again.
 - `needs_reconciliation`: `reconcile` reads back. Passed -> `completed` plus a `reconciled` receipt; missing or wrong
   -> `failed`; unreadable -> stays `needs_reconciliation`.
