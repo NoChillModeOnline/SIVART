@@ -1,8 +1,9 @@
-# 0006. Outlook calendar, read-only (Phase 2)
+# 0006. Outlook calendar, read-only, several accounts (Phase 2)
 
-Status: proposed, 2026-11-13. Not accepted until the owner answers the questions at the end. Builds on 0005. This ADR
-proposes two changes to the safety boundary (a new risk tier and one route that cannot use the session cookie); both
-need the owner's review before any code is written.
+Status: proposed, revised 2026-11-14 with the owner's answers. Not accepted until the questions at the end are
+answered. Builds on 0005. This ADR proposes two changes to the safety boundary (a new risk tier, approved in
+principle by the owner, and one route that cannot use the session cookie); both are reviewed by the owner before
+they merge.
 
 ## Context
 
@@ -11,7 +12,18 @@ real provider, read-only: show real upcoming events and build a sourced meeting-
 application holds a real credential and the first time untrusted text from outside (event subjects, locations,
 attendee names, bodies) enters the system. Nothing in Phase 2 writes to a calendar.
 
+The owner wants several Outlook accounts connected at once, mixing work, school and personal accounts, each with its
+own calendars. Phase 2 is designed for that from the start, because one account per install would make the data
+model, the token cache and the GUI wrong later.
+
 Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything not marked is a design choice.
+
+## Owner decisions (2026-11-14)
+
+- Add `msal` for sign-in and token handling.
+- Add the `external_read` risk tier.
+- The meeting-prep brief is deterministic only; no model text.
+- Several accounts of any kind, and several calendars per account.
 
 ## Decision
 
@@ -19,10 +31,13 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
 
 - `packages/integrations/outlook/` holds a `CalendarProvider` protocol, a Graph implementation and a
   `FakeCalendarProvider`, split into a reader and a fetcher like `packages/tools/fake_tasks.py`.
-- A sync fetches events and stores them in local tables. The GUI and skills read only those tables; nothing but the
-  sync touches the network.
-- The Graph call is `GET /me/calendarView` with `startDateTime` and `endDateTime`. It returns occurrences, exceptions
-  and single instances, so the server expands recurring events (MS, `graph/api/user-list-calendarview`).
+- A sync fetches events for one account and stores them in local tables. The GUI and skills read only those tables;
+  nothing but the sync touches the network.
+- The Graph call is `calendarView` with `startDateTime` and `endDateTime`. It returns occurrences, exceptions and
+  single instances, so the server expands recurring events (MS, `graph/api/user-list-calendarview`). `GET
+  /me/calendarView` reads the default calendar only; each other calendar is read by its own calendarView call, so
+  the sync loops over the account's enabled calendars. Whether `Calendars.ReadBasic` also covers listing an
+  account's calendars is open item 5.
 - Times come back in UTC unless a `Prefer: outlook.timezone` header is sent (MS). Store the UTC instant plus the
   event's original time zone name; show times in the owner's local zone; keep all-day events as dates.
 - Paging: follow `@odata.nextLink` until it is absent, using the whole URL and never extracting the skip token. A
@@ -31,17 +46,38 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
   whose host is `graph.microsoft.com`.
 - Throttling: a throttled call gets HTTP 429 with `Retry-After`; wait that long and do not retry immediately (MS,
   `graph/throttling`). The Outlook limits are 10,000 requests per 10 minutes and four concurrent requests per app ID
-  and mailbox (MS, `graph/throttling-limits`). The sync makes requests one at a time and retries at most twice per
-  sync. A sync that still fails ends as `rate_limited` with the wait time, not as an empty calendar.
+  and mailbox (MS, `graph/throttling-limits`). The limit is per mailbox, so accounts do not share a budget, but a
+  sync still makes requests one at a time and retries at most twice. A sync that still fails ends as `rate_limited`
+  with the wait time, not as an empty calendar.
+
+### Several accounts and calendars
+
+- One app registration that accepts work, school and personal accounts, signing in with authority `common` (MS,
+  MSAL Python overview: `common` signs in both work and personal Microsoft accounts). Every account uses the same
+  client id and redirect URI.
+- MSAL keeps several accounts in one token cache: `get_accounts` lists them and a token is requested for one
+  chosen account (MS, MSAL Python "Acquire tokens"). Each account is a row in `integration_accounts` holding
+  provider, a label, the MSAL account identifier, tenant kind (work, school or personal, as reported at sign-in) and
+  status. Tokens never go in that row.
+- A `calendars` table lists each account's calendars with an enabled flag. The owner chooses which calendars sync.
+- Events are never merged across accounts. Each event keeps its account id, calendar id and provider event id, and
+  the GUI shows an account badge on every event. The same meeting invited to two of the owner's mailboxes appears
+  twice. No cross-account matching is attempted in Phase 2.
+- One account failing never hides the others: each account has its own state and its own last sync row.
+- Removing an account signs it out (its tokens leave the cache) and marks it `disconnected`. Its stored events are
+  marked removed and hidden, not erased, because `sivart_app` has no DELETE (CLAUDE.md). The build prompt also asks
+  for deletion and export of stored records; this gap is stated in the known limits and is question 3 below.
 
 ### Policy and audit
 
 - A sync runs as a registered tool through `ActionGate` and `Executor`, so each one is audited and no code calls a
-  handler directly. The tool is mounted in the owner API's registry only, never in the proposer's registry.
-- Proposed change: a fourth risk tier, `external_read`. It is allowed only for tools on an explicit allowlist and never
-  needs approval. Today's `read` tier means local reads (`PolicyEngine.evaluate` allows it without a list), so reusing
-  it would let any future network read through unreviewed. `external_effect` stays never allowlistable.
-  **This changes `packages/policy/engine.py` and `packages/tools/registry.py`; it is flagged for owner review.**
+  handler directly. The tool is mounted in the owner API's registry only, never in the proposer's registry. The
+  audit row carries an account id, never a token or event text.
+- New risk tier `external_read` (approved in principle). It is allowed only for tools on an explicit allowlist and
+  never needs approval. Today's `read` tier means local reads (`PolicyEngine.evaluate` allows it without a list), so
+  reusing it would let any future network read through unreviewed. `external_effect` stays never allowlistable.
+  **This changes `packages/policy/engine.py` and `packages/tools/registry.py`; the owner reviews that diff before it
+  merges.**
 
 ### Sign-in and tokens
 
@@ -49,7 +85,7 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
   halves (`initiate_auth_code_flow`, `acquire_token_by_auth_code_flow`), generates `state` if none is given, and
   validates the response (MS, MSAL Python reference). The reference does not describe PKCE for these two methods. It
   does say `acquire_token_interactive` provides PKCE and uses an `http://localhost` redirect (MS, "Acquire tokens").
-  Open item 2 below decides which to use.
+  Open item 2 decides which to use. Adding an account is one run of this flow.
 - The redirect URI is registered exactly under "Mobile and desktop applications". Microsoft recommends `127.0.0.1`
   over `localhost`, ignores the port when matching a localhost redirect, and does not accept an `http://127.0.0.1`
   URI in the portal's text box: it has to be added in the app manifest (MS, `entra/identity-platform/reply-url`).
@@ -58,65 +94,72 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
   Python reference calls plain-file persistence unencrypted and points to MSAL Extensions for encrypted persistence;
   Windows protection for the Python extension is open item 3. Until it is settled, the cache file lives in a
   per-user directory outside the repository with owner-only permissions, and nothing is persisted if the platform
-  offers no protection.
+  offers no protection. One file holds every account, so losing it means signing in again, not losing data.
 - Proposed route exception: the sign-in callback cannot carry the session cookie (the redirect comes from the identity
   provider), so it is guarded by a single-use, short-lived `state` created by an owner-guarded start route. Every
   other Phase 2 route uses `owner_guard` and the shared limiters. **This is the one owner route that does not use
-  `owner_guard`; it is flagged for owner review.**
+  `owner_guard`; the owner reviews it.** It disappears if open item 2 shows `acquire_token_interactive` is the right
+  call.
 
 ### Permissions
 
-- Request `Calendars.ReadBasic`, delegated. Per the Graph pages it is the least-privileged permission for
-  `calendarView` for work, school and personal accounts, needs no admin consent, and leaves out properties "such as
-  body, attachments, and extensions". The permissions page was read through a summary, so confirm the exact wording
-  in the Entra portal at registration time.
+- Request `Calendars.ReadBasic`, delegated, for every account. Per the Graph pages it is the least-privileged
+  permission for `calendarView` for work, school and personal accounts, needs no admin consent, and leaves out
+  properties "such as body, attachments, and extensions". The permissions page was read through a summary, so
+  confirm the exact wording in the Entra portal at registration time.
+- A work or school tenant can still restrict which apps users may consent to. That account ends as
+  `consent_required` with guidance to ask the tenant admin; it does not block the other accounts.
 - Event bodies are the main prompt-injection surface, so they stay out unless the owner chooses `Calendars.Read`.
 
 ### Data (migration 0012)
 
-- `integration_accounts`, `calendar_events`, `calendar_syncs`. Each event row has provider, account id, provider event
-  id, source link, fetch time and a removed flag. No DELETE or TRUNCATE for `sivart_app`; events that disappear at the
-  provider are marked removed. Denied statements go into `tests/integration/test_db_privileges.py`, tables into
+- `integration_accounts`, `calendars`, `calendar_events`, `calendar_syncs`. Each event row has account id, calendar
+  id, provider event id, source link, fetch time and a removed flag. A sync row has account id, started, finished,
+  fetched count and an outcome code. Outcome codes only, never upstream error text.
+- No DELETE or TRUNCATE for `sivart_app`. Events that disappear at the provider, and events of a removed account, are
+  marked removed. Denied statements go into `tests/integration/test_db_privileges.py`, tables into
   `migrations/env.py` for the drift test.
-- A sync's result is a row: started, finished, fetched count, outcome code. Outcome codes only, never upstream error
-  text.
 
 ### Untrusted content
 
 - Subject, location, attendee names and body text are held in a frozen `UntrustedText` type. The gate, approval-card
   builders and tool-argument models do not accept it. A test builds a hostile event (instructions in every field) and
   asserts it cannot reach a tool call, an approval card or a policy decision.
-- The GUI renders these fields as text nodes only.
+- The GUI renders these fields as text nodes only. Account labels are owner-typed and rendered the same way.
 
-### Meeting-prep brief
+### Meeting-prep brief (deterministic)
 
 - A read-only `meeting-prep` skill in `packages/skills`, registered with a `SkillManifest` and run by the worker like
-  `project-status`. It reads only the local tables.
-- Sections: purpose, participants, agenda, commitments, open questions, follow-up. Every line cites its source (event
-  id and source link); a section with no source says so instead of guessing. With `Calendars.ReadBasic` there is no
-  agenda text, so that section says "no agenda text is available at this permission level".
-- Model text reaches a run only through the existing summary path, with no tools, and only when a local model is
-  configured. A run without a model produces the deterministic brief alone.
+  `project-status`. It reads only the local tables and takes an account and calendar filter.
+- Sections: purpose, participants, agenda, commitments, open questions, follow-up. Every line cites its source
+  (account, calendar, event id and source link); a section with no source says so instead of guessing. With
+  `Calendars.ReadBasic` there is no agenda text, so that section says "no agenda text is available at this
+  permission level".
+- No model text. The brief is built by code from stored events. A future decision to add a model summary would need
+  its own review, because event text would then reach a prompt.
 
 ### States the GUI must show
 
-`disconnected` (no credentials, with setup steps), `connected`, `syncing`, `stale` (last good sync older than a
-threshold), `rate_limited`, `expired` (sign-in needed again), `error` (outcome code). Missing credentials produce
-`disconnected`, never sample data. Fake-provider data carries a visible demo label.
+Per account: `disconnected` (no credentials, with setup steps), `connected`, `syncing`, `stale` (last good sync older
+than a threshold), `rate_limited`, `expired` (sign-in needed again), `consent_required`, `error` (outcome code).
+Missing credentials produce `disconnected`, never sample data. Fake-provider data carries a visible demo label.
 
 ### Not in Phase 2
 
-Any write to a calendar, email, Google Calendar, a scheduler, delta sync or change notifications, the Today page.
+Any write to a calendar, email, Google Calendar, a scheduler, delta sync or change notifications, the Today page,
+matching the same meeting across accounts.
 
 ## Consequences
 
 - Phase 2 adds one dependency (`msal`) and one migration. `make audit` runs after the lockfile changes.
 - Until the real-account smoke test runs on the owner's machine, "connected" is verified only against mocked HTTP and
-  the fake provider. Status docs must say so.
+  the fake provider. Status docs must say so. The smoke test should use at least two accounts of different kinds.
+- Known limits: stored events cannot be erased by the application (hidden and marked removed only); one token cache
+  file per machine; no cross-account matching; no delta sync.
 - Phase 3 (the first approved external write) will need provider and account in the approval fingerprint; this ADR
   does not change the fingerprint.
 
-## Open items (not confirmed from Microsoft Learn on 2026-11-13)
+## Open items (not confirmed from Microsoft Learn)
 
 1. Default and maximum page size for `calendarView`.
 2. Whether `initiate_auth_code_flow` / `acquire_token_by_auth_code_flow` apply PKCE for a public client. If not,
@@ -125,15 +168,15 @@ Any write to a calendar, email, Google Calendar, a scheduler, delta sync or chan
 3. How the Python MSAL Extensions package protects a persisted cache on Windows. Microsoft documents DPAPI for the
    Node extensions only.
 4. The Outlook limits above come from a section summary and a Learn search excerpt, not a full-page read.
+5. Whether `Calendars.ReadBasic` allows listing an account's calendars (`GET /me/calendars`), which the multi-calendar
+   design needs.
+6. How a tenant's user-consent policy surfaces to a public client at sign-in, so `consent_required` can be detected
+   reliably rather than guessed from a generic error.
 
 ## Questions for the owner
 
-1. Work or school tenant, or a personal Microsoft account? This sets the authority (`organizations`, `consumers`,
-   `common` or a tenant id). The code reads it from one setting.
-2. Register the Entra app yourself (name, redirect URI, delegated `Calendars.ReadBasic`). The ADR does not need a
-   client id until the smoke test.
-3. Approve adding `msal`, or choose a hand-written OAuth client on `httpx`? Recommended: `msal`, because Microsoft
-   says to use its library for token acquisition rather than your own logic.
-4. Approve the new `external_read` tier?
-5. Approve the one callback-route exception, or wait for open item 2 to see whether it is needed?
-6. Brief: deterministic only, or may it use the local Ollama model for summary text?
+1. Will you register the Entra app yourself (name, "any organizational directory and personal Microsoft accounts",
+   the loopback redirect URI, delegated `Calendars.ReadBasic`)? The ADR needs no client id until the smoke test.
+2. Approve the one callback-route exception, or wait for open item 2 to see whether it is needed?
+3. Stored events cannot be erased by the application. Is "hidden and marked removed" enough, or do you want a
+   separate owner-run purge script (run with the migration role, outside the app) added to the plan?
