@@ -3,10 +3,10 @@
 import httpx
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
-from pydantic import SecretStr
 
-from apps.api.auth import owner_guard
+from apps.api.auth import Budget, Limits
 from apps.api.ratelimit import SlidingWindowLimiter
+from tests.fakes import owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 GOOD = {"Authorization": f"Bearer {TOKEN}"}
@@ -77,12 +77,17 @@ def test_memory_is_bounded_by_the_number_of_tracked_clients(clock: Clock) -> Non
     assert limiter.tracked_keys <= 3
 
 
-def _app(
-    *, failures: SlidingWindowLimiter | None = None, requests: SlidingWindowLimiter | None = None
-) -> httpx.AsyncClient:
-    router = APIRouter(
-        dependencies=[Depends(owner_guard(SecretStr(TOKEN), failures=failures, requests=requests))]
+def _app(clock: Clock, *, failures: int = 1000, requests: int = 1000) -> httpx.AsyncClient:
+    limits = Limits.of(
+        failures=failures,
+        owner=requests,
+        run=1000,
+        propose=1000,
+        window_seconds=WINDOW,
+        clock=clock,
     )
+    access = owner_access(TOKEN, limits=limits)
+    router = APIRouter(dependencies=[Depends(access.guard(Budget.OWNER))])
 
     @router.get("/ping")
     async def ping() -> dict[str, str]:
@@ -94,7 +99,7 @@ def _app(
 
 
 async def test_requests_over_the_budget_get_429_with_retry_after(clock: Clock) -> None:
-    async with _app(requests=_limiter(clock, 3)) as client:
+    async with _app(clock, requests=3) as client:
         statuses = [(await client.get("/ping", headers=GOOD)).status_code for _ in range(3)]
         blocked = await client.get("/ping", headers=GOOD)
 
@@ -105,7 +110,7 @@ async def test_requests_over_the_budget_get_429_with_retry_after(clock: Clock) -
 
 
 async def test_requests_without_the_token_do_not_spend_the_owners_budget(clock: Clock) -> None:
-    async with _app(requests=_limiter(clock, 1)) as client:
+    async with _app(clock, requests=1) as client:
         rejected = [(await client.get("/ping", headers=BAD)).status_code for _ in range(5)]
         accepted = await client.get("/ping", headers=GOOD)
 
@@ -116,7 +121,7 @@ async def test_requests_without_the_token_do_not_spend_the_owners_budget(clock: 
 async def test_repeated_bad_tokens_lock_the_client_out_even_for_the_right_token(
     clock: Clock,
 ) -> None:
-    async with _app(failures=_limiter(clock, 3)) as client:
+    async with _app(clock, failures=3) as client:
         failed = [(await client.get("/ping", headers=BAD)).status_code for _ in range(3)]
         locked_bad = await client.get("/ping", headers=BAD)
         locked_good = await client.get("/ping", headers=GOOD)
@@ -131,7 +136,7 @@ async def test_repeated_bad_tokens_lock_the_client_out_even_for_the_right_token(
 
 
 async def test_successful_requests_never_count_as_failures(clock: Clock) -> None:
-    async with _app(failures=_limiter(clock, 2)) as client:
+    async with _app(clock, failures=2) as client:
         statuses = [(await client.get("/ping", headers=GOOD)).status_code for _ in range(20)]
 
     assert set(statuses) == {200}

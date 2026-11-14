@@ -8,19 +8,16 @@ string as the step's argument. It is limited to that field.
 Approving is done through the existing /approvals/{id}/approve route.
 """
 
-from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
+from apps.api.auth import Budget, OwnerAccess
 from apps.api.responses import respond
-from apps.api.session import SessionSigner
 from packages.orchestrator.intake import InvalidSignalError
 from packages.orchestrator.models import (
     MAX_SIGNAL_LENGTH,
@@ -164,20 +161,10 @@ def _detail(bundle: WorkOrderBundle) -> WorkOrderDetail:
 
 def build_workorders_router(
     *,
+    access: OwnerAccess,
     service: OrchestratorService,
-    owner_token: SecretStr | None,
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
-    sessions: SessionSigner | None = None,
-    allowed_hosts: Sequence[str] = (),
 ) -> APIRouter:
-    guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=sessions,
-        allowed_hosts=allowed_hosts,
-    )
+    guard = access.guard(Budget.RUN)
     router = APIRouter(tags=["workorders"], dependencies=[Depends(guard)])
 
     async def view(work_order_id: UUID) -> WorkOrderDetail:

@@ -8,10 +8,10 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import SecretStr
 
-from apps.api.auth import owner_guard
+from apps.api.auth import Budget, Limits
 from apps.api.login import build_session_router
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.session import SESSION_COOKIE, SessionSigner
+from tests.fakes import owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 OTHER = "another-token-0123456789abcdef012345678"  # pragma: allowlist secret
@@ -29,13 +29,19 @@ class Clock:
 
 
 def make_app(
-    clock: Clock, *, token: str | None = TOKEN, failures: SlidingWindowLimiter | None = None
+    clock: Clock,
+    *,
+    token: str | None = TOKEN,
+    failures: int | None = None,
+    requests: int | None = None,
 ) -> FastAPI:
-    secret = SecretStr(token) if token else None
-    # With no token the guard answers 503 before the signer is ever used.
-    signer = SessionSigner(secret or SecretStr("unused"), ttl=timedelta(hours=1), clock=clock)
-    guard = owner_guard(secret, failures=failures, sessions=signer, allowed_hosts=HOSTS)
-    protected = APIRouter(dependencies=[Depends(guard)])
+    limits = (
+        Limits.of(failures=failures or 1000, owner=requests or 1000, run=1000, propose=1000)
+        if failures or requests
+        else None
+    )
+    access = owner_access(token, hosts=HOSTS, limits=limits, clock=clock)
+    protected = APIRouter(dependencies=[Depends(access.guard(Budget.OWNER))])
 
     @protected.get("/read")
     async def read() -> dict[str, bool]:
@@ -47,9 +53,8 @@ def make_app(
 
     app = FastAPI()
     app.include_router(protected)
-    app.include_router(
-        build_session_router(secret, signer, allowed_hosts=HOSTS, failures=failures, clock=clock)
-    )
+    if token is not None:  # without a token there is no signer, so no login router
+        app.include_router(build_session_router(access, clock=clock))
     return app
 
 
@@ -197,8 +202,7 @@ async def test_a_bearer_client_can_end_all_sessions(clock: Clock) -> None:
 
 
 async def test_bad_logins_lock_the_client_out_even_for_the_right_token(clock: Clock) -> None:
-    failures = SlidingWindowLimiter(limit=2, window_seconds=60.0)
-    transport = httpx.ASGITransport(app=make_app(clock, failures=failures))
+    transport = httpx.ASGITransport(app=make_app(clock, failures=2))
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
         for _ in range(2):
             assert (
@@ -213,13 +217,12 @@ async def test_with_no_token_configured_everything_is_disabled(clock: Clock) -> 
     transport = httpx.ASGITransport(app=make_app(clock, token=None))
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
         assert (await http.get("/read")).status_code == 503
-        assert (await http.post("/session", headers=BEARER)).status_code == 503
+        assert (await http.get("/read", headers=BEARER)).status_code == 503
 
 
 async def test_requests_with_no_credentials_never_lock_the_client_out(clock: Clock) -> None:
     # The login page probes GET /session before anyone has signed in; that is not a guess.
-    failures = SlidingWindowLimiter(limit=2, window_seconds=60.0)
-    transport = httpx.ASGITransport(app=make_app(clock, failures=failures))
+    transport = httpx.ASGITransport(app=make_app(clock, failures=2))
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
         for _ in range(10):
             assert (await http.get("/session")).status_code == 401
@@ -263,8 +266,7 @@ def test_the_signer_rejects_numbers_int_cannot_parse() -> None:
 
 
 async def test_stale_cookies_never_lock_the_owner_out(clock: Clock) -> None:
-    failures = SlidingWindowLimiter(limit=2, window_seconds=60.0)
-    transport = httpx.ASGITransport(app=make_app(clock, failures=failures))
+    transport = httpx.ASGITransport(app=make_app(clock, failures=2))
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
         await login(http)
         clock.now += timedelta(hours=2)  # the cookie has expired
@@ -272,3 +274,42 @@ async def test_stale_cookies_never_lock_the_owner_out(clock: Clock) -> None:
             assert (await http.get("/read")).status_code == 401
         assert (await login(http)).status_code == 200  # a real login still works
         assert (await http.get("/read")).status_code == 200
+
+
+async def test_cookie_requests_spend_the_request_budget(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock, requests=3))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        await login(http)  # draws from the run budget, not this one
+        statuses = [(await http.get("/read")).status_code for _ in range(4)]
+    assert statuses == [200, 200, 200, 429]
+
+
+async def test_bad_credentials_never_spend_the_request_budget(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock, requests=1))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        bad = {"Authorization": "Bearer nope"}
+        assert [(await http.get("/read", headers=bad)).status_code for _ in range(3)] == [401] * 3
+        http.cookies.set(SESSION_COOKIE, "1.2.forged")
+        assert (await http.get("/read")).status_code == 401
+        http.cookies.clear()
+        assert (await http.get("/read", headers=BEARER)).status_code == 200
+
+
+async def test_repeated_bad_tokens_lock_out_even_a_valid_cookie(clock: Clock) -> None:
+    transport = httpx.ASGITransport(app=make_app(clock, failures=2))
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as http:
+        await login(http)
+        cookie = http.cookies[SESSION_COOKIE]
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as other:
+        for _ in range(2):
+            refused = await other.get("/read", headers={"Authorization": "Bearer wrong"})
+            assert refused.status_code == 401
+        locked = await other.get("/read", cookies={SESSION_COOKIE: cookie})
+    assert locked.status_code == 429
+
+
+async def test_login_is_bearer_only_so_a_cookie_cannot_mint_another(
+    client: httpx.AsyncClient,
+) -> None:
+    await login(client)
+    assert (await client.post("/session", headers={"X-SIVART-CSRF": "1"})).status_code == 401

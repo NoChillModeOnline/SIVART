@@ -4,18 +4,16 @@ Nothing here decides anything: the ActionGate authorizes, the Executor runs. Res
 echo arguments, and failures report an error type only.
 """
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
+from apps.api.auth import Budget, OwnerAccess
 from apps.api.responses import respond
-from apps.api.session import SessionSigner
 from packages.orchestrator.store import WorkOrderStore
 from packages.policy.executor import ExecutionStatus, Executor
 from packages.policy.gate import ActionGate, GateKind
@@ -50,23 +48,13 @@ class ActionResponse(BaseModel):
 
 def build_actions_router(
     *,
+    access: OwnerAccess,
     gate: ActionGate,
     executor: Executor,
     owner_id: str,
-    owner_token: SecretStr | None,
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
-    sessions: SessionSigner | None = None,
-    allowed_hosts: Sequence[str] = (),
     is_work_order_approval: Callable[[UUID], Awaitable[bool]] | None = None,
 ) -> APIRouter:
-    guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=sessions,
-        allowed_hosts=allowed_hosts,
-    )
+    guard = access.guard(Budget.OWNER)
     router = APIRouter(tags=["actions"], dependencies=[Depends(guard)])
 
     async def run(action: AuthorizedAction) -> JSONResponse:

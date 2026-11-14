@@ -1,7 +1,6 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import timedelta
 
 import httpx
@@ -15,18 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
+from apps.api.auth import Limits, OwnerAccess
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.runs import build_runs_router
-from apps.api.session import SessionSigner
 from apps.api.spa import SpaStaticFiles
 from apps.api.voice import build_speech_router, build_voice_router
 from apps.api.workorders import build_workorders_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
-from packages.models.ollama import OllamaProposer
+from packages.models.ollama import OllamaProposer, build_ollama_client
 from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
@@ -60,7 +58,7 @@ from packages.voice.transcribe import WhisperTranscriber
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROPOSER_MODEL = "claude-sonnet-5-5"
-OLLAMA_TIMEOUT_SECONDS = 120.0  # the first call loads the model into memory
+ANTHROPIC_TIMEOUT_SECONDS = 120.0
 RATE_WINDOW_SECONDS = 60.0
 AUTH_FAILURE_LIMIT = 5  # bad tokens per client per window before a lockout
 OWNER_REQUEST_LIMIT = 60  # /approvals and /actions requests per client per window
@@ -89,28 +87,6 @@ async def _close_check(check: HealthCheck) -> None:
         log.warning("health.check_close_failed", check=check.name, exc_info=True)
 
 
-@dataclass(frozen=True)
-class Limits:
-    """One limiter of each kind, shared across the owner routers so budgets add up."""
-
-    failures: SlidingWindowLimiter  # bad tokens, per client, across every owner route
-    owner_requests: SlidingWindowLimiter  # /approvals and /actions together
-    propose_requests: SlidingWindowLimiter  # /propose spends model time (or money)
-    run_requests: SlidingWindowLimiter  # the GUI's run, session and artifact routes
-
-
-def build_limits() -> Limits:
-    def limiter(limit: int) -> SlidingWindowLimiter:
-        return SlidingWindowLimiter(limit=limit, window_seconds=RATE_WINDOW_SECONDS)
-
-    return Limits(
-        failures=limiter(AUTH_FAILURE_LIMIT),
-        owner_requests=limiter(OWNER_REQUEST_LIMIT),
-        propose_requests=limiter(PROPOSE_REQUEST_LIMIT),
-        run_requests=limiter(RUN_REQUEST_LIMIT),
-    )
-
-
 async def _sweep_expired(store: ApprovalStore, interval_seconds: float) -> None:
     """Persist `expired` on stale requests so their encrypted arguments are dropped on time."""
     while True:
@@ -122,7 +98,7 @@ async def _sweep_expired(store: ApprovalStore, interval_seconds: float) -> None:
 
 
 def _mount_owner_api(
-    app: FastAPI, settings: Settings, limits: Limits, signer: SessionSigner | None
+    app: FastAPI, settings: Settings, access: OwnerAccess
 ) -> tuple[AsyncEngine, ApprovalStore] | None:
     """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
 
@@ -158,30 +134,17 @@ def _mount_owner_api(
         handlers[OBSIDIAN_READ.name] = ObsidianReadHandler(vault)
         handlers[OBSIDIAN_WRITE.name] = ObsidianWriteHandler(vault)
     executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
-    owner_id, owner_token = settings.owner_id, settings.owner_api_token
+    owner_id = settings.owner_id
     app.include_router(
-        build_approvals_router(
-            gate=gate,
-            store=store,
-            owner_id=owner_id,
-            owner_token=owner_token,
-            failures=limits.failures,
-            requests=limits.owner_requests,
-            sessions=signer,
-            allowed_hosts=settings.allowed_host_list,
-        )
+        build_approvals_router(access=access, gate=gate, store=store, owner_id=owner_id)
     )
     work_orders = SqlWorkOrderStore(database)
     app.include_router(
         build_actions_router(
+            access=access,
             gate=gate,
             executor=executor,
             owner_id=owner_id,
-            owner_token=owner_token,
-            failures=limits.failures,
-            requests=limits.owner_requests,
-            sessions=signer,
-            allowed_hosts=settings.allowed_host_list,
             is_work_order_approval=work_order_approval_check(work_orders, store),
         )
     )
@@ -193,65 +156,33 @@ def _mount_owner_api(
         verifiers=VerifierRegistry({CREATE_TASK_VERIFIER: CreateTaskVerifier(tasks)}),
         owner_id=owner_id,
     )
-    app.include_router(
-        build_workorders_router(
-            service=service,
-            owner_token=owner_token,
-            failures=limits.failures,
-            requests=limits.run_requests,  # the GUI polls these routes
-            sessions=signer,
-            allowed_hosts=settings.allowed_host_list,
-        )
-    )
+    app.include_router(build_workorders_router(access=access, service=service))
     return database, store
 
 
 def _mount_runs_api(
-    app: FastAPI,
-    settings: Settings,
-    limits: Limits,
-    database: AsyncEngine,
-    signer: SessionSigner | None,
+    app: FastAPI, settings: Settings, access: OwnerAccess, database: AsyncEngine
 ) -> Closer | None:
     """Serve the GUI's session and run routes. They start and watch runs; a worker executes them."""
-    owner_token = settings.owner_api_token
-    if owner_token is None or signer is None:
+    if settings.owner_api_token is None:
         return None
     runtime = build_run_runtime(settings, database)
-    hosts = settings.allowed_host_list
-    app.include_router(
-        build_session_router(
-            owner_token,
-            signer,
-            allowed_hosts=hosts,
-            failures=limits.failures,
-            requests=limits.run_requests,
-        )
-    )
+    app.include_router(build_session_router(access))
     app.include_router(
         build_runs_router(
+            access=access,
             service=runtime.service,
             store=runtime.store,
             registry=runtime.registry,
             artifact_root=settings.artifact_root,
             select_provider=runtime.select_provider,
             repo_roots=settings.repo_root_paths,
-            owner_token=owner_token,
-            sessions=signer,
-            allowed_hosts=hosts,
-            failures=limits.failures,
-            requests=limits.run_requests,
         )
     )
     if settings.voice_stt_model:
         app.include_router(
             build_voice_router(
-                transcriber=WhisperTranscriber(model=settings.voice_stt_model),
-                owner_token=owner_token,
-                sessions=signer,
-                allowed_hosts=hosts,
-                failures=limits.failures,
-                requests=limits.run_requests,
+                access=access, transcriber=WhisperTranscriber(model=settings.voice_stt_model)
             )
         )
     tts_url = settings.voice_tts_base_url
@@ -259,14 +190,10 @@ def _mount_runs_api(
         speech_client = httpx.AsyncClient(trust_env=False)  # loopback only: ignore proxy env
         app.include_router(
             build_speech_router(
+                access=access,
                 speaker=ChatterboxSpeaker(
                     base_url=tts_url, voice=settings.voice_tts_voice, client=speech_client
                 ),
-                owner_token=owner_token,
-                sessions=signer,
-                allowed_hosts=hosts,
-                failures=limits.failures,
-                requests=limits.run_requests,
             )
         )
         return _close_both(runtime.aclose, speech_client.aclose)
@@ -291,15 +218,13 @@ def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Propose
         if ollama_url is None:
             log.warning("ollama.base_url_not_loopback")  # a reason code; never the URL itself
         else:
-            local = httpx.AsyncClient(
-                base_url=ollama_url, timeout=OLLAMA_TIMEOUT_SECONDS, trust_env=False
-            )
+            local = build_ollama_client(ollama_url)
             ollama = OllamaProposer(client=local, registry=registry, model=settings.ollama_model)
             return ollama, local.aclose
     if settings.anthropic_api_key is not None:
         hosted = AsyncAnthropic(
             api_key=settings.anthropic_api_key.get_secret_value(),
-            timeout=OLLAMA_TIMEOUT_SECONDS,
+            timeout=ANTHROPIC_TIMEOUT_SECONDS,
             max_retries=1,
         )
         model = settings.planner_model or DEFAULT_PROPOSER_MODEL
@@ -310,7 +235,7 @@ def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Propose
     return None
 
 
-def _mount_proposer(app: FastAPI, settings: Settings, limits: Limits) -> Closer | None:
+def _mount_proposer(app: FastAPI, settings: Settings, access: OwnerAccess) -> Closer | None:
     """Serve POST /propose. Needs a model backend and the owner token; otherwise it is absent.
 
     The router is given the registry only, never the gate or executor: it can propose, not act.
@@ -322,15 +247,7 @@ def _mount_proposer(app: FastAPI, settings: Settings, limits: Limits) -> Closer 
     if chosen is None:
         return None
     proposer, close = chosen
-    app.include_router(
-        build_propose_router(
-            proposer=proposer,
-            registry=registry,
-            owner_token=settings.owner_api_token,
-            failures=limits.failures,
-            requests=limits.propose_requests,
-        )
-    )
+    app.include_router(build_propose_router(access=access, proposer=proposer, registry=registry))
     return close
 
 
@@ -371,25 +288,22 @@ def create_app(
         trace.set_tracer_provider(tracer_provider)
         FastAPIInstrumentor.instrument_app(app)
 
-    limits = build_limits()
-    # One signer for every owner router, so a session works on approvals as well as runs.
-    signer = (
-        SessionSigner(
-            settings.owner_api_token,
-            ttl=timedelta(minutes=settings.session_ttl_minutes),
-            clock=utc_now,
-        )
-        if settings.owner_api_token is not None
-        else None
+    # One object for every owner router: shared lockout, one budget per kind, one session signer.
+    access = OwnerAccess.build(
+        settings.owner_api_token,
+        timedelta(minutes=settings.session_ttl_minutes),
+        settings.allowed_host_list,
+        utc_now,
+        Limits.standard(),
     )
-    owner_api = _mount_owner_api(app, settings, limits, signer)
+    owner_api = _mount_owner_api(app, settings, access)
     if owner_api is not None:
         databases.append(owner_api[0])
         sweeps.append(owner_api[1])
-        close_runs = _mount_runs_api(app, settings, limits, owner_api[0], signer)
+        close_runs = _mount_runs_api(app, settings, access, owner_api[0])
         if close_runs is not None:
             closers.append(close_runs)
-    close_proposer = _mount_proposer(app, settings, limits)
+    close_proposer = _mount_proposer(app, settings, access)
     if close_proposer is not None:
         closers.append(close_proposer)
 

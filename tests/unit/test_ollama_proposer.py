@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from packages.models.ollama import OllamaProposer
+from packages.models.ollama import OLLAMA_TIMEOUT_SECONDS, OllamaProposer, build_ollama_client
 from packages.models.proposer import MAX_REQUEST_LENGTH, ProposerError
 from packages.tools.registry import ToolRegistry
 
@@ -179,3 +179,17 @@ async def test_a_malformed_reply_is_a_bad_response(registry: ToolRegistry, conte
         await _proposer(registry, Server(respond)).propose("x")
 
     assert raised.value.code == "bad_response"
+
+
+async def test_client_builder_ignores_proxy_env_and_sets_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")
+    client = build_ollama_client("http://127.0.0.1:11434")
+    try:
+        assert client.timeout == httpx.Timeout(OLLAMA_TIMEOUT_SECONDS)
+        assert str(client.base_url).startswith("http://127.0.0.1:11434")
+        assert not client._mounts  # pyright: ignore[reportPrivateUsage]  # no proxy transport
+    finally:
+        await client.aclose()

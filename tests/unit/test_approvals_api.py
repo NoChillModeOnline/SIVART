@@ -8,7 +8,6 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
 
 from apps.api.approvals import build_approvals_router
 from packages.policy.approvals import ApprovalStatus
@@ -17,6 +16,7 @@ from packages.policy.gate import ActionGate
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
 from packages.tools.calls import ToolCall
 from packages.tools.registry import ToolRegistry
+from tests.fakes import owner_access
 
 OWNER = "travis"
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
@@ -57,7 +57,7 @@ async def api(registry: ToolRegistry) -> AsyncIterator[Harness]:
     app = FastAPI()
     app.include_router(
         build_approvals_router(
-            gate=gate, store=store, owner_id=OWNER, owner_token=SecretStr(TOKEN), clock=clock
+            access=owner_access(), gate=gate, store=store, owner_id=OWNER, clock=clock
         )
     )
     async with build_client(app) as client:
@@ -75,13 +75,6 @@ async def submit(api: Harness, **arguments: str) -> str:
     return str(outcome.request.id)
 
 
-async def test_requests_without_a_token_are_rejected(api: Harness) -> None:
-    response = await api.client.get("/approvals")
-
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
-
-
 @pytest.mark.parametrize(
     "header",
     [
@@ -97,12 +90,6 @@ async def test_wrong_credentials_are_rejected(api: Harness, header: str) -> None
     assert response.status_code == 401
 
 
-async def test_authentication_is_checked_before_anything_else(api: Harness) -> None:
-    response = await api.client.post(f"/approvals/{uuid4()}/approve")
-
-    assert response.status_code == 401
-
-
 async def test_api_is_disabled_when_no_owner_token_is_configured(registry: ToolRegistry) -> None:
     store = InMemoryApprovalStore()
     gate = ActionGate(
@@ -110,7 +97,7 @@ async def test_api_is_disabled_when_no_owner_token_is_configured(registry: ToolR
     )
     app = FastAPI()
     app.include_router(
-        build_approvals_router(gate=gate, store=store, owner_id=OWNER, owner_token=None)
+        build_approvals_router(access=owner_access(None), gate=gate, store=store, owner_id=OWNER)
     )
 
     async with build_client(app) as client:

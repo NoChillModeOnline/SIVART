@@ -9,9 +9,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
 
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.runs import build_runs_router
 from packages.runs.memory import InMemoryRunStore
 from packages.runs.service import RunService
@@ -19,7 +17,7 @@ from packages.runtime.provider import ModelProvider
 from packages.runtime.router import Selection
 from packages.skills import project_status
 from packages.skills.registry import SkillRegistry
-from tests.fakes import FakeProvider
+from tests.fakes import FakeProvider, owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -40,7 +38,6 @@ def _app(
     tmp_path: Path,
     repo: Path,
     provider: ModelProvider,
-    requests: SlidingWindowLimiter | None = None,
     repo_roots: tuple[Path, ...] | None = None,
 ) -> tuple[FastAPI, RunService, InMemoryRunStore]:
     store = InMemoryRunStore()
@@ -60,14 +57,13 @@ def _app(
         select_provider=select,
     )
     router = build_runs_router(
+        access=owner_access(),
         service=service,
         store=store,
         registry=registry,
         artifact_root=artifacts,
         select_provider=select,
         repo_roots=(repo,) if repo_roots is None else repo_roots,
-        owner_token=SecretStr(TOKEN),
-        requests=requests,
         poll_seconds=0.01,
     )
     app = FastAPI()
@@ -113,23 +109,6 @@ def _sse(text: str) -> list[dict[str, str]]:
         if fields:
             frames.append(fields)
     return frames
-
-
-async def test_every_route_needs_the_owner_token(env: Env) -> None:
-    for method, path in (
-        ("GET", "/skills"),
-        ("GET", "/roots"),
-        ("GET", "/runs"),
-        ("POST", "/runs"),
-        ("GET", f"/runs/{uuid4()}"),
-        ("GET", f"/runs/{uuid4()}/events"),
-        ("POST", f"/runs/{uuid4()}/cancel"),
-        ("POST", "/runs/stop-all"),
-        ("GET", f"/artifacts/{uuid4()}"),
-        ("GET", "/status"),
-    ):
-        response = await env.client.request(method, path)
-        assert response.status_code == 401, (method, path)
 
 
 async def test_roots_lists_only_existing_approved_folders(env: Env, tmp_path: Path) -> None:
@@ -262,18 +241,6 @@ async def test_artifacts_are_served_inert_and_hash_checked(env: Env) -> None:
 async def test_status_reports_the_active_provider(env: Env) -> None:
     body = (await env.client.get("/status", headers=AUTH)).json()
     assert body == {"provider": "fake", "is_model": True, "reason": "test_selection"}
-
-
-async def test_the_request_budget_returns_429_with_retry_after(tmp_path: Path, repo: Path) -> None:
-    limiter = SlidingWindowLimiter(limit=2, window_seconds=60.0)
-    app, _, _ = _app(tmp_path, repo, FakeProvider([]), requests=limiter)
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        assert (await client.get("/runs", headers=AUTH)).status_code == 200
-        assert (await client.get("/runs", headers=AUTH)).status_code == 200
-        limited = await client.get("/runs", headers=AUTH)
-    assert limited.status_code == 429
-    assert int(limited.headers["retry-after"]) >= 1
 
 
 async def test_an_artifact_whose_file_was_pruned_is_a_404(env: Env) -> None:

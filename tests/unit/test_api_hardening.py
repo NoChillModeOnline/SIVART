@@ -6,7 +6,8 @@ import httpx
 import pytest
 
 from apps.api import main
-from apps.api.main import AUTH_FAILURE_LIMIT, create_app
+from apps.api.auth import AUTH_FAILURE_LIMIT
+from apps.api.main import create_app
 from packages.core.settings import Settings
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret

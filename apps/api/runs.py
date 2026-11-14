@@ -15,11 +15,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
-from apps.api.session import SessionSigner, small_int
+from apps.api.auth import Budget, OwnerAccess
+from apps.api.session import small_int
 from packages.core.clock import utc_now
 from packages.runs.models import TERMINAL, ArtifactRecord, RunEvent, RunRecord, RunStore
 from packages.runs.service import InvalidRunInputError, RunService, UnknownSkillError
@@ -75,27 +74,17 @@ def _frame(event: RunEvent) -> str:
 
 def build_runs_router(
     *,
+    access: OwnerAccess,
     service: RunService,
     store: RunStore,
     registry: SkillRegistry,
     artifact_root: Path,
     select_provider: Callable[[], Awaitable[Selection]],
     repo_roots: Sequence[Path] = (),
-    owner_token: SecretStr | None,
-    sessions: SessionSigner | None = None,
-    allowed_hosts: Sequence[str] = (),
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
     clock: Callable[[], datetime] = utc_now,
     poll_seconds: float = 0.5,
 ) -> APIRouter:
-    guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=sessions,
-        allowed_hosts=allowed_hosts,
-    )
+    guard = access.guard(Budget.RUN)
     router = APIRouter(tags=["runs"], dependencies=[Depends(guard)])
 
     async def require_run(run_id: UUID) -> RunRecord:

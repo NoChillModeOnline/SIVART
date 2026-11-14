@@ -80,6 +80,9 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Isolation for engineering execution | blocked | No sandbox; only fixed-argv `git` (`packages/skills/collector.py:90,111`) | Real boundary (e.g. no-network container, no credentials) before any unattended execution |
 | Standing consent | deferred | Not built; external effects cannot be allowlisted (`engine.py:42`) | Phase 5 or later; never for high-risk classes |
 | Budgets (steps, retries, daily cost) | proposed | Usage recorded, never enforced; only the last usage entry kept (`service.py:76-87`) | Owner sets limits |
+| Outlook calendar, read-only, several accounts and calendars (Phase 2) | proposed | Design only: `docs/adr/0006-outlook-calendar-read-only.md`, `docs/phase-2-plan.md`; no code, migration or dependency | Owner answers the ADR questions and approves the plan |
+| `external_read` risk tier | proposed | Not in `packages/policy/engine.py`; part of the Phase 2 design | Owner reviews the safety-boundary change |
+| Meeting-prep brief | proposed | Not built; needs the calendar tables first | Same approval as the calendar row |
 | Ops and CI | CI verified (2026-11-12: all 12 jobs green on PR #27's head `433276c` and on `main`); local checks verified | `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, including `integration`, `e2e` and `desktop-cargo-audit`; `make` targets in `Makefile`; Postgres in Docker only | n/a |
 | Backup and restore | proposed (manual) | No script in the repo; see `recovery-runbook.md` | Test a restore before relying on it |
 

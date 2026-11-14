@@ -14,13 +14,13 @@ import httpx
 import pytest
 from anthropic.types import ContentBlock, Message, ToolUseBlock, Usage
 from fastapi import FastAPI
-from pydantic import SecretStr
 
 from apps.api.propose import Proposer, build_propose_router
 from packages.models.ollama import OllamaProposer
 from packages.models.proposer import AnthropicProposer
 from packages.tools.notes import MAX_BODY_LENGTH, MAX_TITLE_LENGTH, NOTES_CREATE
 from packages.tools.registry import ToolRegistry
+from tests.fakes import owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -129,7 +129,7 @@ BACKENDS: dict[str, Callable[[Calls], Proposer]] = {"ollama": _ollama, "anthropi
 async def _propose(proposer: Proposer) -> dict[str, Any]:
     app = FastAPI()
     app.include_router(
-        build_propose_router(proposer=proposer, registry=REGISTRY, owner_token=SecretStr(TOKEN))
+        build_propose_router(access=owner_access(TOKEN), proposer=proposer, registry=REGISTRY)
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

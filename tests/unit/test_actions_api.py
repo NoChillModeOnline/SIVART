@@ -9,7 +9,7 @@ import httpx
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel
 
 from apps.api.actions import build_actions_router
 from packages.policy.crypto import ArgumentCipher
@@ -19,6 +19,7 @@ from packages.policy.gate import ActionGate
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
 from packages.policy.seal import ActionSealer
 from packages.tools.registry import ToolRegistry
+from tests.fakes import owner_access
 
 OWNER = "travis"
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
@@ -70,9 +71,7 @@ async def api(registry: ToolRegistry) -> AsyncIterator[Harness]:
     )
     app = FastAPI()
     app.include_router(
-        build_actions_router(
-            gate=gate, executor=executor, owner_id=OWNER, owner_token=SecretStr(TOKEN)
-        )
+        build_actions_router(access=owner_access(), gate=gate, executor=executor, owner_id=OWNER)
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

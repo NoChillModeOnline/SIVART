@@ -1,21 +1,18 @@
 """Owner-only HTTP endpoints for reviewing and deciding approval requests.
 
 Authentication is a static bearer token (OWNER_API_TOKEN) compared in constant time, or the signed
-session cookie the GUIs hold (with the CSRF, Host and Origin checks of `owner_guard`). With no
+session cookie the GUIs hold (with the CSRF, Host and Origin checks of `OwnerAccess`). With no
 token configured the endpoints answer 503: the API is closed unless explicitly enabled.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import SecretStr
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
-from apps.api.session import SessionSigner
+from apps.api.auth import Budget, OwnerAccess
 from packages.core.clock import utc_now
 from packages.policy.approvals import ApprovalError, ApprovalRequest, ApprovalStatus, expire_if_due
 from packages.policy.gate import ActionGate
@@ -29,23 +26,13 @@ _ERROR_STATUS = {"unknown_request": 404, "not_pending": 409, "expired": 409, "no
 
 def build_approvals_router(
     *,
+    access: OwnerAccess,
     gate: ActionGate,
     store: ApprovalStore,
     owner_id: str,
-    owner_token: SecretStr | None,
     clock: Callable[[], datetime] = utc_now,
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
-    sessions: SessionSigner | None = None,
-    allowed_hosts: Sequence[str] = (),
 ) -> APIRouter:
-    guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=sessions,
-        allowed_hosts=allowed_hosts,
-    )
+    guard = access.guard(Budget.OWNER)
     router = APIRouter(prefix="/approvals", tags=["approvals"], dependencies=[Depends(guard)])
 
     async def decide(request_id: UUID, *, approve: bool) -> ApprovalRequest:
