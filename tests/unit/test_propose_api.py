@@ -6,12 +6,12 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
 
 from apps.api.propose import build_propose_router
 from packages.models.proposer import MAX_REQUEST_LENGTH, Proposal, ProposerError
 from packages.tools.calls import ToolCall
 from packages.tools.registry import ToolRegistry
+from tests.fakes import owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -29,12 +29,10 @@ class StubProposer:
         return self.outcome
 
 
-def _client(
-    registry: ToolRegistry, proposer: StubProposer, token: SecretStr | None
-) -> httpx.AsyncClient:
+def _client(registry: ToolRegistry, proposer: StubProposer, token: str | None) -> httpx.AsyncClient:
     app = FastAPI()
     app.include_router(
-        build_propose_router(proposer=proposer, registry=registry, owner_token=token)
+        build_propose_router(access=owner_access(token), proposer=proposer, registry=registry)
     )
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
@@ -47,7 +45,7 @@ def _call(tool: str = "notes.create", **arguments: object) -> Proposal:
 @pytest.fixture
 async def propose(registry: ToolRegistry) -> AsyncIterator[tuple[httpx.AsyncClient, StubProposer]]:
     stub = StubProposer(_call())
-    async with _client(registry, stub, SecretStr(TOKEN)) as client:
+    async with _client(registry, stub, TOKEN) as client:
         yield client, stub
 
 
@@ -86,13 +84,13 @@ async def test_returns_a_submit_ready_call_without_running_it(
 async def test_the_router_has_no_way_to_submit_or_execute() -> None:
     parameters = set(inspect.signature(build_propose_router).parameters)
 
-    # Proposer, registry, auth and rate limits only: no gate, no executor, no handlers.
-    assert parameters == {"proposer", "registry", "owner_token", "failures", "requests"}
+    # Proposer, registry and the auth object only: no gate, no executor, no handlers.
+    assert parameters == {"access", "proposer", "registry"}
 
 
 async def test_rejects_arguments_the_tool_does_not_allow(registry: ToolRegistry) -> None:
     stub = StubProposer(_call(title="milk", token="smuggled"))
-    async with _client(registry, stub, SecretStr(TOKEN)) as client:
+    async with _client(registry, stub, TOKEN) as client:
         response = await client.post("/propose", json={"request": "x"}, headers=AUTH)
 
     assert response.status_code == 200
@@ -105,7 +103,7 @@ async def test_rejects_arguments_the_tool_does_not_allow(registry: ToolRegistry)
 
 async def test_rejects_a_tool_that_is_not_registered(registry: ToolRegistry) -> None:
     stub = StubProposer(_call("shell.exec", cmd="ls"))
-    async with _client(registry, stub, SecretStr(TOKEN)) as client:
+    async with _client(registry, stub, TOKEN) as client:
         response = await client.post("/propose", json={"request": "x"}, headers=AUTH)
 
     assert response.json() == {"status": "invalid", "tool_call": None, "reason": "unknown_tool"}
@@ -113,7 +111,7 @@ async def test_rejects_a_tool_that_is_not_registered(registry: ToolRegistry) -> 
 
 async def test_reports_when_the_model_proposed_nothing(registry: ToolRegistry) -> None:
     stub = StubProposer(Proposal(reason="no_tool_call"))
-    async with _client(registry, stub, SecretStr(TOKEN)) as client:
+    async with _client(registry, stub, TOKEN) as client:
         response = await client.post("/propose", json={"request": "hello"}, headers=AUTH)
 
     assert response.status_code == 200
@@ -122,7 +120,7 @@ async def test_reports_when_the_model_proposed_nothing(registry: ToolRegistry) -
 
 async def test_an_upstream_failure_is_a_502_with_a_code_only(registry: ToolRegistry) -> None:
     stub = StubProposer(ProposerError("upstream_error"))
-    async with _client(registry, stub, SecretStr(TOKEN)) as client:
+    async with _client(registry, stub, TOKEN) as client:
         response = await client.post("/propose", json={"request": "x"}, headers=AUTH)
 
     assert response.status_code == 502

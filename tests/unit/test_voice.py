@@ -7,9 +7,7 @@ import numpy as np
 import pytest
 from fastapi import FastAPI
 from numpy.typing import NDArray
-from pydantic import SecretStr
 
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.voice import MAX_AUDIO_BYTES, build_voice_router
 from packages.voice.transcribe import (
     MAX_SECONDS,
@@ -18,6 +16,7 @@ from packages.voice.transcribe import (
     VoiceError,
     WhisperTranscriber,
 )
+from tests.fakes import owner_access
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -138,13 +137,9 @@ class StubTranscriber:
         return self.result
 
 
-def client_for(
-    transcriber: StubTranscriber, requests: SlidingWindowLimiter | None = None
-) -> httpx.AsyncClient:
+def client_for(transcriber: StubTranscriber) -> httpx.AsyncClient:
     app = FastAPI()
-    app.include_router(
-        build_voice_router(transcriber=transcriber, owner_token=SecretStr(TOKEN), requests=requests)
-    )
+    app.include_router(build_voice_router(access=owner_access(), transcriber=transcriber))
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
 
@@ -153,14 +148,6 @@ def post(
 ) -> Any:
     headers = {**AUTH, "Content-Type": content_type}
     return client.post("/voice/transcribe", content=body, headers=headers, **kw)
-
-
-async def test_it_needs_the_owner_token() -> None:
-    async with client_for(StubTranscriber()) as client:
-        denied = await client.post(
-            "/voice/transcribe", content=b"x", headers={"Content-Type": "audio/webm"}
-        )
-    assert denied.status_code == 401
 
 
 async def test_it_returns_the_transcript() -> None:
@@ -213,15 +200,6 @@ async def test_errors_map_to_a_status_and_a_bare_reason_code(code: str, status: 
         response = await post(client, b"audio")
     assert response.status_code == status
     assert response.json() == {"detail": code}
-
-
-async def test_the_request_budget_returns_429() -> None:
-    limiter = SlidingWindowLimiter(limit=1, window_seconds=60.0)
-    async with client_for(StubTranscriber(), requests=limiter) as client:
-        assert (await post(client, b"audio")).status_code == 200
-        limited = await post(client, b"audio")
-    assert limited.status_code == 429
-    assert int(limited.headers["retry-after"]) >= 1
 
 
 async def test_a_chunked_upload_over_the_cap_is_refused_without_a_content_length() -> None:

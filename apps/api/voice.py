@@ -6,15 +6,11 @@ anything. Audio is read into memory with a hard size cap, handed to the transcri
 Errors are bare reason codes.
 """
 
-from collections.abc import Sequence
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from apps.api.auth import owner_guard
-from apps.api.ratelimit import SlidingWindowLimiter
-from apps.api.session import SessionSigner
+from apps.api.auth import Budget, OwnerAccess
 from packages.voice.speak import Speaker, SpeechError
 from packages.voice.transcribe import Transcriber, VoiceError
 
@@ -35,20 +31,10 @@ class Transcript(BaseModel):
 
 def build_voice_router(
     *,
+    access: OwnerAccess,
     transcriber: Transcriber,
-    owner_token: SecretStr | None,
-    sessions: SessionSigner | None = None,
-    allowed_hosts: Sequence[str] = (),
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
-    guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=sessions,
-        allowed_hosts=allowed_hosts,
-    )
+    guard = access.guard(Budget.RUN)
     router = APIRouter(tags=["voice"], dependencies=[Depends(guard)])
 
     @router.post("/voice/transcribe")
@@ -89,21 +75,11 @@ class SpeechRequest(BaseModel):
 
 def build_speech_router(
     *,
+    access: OwnerAccess,
     speaker: Speaker,
-    owner_token: SecretStr | None,
-    sessions: SessionSigner | None = None,
-    allowed_hosts: Sequence[str] = (),
-    failures: SlidingWindowLimiter | None = None,
-    requests: SlidingWindowLimiter | None = None,
 ) -> APIRouter:
     """Text in, WAV out, from the local speech server. It speaks; it never acts on the text."""
-    guard = owner_guard(
-        owner_token,
-        failures=failures,
-        requests=requests,
-        sessions=sessions,
-        allowed_hosts=allowed_hosts,
-    )
+    guard = access.guard(Budget.RUN)
     router = APIRouter(tags=["voice"], dependencies=[Depends(guard)])
 
     @router.post("/voice/speak")

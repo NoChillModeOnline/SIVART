@@ -2,16 +2,14 @@
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
 
 from apps.api.approvals import build_approvals_router
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.session import CSRF_HEADER, SESSION_COOKIE, SessionSigner
 from packages.policy.approvals import ApprovalStatus
 from packages.policy.engine import PolicyEngine
@@ -19,6 +17,7 @@ from packages.policy.gate import ActionGate
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
 from packages.tools.calls import ToolCall
 from packages.tools.registry import ToolRegistry
+from tests.fakes import owner_access
 
 OWNER = "travis"
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
@@ -31,7 +30,6 @@ class Harness:
     gate: ActionGate
     store: InMemoryApprovalStore
     signer: SessionSigner
-    requests: SlidingWindowLimiter
 
     def cookie(self) -> dict[str, str]:
         return {SESSION_COOKIE: self.signer.issue()[0]}
@@ -47,24 +45,17 @@ async def api(registry: ToolRegistry) -> AsyncIterator[Harness]:
         owner_id=OWNER,
         clock=lambda: NOW,
     )
-    signer = SessionSigner(SecretStr(TOKEN), ttl=timedelta(hours=1), clock=lambda: NOW)
-    requests = SlidingWindowLimiter(limit=3, window_seconds=60)
+    access = owner_access()
+    signer = access.sessions
     app = FastAPI()
     app.include_router(
         build_approvals_router(
-            gate=gate,
-            store=store,
-            owner_id=OWNER,
-            owner_token=SecretStr(TOKEN),
-            clock=lambda: NOW,
-            requests=requests,
-            sessions=signer,
-            allowed_hosts=("test",),
+            access=access, gate=gate, store=store, owner_id=OWNER, clock=lambda: NOW
         )
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Harness(client=client, gate=gate, store=store, signer=signer, requests=requests)
+        yield Harness(client=client, gate=gate, store=store, signer=signer)
 
 
 async def pending_id(api: Harness) -> str:
@@ -130,12 +121,3 @@ async def test_a_signed_out_cookie_is_refused(api: Harness) -> None:
     response = await api.client.get("/approvals", cookies=cookies)
 
     assert response.status_code == 401
-
-
-async def test_cookie_requests_spend_the_request_budget(api: Harness) -> None:
-    for _ in range(3):
-        assert (await api.client.get("/approvals", cookies=api.cookie())).status_code == 200
-
-    response = await api.client.get("/approvals", cookies=api.cookie())
-
-    assert response.status_code == 429

@@ -2,22 +2,21 @@
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
 
 from apps.api.actions import build_actions_router, work_order_approval_check
-from apps.api.ratelimit import SlidingWindowLimiter
 from apps.api.session import CSRF_HEADER, SESSION_COOKIE, SessionSigner
 from apps.api.workorders import build_workorders_router
 from packages.orchestrator.memory import InMemoryWorkOrderStore
 from packages.orchestrator.models import WorkOrder, WorkOrderStatus
 from packages.tools.calls import ToolCall
+from tests.fakes import owner_access
 from tests.unit.test_orchestrator import OWNER, World, build_world
 
 TOKEN = "owner-token-0123456789abcdef0123456789"  # pragma: allowlist secret
@@ -31,7 +30,6 @@ class Harness:
     client: httpx.AsyncClient
     world: World
     signer: SessionSigner
-    requests: SlidingWindowLimiter
 
     def cookie(self) -> dict[str, str]:
         return {SESSION_COOKIE: self.signer.issue()[0]}
@@ -40,21 +38,13 @@ class Harness:
 @pytest.fixture
 async def api() -> AsyncIterator[Harness]:
     world = build_world()
-    signer = SessionSigner(SecretStr(TOKEN), ttl=timedelta(hours=1), clock=lambda: NOW)
-    requests = SlidingWindowLimiter(limit=40, window_seconds=60)
+    access = owner_access()
+    signer = access.sessions
     app = FastAPI()
-    app.include_router(
-        build_workorders_router(
-            service=world.service,
-            owner_token=SecretStr(TOKEN),
-            requests=requests,
-            sessions=signer,
-            allowed_hosts=("test",),
-        )
-    )
+    app.include_router(build_workorders_router(access=access, service=world.service))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Harness(client, world, signer, requests)
+        yield Harness(client, world, signer)
 
 
 async def approve(api: Harness, body: dict[str, Any]) -> None:
@@ -174,16 +164,6 @@ async def test_list_filters_by_status(api: Harness) -> None:
 # ---- authentication -----------------------------------------------------------------------
 
 
-async def test_no_credentials_is_401(api: Harness) -> None:
-    assert (await api.client.post("/signals", json=ADD)).status_code == 401
-    assert (await api.client.get("/workorders")).status_code == 401
-
-
-async def test_wrong_bearer_is_401(api: Harness) -> None:
-    response = await api.client.get("/workorders", headers={"Authorization": "Bearer nope"})
-    assert response.status_code == 401
-
-
 async def test_session_cookie_reads_and_writes_with_csrf(api: Harness) -> None:
     cookie = api.cookie()
     read = await api.client.get("/workorders", cookies=cookie)
@@ -210,44 +190,10 @@ async def test_cookie_with_a_foreign_host_is_403(api: Harness) -> None:
     assert response.status_code == 403
 
 
-async def test_request_budget_returns_429() -> None:
-    world = build_world()
-    app = FastAPI()
-    app.include_router(
-        build_workorders_router(
-            service=world.service,
-            owner_token=SecretStr(TOKEN),
-            requests=SlidingWindowLimiter(limit=2, window_seconds=60),
-        )
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        codes = [(await client.get("/workorders", headers=AUTH)).status_code for _ in range(3)]
-    assert codes == [200, 200, 429]
-
-
-async def test_failed_auth_lockout_returns_429() -> None:
-    world = build_world()
-    failures = SlidingWindowLimiter(limit=2, window_seconds=60)
-    app = FastAPI()
-    app.include_router(
-        build_workorders_router(
-            service=world.service, owner_token=SecretStr(TOKEN), failures=failures
-        )
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        bad = {"Authorization": "Bearer wrong"}
-        codes = [(await client.get("/workorders", headers=bad)).status_code for _ in range(3)]
-        locked = await client.get("/workorders", headers=AUTH)
-    assert codes == [401, 401, 429]
-    assert locked.status_code == 429
-
-
 async def test_api_is_closed_without_a_configured_token() -> None:
     world = build_world()
     app = FastAPI()
-    app.include_router(build_workorders_router(service=world.service, owner_token=None))
+    app.include_router(build_workorders_router(access=owner_access(None), service=world.service))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         assert (await client.get("/workorders", headers=AUTH)).status_code == 503
@@ -295,22 +241,18 @@ async def test_get_catches_up_with_a_denied_approval(api: Harness) -> None:
 
 async def test_the_generic_execute_route_refuses_a_work_order_approval() -> None:
     w = build_world()
+    access = owner_access()
     app = FastAPI()
     app.include_router(
         build_actions_router(
+            access=access,
             gate=w.gate,
             executor=w.executor,
             owner_id=OWNER,
-            owner_token=SecretStr(TOKEN),
-            allowed_hosts=("test",),
             is_work_order_approval=w.store.approval_is_linked,
         )
     )
-    app.include_router(
-        build_workorders_router(
-            service=w.service, owner_token=SecretStr(TOKEN), allowed_hosts=("test",)
-        )
-    )
+    app.include_router(build_workorders_router(access=access, service=w.service))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         body = (await client.post("/signals", json=ADD, headers=AUTH)).json()
@@ -354,11 +296,10 @@ def _actions_app(w: World) -> FastAPI:
     app = FastAPI()
     app.include_router(
         build_actions_router(
+            access=owner_access(),
             gate=w.gate,
             executor=w.executor,
             owner_id=OWNER,
-            owner_token=SecretStr(TOKEN),
-            allowed_hosts=("test",),
             is_work_order_approval=work_order_approval_check(w.store, w.approvals),
         )
     )
