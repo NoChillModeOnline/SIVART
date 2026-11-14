@@ -19,6 +19,7 @@ from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
 from apps.api.runs import build_runs_router
 from apps.api.spa import SpaStaticFiles
+from apps.api.toolset import ToolDeps, build_handlers, gate_registry, proposer_registry
 from apps.api.voice import build_speech_router, build_voice_router
 from apps.api.workorders import build_workorders_router
 from packages.core.clock import utc_now
@@ -33,23 +34,14 @@ from packages.orchestrator.service import OrchestratorService
 from packages.orchestrator.sql import SqlWorkOrderStore
 from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
-from packages.policy.executor import Executor, ToolHandler
+from packages.policy.executor import Executor
 from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
 from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
 from packages.runs.wiring import build_run_runtime
-from packages.tools.fake_tasks import FAKE_TASKS_CREATE, FakeTasksCreateHandler, SqlFakeTaskAdapter
-from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
-from packages.tools.obsidian import (
-    OBSIDIAN_READ,
-    OBSIDIAN_SEARCH,
-    OBSIDIAN_WRITE,
-    ObsidianReadHandler,
-    ObsidianSearchHandler,
-    ObsidianWriteHandler,
-    vault_tools,
-)
+from packages.tools.fake_tasks import SqlFakeTaskAdapter
+from packages.tools.notes import NOTES_CREATE
 from packages.tools.registry import ToolRegistry
 from packages.verification.create_task import CreateTaskVerifier
 from packages.verification.registry import VerifierRegistry
@@ -115,7 +107,7 @@ def _mount_owner_api(
     gate = ActionGate(
         engine=PolicyEngine(
             # fake.tasks.create is mounted here only, never in the proposer's registry.
-            ToolRegistry([NOTES_CREATE, FAKE_TASKS_CREATE, *vault_tools(vault)]),
+            gate_registry(vault),
             internal_write_allowlist=[NOTES_CREATE.name],
         ),
         approvals=store,
@@ -125,14 +117,7 @@ def _mount_owner_api(
         sealer=sealer,
     )
     tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
-    handlers: dict[str, ToolHandler] = {
-        NOTES_CREATE.name: NotesCreateHandler(database),
-        FAKE_TASKS_CREATE.name: FakeTasksCreateHandler(tasks),
-    }
-    if vault is not None:
-        handlers[OBSIDIAN_SEARCH.name] = ObsidianSearchHandler(vault)
-        handlers[OBSIDIAN_READ.name] = ObsidianReadHandler(vault)
-        handlers[OBSIDIAN_WRITE.name] = ObsidianWriteHandler(vault)
+    handlers = build_handlers(ToolDeps(database=database, tasks=tasks, vault=vault))
     executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
     owner_id = settings.owner_id
     app.include_router(
@@ -242,7 +227,7 @@ def _mount_proposer(app: FastAPI, settings: Settings, access: OwnerAccess) -> Cl
     """
     if settings.owner_api_token is None:
         return None
-    registry = ToolRegistry([NOTES_CREATE, *vault_tools(settings.obsidian_vault_path)])
+    registry = proposer_registry(settings.obsidian_vault_path)
     chosen = choose_proposer(settings, registry)
     if chosen is None:
         return None
