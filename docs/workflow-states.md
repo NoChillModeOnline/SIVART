@@ -25,7 +25,7 @@ stateDiagram-v2
     approved --> consumed: gate.authorize_approved (compare-and-set)
     approved --> denied: owner revokes before execution
     approved --> expired: past expires_at
-    consumed --> failed: executor aborts or handler raises (mark_failed)
+    consumed --> failed: executor aborts, handler raises, or a work order spent it and never ran (mark_failed)
     denied --> [*]
     expired --> [*]
     failed --> [*]
@@ -157,7 +157,7 @@ Who moves what, as built (functions in `service.py`):
 | (new) -> captured, -> planned or blocked | `submit_signal`; planner is deterministic code (`planner.py`, prefix `add task:`) | `submit_signal`, `_advance` |
 | planned -> awaiting_approval, denied, failed | `ActionGate.submit` result | `_advance` |
 | awaiting_approval -> ready | owner approves through `/approvals/{id}/approve`, then calls `POST /workorders/{id}/execute` | `execute` |
-| ready -> running | `ActionGate.authorize_approved`, then `Executor` | `execute` |
+| ready -> running | `ActionGate.authorize_approved`, then `Executor`. If the move loses to a cancel, the spent approval is marked `failed` (nothing ran) | `execute` |
 | running -> verifying | executor succeeded; the receipt row is written before the move | `execute`, `_after_effect` |
 | verifying -> completed, failed, needs_reconciliation | verifier read-back only (`verification/create_task.py`); a verifier that raises is inconclusive | `_verify_and_finish` |
 | running, ready or verifying -> needs_reconciliation / verifying | owner `POST /workorders/{id}/reconcile`, only after the lease; never calls the tool again | `reconcile` |
@@ -180,8 +180,9 @@ manual call:
 - `awaiting_approval`: no effect. A denied or expired approval turns the order `denied` on the next `execute` or `GET`.
 - `ready`, `running`, `verifying`: `POST .../reconcile` answers 409 `too_recent` until `DEFAULT_RUNNING_LEASE`
   (10 minutes since the last move) has passed. After it: `ready` with an approval still `approved` goes back to
-  `awaiting_approval` (`returned_before_run`, nothing was sent); otherwise `ready` and `running` go to
-  `needs_reconciliation` (`interrupted`); `verifying` is verified again in place. Then the effect is read back. The
+  `awaiting_approval` (`returned_before_run`, nothing was sent); a `ready` order whose approval is `consumed`
+  has it marked `failed` (an execute died before running, so nothing was sent); otherwise `ready` and `running`
+  go to `needs_reconciliation` (`interrupted`); `verifying` is verified again in place. Then the effect is read back. The
   tool is never called again.
 - `needs_reconciliation`: `reconcile` reads back. Passed -> `completed` plus a `reconciled` receipt; missing or wrong
   -> `failed`; unreadable -> stays `needs_reconciliation`.

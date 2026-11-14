@@ -117,7 +117,10 @@ class OrchestratorService:
         )
         order, created = await self._store.create(signal, captured)
         if created:
-            return await self._advance(order, plan), True
+            try:
+                return await self._advance(order, plan), True
+            except OrchestratorError:  # a duplicate submit advanced it first; its result stands
+                return await self._require(order.id), True
         earlier = await self._store.signal(order.id)
         if earlier is None or earlier.text.casefold() != signal.text.casefold():
             raise OrchestratorError("dedupe_conflict")  # same key, different request
@@ -140,9 +143,14 @@ class OrchestratorService:
             if plan is not None:
                 await self._store.add_steps(order.id, plan.steps)
             planned = await self._move(order, S.PLANNED)
-        step = plan.steps[0] if isinstance(plan, Plan) else (await self._store.steps(order.id))[0]
+        # The key always comes from the stored step: a racing resume may have stored its own first,
+        # and the generic execute route recognises a work-order approval by tool and stored key.
+        # Tool and arguments stay the planner's own output when this call planned them, so a store
+        # that hands back a different step cannot change what is put up for approval.
+        stored = (await self._store.steps(order.id))[0]
+        step = plan.steps[0] if isinstance(plan, Plan) else stored
         call = ToolCall(
-            tool=step.tool, arguments=step.arguments, idempotency_key=step.idempotency_key
+            tool=step.tool, arguments=step.arguments, idempotency_key=stored.idempotency_key
         )
         try:
             outcome = await self._gate.submit(call, requested_by=self._owner_id)
@@ -192,7 +200,13 @@ class OrchestratorService:
         gated = await self._gate.authorize_approved(request_id, call)
         if gated.action is None:
             return await self._move(ready, S.DENIED, reason=gated.reason)
-        running = await self._move(ready, S.RUNNING)
+        try:
+            running = await self._move(ready, S.RUNNING)
+        except OrchestratorError:
+            # The owner cancelled in between: the approval is spent and nothing will run. Record
+            # that as the gate does; left `consumed` it would read as executed.
+            await self._gate.mark_failed(request_id)
+            raise
 
         result = await self._executor.execute(gated.action)
         if result.status is not ExecutionStatus.SUCCEEDED:
@@ -220,6 +234,9 @@ class OrchestratorService:
                     return await self._move(
                         order, S.AWAITING_APPROVAL, reason="returned_before_run"
                     )
+                if request is not None and request.status is ApprovalStatus.CONSUMED:
+                    # Spent by an execute that died before the move to RUNNING: nothing ran.
+                    await self._gate.mark_failed(request.id)
             if order.status is not S.VERIFYING:
                 order = await self._move(order, S.NEEDS_RECONCILIATION, reason="interrupted")
         elif order.status is not S.NEEDS_RECONCILIATION:

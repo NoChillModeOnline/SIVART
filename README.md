@@ -156,7 +156,8 @@ desktop app, browser tests and Compose validation.
 - Single-use tracking of authorized actions is per process and in memory; run one API process.
 - Skills do not go through the approval gate yet: the one skill, `project-status`, is read-only and needs no
   approval. A skill that writes or sends must be wired to `ActionGate` before it is registered.
-- The GUI has an Approvals page (uncommitted, unit-tested, no e2e spec); Command and Workflows pages are implemented (web vitest 41 and e2e 18 passing, reported by the web agent, not re-verified here).
+- The GUI has Approvals, Command and Workflows pages. They are unit-tested, and `e2e/workflows.spec.ts` approves,
+  denies, executes and cancels through them; CI runs it. Nothing has been run against a live desktop yet.
   Automations, memory, research, content and settings pages are not built; the sidebar marks them Deferred. There is
   no scheduler yet: runs start only from the GUI. The desktop's autonomy control is a UI label only.
 - The model only writes a summary sentence. It gets no tools. The Claude Agent SDK adapter is not built, so the
@@ -168,7 +169,8 @@ desktop app, browser tests and Compose validation.
 - The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
   setups get it; an older `.env` needs `uv run python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
   The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
-- The CI workflow (including the Postgres `integration` job) has not run on GitHub yet; nothing is pushed.
+- The CI workflow (including the Postgres `integration` and browser `e2e` jobs) runs on every pull request and on
+  pushes to `main`.
 
 ## Policy and approval core
 

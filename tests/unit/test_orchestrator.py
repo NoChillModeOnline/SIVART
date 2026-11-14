@@ -938,3 +938,101 @@ async def test_reads_leave_a_pending_or_approved_order_alone(world: World) -> No
         bundle = await world.service.bundle(order.id)
         assert bundle is not None
         assert bundle.work_order.status is S.AWAITING_APPROVAL
+
+
+# ---- audit follow-ups -------------------------------------------------------------------------
+
+
+class CancelBeforeRunningStore(InMemoryWorkOrderStore):
+    """The owner's cancel lands after the approval was spent and before the move to running."""
+
+    async def transition(self, work_order_id: UUID, **kwargs: Any) -> WorkOrder | None:
+        if kwargs["to"] is S.RUNNING:
+            await super().transition(
+                work_order_id, expected=S.READY, to=S.CANCELLED, at=kwargs["at"]
+            )
+        return await super().transition(work_order_id, **kwargs)
+
+
+async def approval_status(w: World, order: WorkOrder) -> ApprovalStatus:
+    assert order.approval_request_id is not None
+    return w.approvals.requests[order.approval_request_id].status
+
+
+async def test_a_spent_approval_is_marked_failed_when_cancel_wins_before_running() -> None:
+    w = build_world(store=CancelBeforeRunningStore())
+    wo = await submit_and_approve(w)
+
+    with pytest.raises(OrchestratorError, match="conflict"):
+        await w.service.execute(wo.id)
+
+    stored = await w.store.get(wo.id)
+    assert stored is not None
+    assert stored.status is S.CANCELLED
+    assert w.handler_calls == []  # nothing ran
+    # Spent with nothing run is `failed`, the gate's own rule; `consumed` would read as executed.
+    assert await approval_status(w, wo) is ApprovalStatus.FAILED
+
+
+async def test_reconcile_of_a_ready_order_marks_its_spent_approval_failed() -> None:
+    store = CrashOnceStore()
+    w = build_world(store=store)
+    wo = await submit_and_approve(w)
+    store.crash_to = S.RUNNING  # dies after the approval was spent, before anything was sent
+    with pytest.raises(RuntimeError):
+        await w.service.execute(wo.id)
+    assert await approval_status(w, wo) is ApprovalStatus.CONSUMED
+
+    w.clock.now += LATE
+    done = await w.service.reconcile(wo.id)
+
+    assert (done.status, done.reason) == (S.FAILED, "task_missing")
+    assert w.handler_calls == []
+    assert await approval_status(w, wo) is ApprovalStatus.FAILED
+
+
+class RivalStepStore(InMemoryWorkOrderStore):
+    """A racing resume stored its step first, so this caller's insert is ignored."""
+
+    async def add_steps(self, work_order_id: UUID, steps: Any) -> None:
+        rival = [s.model_copy(update={"id": uuid4(), "idempotency_key": "rival"}) for s in steps]
+        await super().add_steps(work_order_id, rival)
+        await super().add_steps(work_order_id, steps)
+
+
+async def test_the_gate_is_asked_about_the_stored_step_not_the_local_plan() -> None:
+    w = build_world(store=RivalStepStore())
+
+    wo, _ = await w.service.submit_signal(ADD)
+
+    assert wo.approval_request_id is not None
+    request = w.approvals.requests[wo.approval_request_id]
+    stored = (await w.store.steps(wo.id))[0]
+    assert request.idempotency_key == stored.idempotency_key == "rival"
+    # What the unlinked-approval guard relies on: the approval matches a stored step.
+    assert await w.store.has_step(request.tool, request.idempotency_key)
+
+
+class DuplicateFirstStore(InMemoryWorkOrderStore):
+    """A duplicate of the same signal arrives and is advanced before its creator moves on."""
+
+    service: OrchestratorService
+
+    async def create(self, signal: Any, work_order: WorkOrder) -> tuple[WorkOrder, bool]:
+        order, created = await super().create(signal, work_order)
+        if created:
+            await self.service.submit_signal(signal.text)
+        return order, created
+
+
+async def test_the_creator_is_not_refused_when_a_duplicate_advanced_the_order_first() -> None:
+    store = DuplicateFirstStore()
+    w = build_world(store=store)
+    store.service = w.service
+
+    order, created = await w.service.submit_signal(ADD)
+
+    assert created is True
+    assert order.status is S.AWAITING_APPROVAL
+    assert len(w.approvals.requests) == 1
+    assert len(await w.store.steps(order.id)) == 1
