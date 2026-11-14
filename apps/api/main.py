@@ -26,7 +26,7 @@ from apps.api.workorders import build_workorders_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
-from packages.models.ollama import OllamaProposer
+from packages.models.ollama import OllamaProposer, build_ollama_client
 from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
@@ -60,7 +60,7 @@ from packages.voice.transcribe import WhisperTranscriber
 
 DEFAULT_CHECK_TIMEOUT_SECONDS = 2.0
 DEFAULT_PROPOSER_MODEL = "claude-sonnet-5-5"
-OLLAMA_TIMEOUT_SECONDS = 120.0  # the first call loads the model into memory
+ANTHROPIC_TIMEOUT_SECONDS = 120.0
 RATE_WINDOW_SECONDS = 60.0
 AUTH_FAILURE_LIMIT = 5  # bad tokens per client per window before a lockout
 OWNER_REQUEST_LIMIT = 60  # /approvals and /actions requests per client per window
@@ -291,15 +291,13 @@ def choose_proposer(settings: Settings, registry: ToolRegistry) -> tuple[Propose
         if ollama_url is None:
             log.warning("ollama.base_url_not_loopback")  # a reason code; never the URL itself
         else:
-            local = httpx.AsyncClient(
-                base_url=ollama_url, timeout=OLLAMA_TIMEOUT_SECONDS, trust_env=False
-            )
+            local = build_ollama_client(ollama_url)
             ollama = OllamaProposer(client=local, registry=registry, model=settings.ollama_model)
             return ollama, local.aclose
     if settings.anthropic_api_key is not None:
         hosted = AsyncAnthropic(
             api_key=settings.anthropic_api_key.get_secret_value(),
-            timeout=OLLAMA_TIMEOUT_SECONDS,
+            timeout=ANTHROPIC_TIMEOUT_SECONDS,
             max_retries=1,
         )
         model = settings.planner_model or DEFAULT_PROPOSER_MODEL

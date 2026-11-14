@@ -10,6 +10,7 @@ from anthropic import AsyncAnthropic
 from apps.api import main
 from apps.api.main import DEFAULT_PROPOSER_MODEL, choose_proposer, create_app
 from packages.core.settings import Settings
+from packages.models import ollama as ollama_module
 from packages.models.ollama import OllamaProposer
 from packages.models.proposer import AnthropicProposer
 from packages.tools.notes import NOTES_CREATE
@@ -182,7 +183,7 @@ def test_local_and_hosted_clients_are_built_with_safe_options(
             hosted_options.append(options)
             super().__init__(**options)
 
-    monkeypatch.setattr(main.httpx, "AsyncClient", RecordingHttpClient)
+    monkeypatch.setattr(ollama_module.httpx, "AsyncClient", RecordingHttpClient)
     monkeypatch.setattr(main, "AsyncAnthropic", RecordingAnthropic)
     registry = ToolRegistry([NOTES_CREATE])
 
@@ -190,5 +191,5 @@ def test_local_and_hosted_clients_are_built_with_safe_options(
     choose_proposer(_settings(monkeypatch, ANTHROPIC_API_KEY=API_KEY), registry)
 
     assert [o["trust_env"] for o in http_options] == [False]  # a system proxy must not see prompts
-    assert hosted_options[0]["timeout"] == main.OLLAMA_TIMEOUT_SECONDS
+    assert hosted_options[0]["timeout"] == main.ANTHROPIC_TIMEOUT_SECONDS
     assert hosted_options[0]["max_retries"] == 1
