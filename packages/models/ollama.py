@@ -21,8 +21,17 @@ from packages.models.proposer import (
 from packages.tools.registry import ToolRegistry
 
 CHAT_PATH = "/api/chat"
+OLLAMA_TIMEOUT_SECONDS = 120.0  # the first call loads the model into memory
 
 log = structlog.get_logger(__name__)
+
+
+def build_ollama_client(base_url: str) -> httpx.AsyncClient:
+    """The one local-model client. Callers pass `Settings.ollama_base_url_checked` (loopback http).
+
+    `trust_env=False`: a system proxy must never see prompts.
+    """
+    return httpx.AsyncClient(base_url=base_url, timeout=OLLAMA_TIMEOUT_SECONDS, trust_env=False)
 
 
 class _Function(BaseModel):
