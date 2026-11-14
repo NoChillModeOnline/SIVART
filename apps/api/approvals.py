@@ -1,7 +1,7 @@
 """Owner-only HTTP endpoints for reviewing and deciding approval requests.
 
 Authentication is a static bearer token (OWNER_API_TOKEN) compared in constant time, or the signed
-session cookie the GUIs hold (with the CSRF, Host and Origin checks of `owner_guard`). With no
+session cookie the GUIs hold (with the CSRF, Host and Origin checks of `OwnerAccess`). With no
 token configured the endpoints answer 503: the API is closed unless explicitly enabled.
 """
 

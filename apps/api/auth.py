@@ -50,6 +50,10 @@ class Limits:
     failures: SlidingWindowLimiter  # bad tokens, per client, across every owner route
     budgets: dict[Budget, SlidingWindowLimiter]
 
+    def __post_init__(self) -> None:
+        if self.budgets.keys() != set(Budget):  # fail at wiring, not on the first request
+            raise ValueError("Limits needs exactly one limiter per Budget")
+
     @classmethod
     def of(
         cls,
