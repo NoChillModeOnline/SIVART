@@ -991,6 +991,40 @@ async def test_reconcile_of_a_ready_order_marks_its_spent_approval_failed() -> N
     assert await approval_status(w, wo) is ApprovalStatus.FAILED
 
 
+class LateExecuteWinsStore(CrashOnceStore):
+    """A stalled execute wins `ready -> running` just before reconcile moves the order."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.late_execute = False
+
+    async def transition(self, work_order_id: UUID, **kwargs: Any) -> WorkOrder | None:
+        if self.late_execute and kwargs["to"] is S.NEEDS_RECONCILIATION:
+            self.late_execute = False
+            await super().transition(work_order_id, expected=S.READY, to=S.RUNNING, at=kwargs["at"])
+        return await super().transition(work_order_id, **kwargs)
+
+
+async def test_reconcile_that_loses_to_a_late_execute_keeps_the_approval_spent() -> None:
+    store = LateExecuteWinsStore()
+    w = build_world(store=store)
+    wo = await submit_and_approve(w)
+    store.crash_to = S.RUNNING  # the execute stalls after spending the approval
+    with pytest.raises(RuntimeError):
+        await w.service.execute(wo.id)
+
+    w.clock.now += LATE
+    store.late_execute = True  # and resumes just as reconcile starts
+    with pytest.raises(OrchestratorError, match="conflict"):
+        await w.service.reconcile(wo.id)
+
+    stored = await w.store.get(wo.id)
+    assert stored is not None
+    assert stored.status is S.RUNNING
+    # That execute is running the action, so its approval must still read as spent, not failed.
+    assert await approval_status(w, wo) is ApprovalStatus.CONSUMED
+
+
 class RivalStepStore(InMemoryWorkOrderStore):
     """A racing resume stored its step first, so this caller's insert is ignored."""
 

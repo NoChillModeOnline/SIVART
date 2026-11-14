@@ -226,6 +226,7 @@ class OrchestratorService:
         if order.status in (S.RUNNING, S.READY, S.VERIFYING):
             if self._clock() - order.updated_at < self._running_lease:
                 raise OrchestratorError("too_recent")  # a handler may still be writing
+            spent: UUID | None = None
             if order.status is S.READY:
                 # READY never sent anything. If the approval is still unspent, go back and wait.
                 request_id = order.approval_request_id
@@ -235,10 +236,13 @@ class OrchestratorService:
                         order, S.AWAITING_APPROVAL, reason="returned_before_run"
                     )
                 if request is not None and request.status is ApprovalStatus.CONSUMED:
-                    # Spent by an execute that died before the move to RUNNING: nothing ran.
-                    await self._gate.mark_failed(request.id)
+                    spent = request.id
             if order.status is not S.VERIFYING:
                 order = await self._move(order, S.NEEDS_RECONCILIATION, reason="interrupted")
+                if spent is not None:
+                    # Spent by an execute that never reached RUNNING. Marked failed only after
+                    # this move won: a slow execute that wins instead keeps its approval spent.
+                    await self._gate.mark_failed(spent)
         elif order.status is not S.NEEDS_RECONCILIATION:
             raise OrchestratorError("not_reconcilable")
         step = (await self._store.steps(order.id))[0]
