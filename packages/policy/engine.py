@@ -45,7 +45,7 @@ class PolicyEngine:
 
     @staticmethod
     def _checked(registry: ToolRegistry, names: Iterable[str], tier: RiskTier) -> frozenset[str]:
-        """An allowlist holds registered tools of exactly one tier; anything else is a wiring bug."""
+        """An allowlist holds registered tools of exactly one tier; anything else is a wiring bug"""
         allowlist = frozenset(names)
         for name in sorted(allowlist):
             spec = registry.get(name)

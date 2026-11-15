@@ -47,7 +47,8 @@ A registered, multi-step capability that executes as a run. It reaches the actio
 _Avoid_: Agent, workflow
 
 **Risk tier**:
-The classification of a tool or skill by the harm it could cause: read, internal write, or external effect.
+The classification of a tool or skill by the harm it could cause: read (local only), external read (a read from a
+provider, allowed only for tools on an explicit list), internal write, or external effect.
 _Avoid_: Permission level, severity
 
 ### Runs
