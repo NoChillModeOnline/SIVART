@@ -56,8 +56,12 @@ describe("guards accept real shapes and reject near-misses", () => {
     expect(isMcpStatus({ server: "s", connected: true, latency_ms: null, tools: [{ name: 1 }] })).toBe(false);
     expect(isSystemStats({ cpu_pct: 1, mem_pct: 2, mem_used_gb: 3, net_mbps: 4 })).toBe(true);
     expect(isSystemStats({ cpu_pct: Number.NaN, mem_pct: 2, mem_used_gb: 3, net_mbps: 4 })).toBe(false);
-    expect(isEnvStatus({ found: true, has_token: false, path: null })).toBe(true);
-    expect(isEnvStatus({ found: true, has_token: "yes", path: null })).toBe(false);
+    const env = { found: true, has_token: false, path: null, api_base: "http://127.0.0.1:8000", api_source: "default" };
+    expect(isEnvStatus(env)).toBe(true);
+    expect(isEnvStatus({ ...env, api_base: null })).toBe(true); // an address the app refuses is not shown
+    expect(isEnvStatus({ ...env, has_token: "yes" })).toBe(false);
+    expect(isEnvStatus({ ...env, api_source: 3 })).toBe(false);
+    expect(isEnvStatus({ found: true, has_token: false, path: null })).toBe(false);
     expect(isRunReport({ text: null, truncated: false })).toBe(true);
     expect(isRunReport({ text: 5, truncated: false })).toBe(false);
     const file = { name: "CLAUDE.md", present: true, size_bytes: 1, est_tokens: 0 };
@@ -124,8 +128,11 @@ describe("the IPC boundary", () => {
     await expect(ipc.envStatus()).rejects.toBe("bad_response");
     invokeMock.mockResolvedValueOnce(["F:/a", 7]);
     await expect(ipc.apiRoots()).rejects.toBe("bad_response");
-    invokeMock.mockResolvedValueOnce({ found: true, has_token: true, path: "F:/x/.env" });
-    await expect(ipc.envStatus()).resolves.toEqual({ found: true, has_token: true, path: "F:/x/.env" });
+    invokeMock.mockResolvedValueOnce({ found: true, has_token: true, path: "F:/x/.env" }); // an older backend
+    await expect(ipc.envStatus()).rejects.toBe("bad_response");
+    const env = { found: true, has_token: true, path: "F:/x/.env", api_base: "http://127.0.0.1:8000", api_source: "default" };
+    invokeMock.mockResolvedValueOnce(env);
+    await expect(ipc.envStatus()).resolves.toEqual(env);
   });
 
   it("passes Rust's own rejection (a reason code) through untouched", async () => {

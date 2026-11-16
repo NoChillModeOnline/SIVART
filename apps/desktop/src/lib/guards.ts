@@ -89,7 +89,8 @@ export const isApprovalsState: Guard<{ reason: string | null }> = (x): x is { re
   isRecord(x) && isStringOrNull(x.reason);
 
 export const isEnvStatus: Guard<EnvStatus> = (x): x is EnvStatus =>
-  isRecord(x) && isBoolean(x.found) && isBoolean(x.has_token) && isStringOrNull(x.path);
+  isRecord(x) && isBoolean(x.found) && isBoolean(x.has_token) && isStringOrNull(x.path) &&
+  isStringOrNull(x.api_base) && isString(x.api_source);
 
 export const isAgentHandle: Guard<AgentHandle> = (x): x is AgentHandle =>
   isRecord(x) && isString(x.run_id) && isString(x.status);

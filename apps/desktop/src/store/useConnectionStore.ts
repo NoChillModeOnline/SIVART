@@ -14,7 +14,10 @@ interface ConnectionState {
   /** Whether the repo's .env offers a token (the token itself is never held here) and where from. */
   envHasToken: boolean;
   envPath: string | null;
-  setEnv: (hasToken: boolean, path: string | null) => void;
+  /** The API address the app will use (null: it refused the configured one) and where it came from. */
+  apiBase: string | null;
+  apiSource: string;
+  setEnv: (hasToken: boolean, path: string | null, apiBase?: string | null, apiSource?: string) => void;
 }
 
 export const useConnectionStore = create<ConnectionState>((set) => ({
@@ -25,13 +28,23 @@ export const useConnectionStore = create<ConnectionState>((set) => ({
   setDialogOpen: (dialogOpen) => set({ dialogOpen }),
   envHasToken: false,
   envPath: null,
-  setEnv: (envHasToken, envPath) => set({ envHasToken, envPath }),
+  apiBase: null,
+  apiSource: "default",
+  setEnv: (envHasToken, envPath, apiBase = null, apiSource = "default") =>
+    set({ envHasToken, envPath, apiBase, apiSource }),
 }));
+
+/** Where the API address came from, in words the owner can act on. */
+export function apiSourceLabel(source: string): string {
+  if (source === "environment") return "SIVART_API_URL in the environment";
+  if (source === ".env") return "SIVART_API_URL in .env";
+  return "default address";
+}
 
 const MESSAGES: Record<string, string> = {
   unauthorized: "Token rejected.",
   session_expired: "Your session ended (the API restarted or signed you out). Paste the token to sign in again.",
-  unreachable: "SIVART API is not reachable. Is it running on 127.0.0.1:8000?",
+  unreachable: "SIVART API is not reachable.",
   rate_limited: "Too many attempts. Wait a minute and try again.",
   base_not_loopback_http: "SIVART_API_URL must be plain http on this machine.",
   not_connected: "Not connected.",
@@ -41,6 +54,10 @@ const MESSAGES: Record<string, string> = {
   env_too_large: "The .env file is unexpectedly large.",
 };
 
-export function connectMessage(code: string): string {
+/** `target` names the address the app tried, so a wrong port is visible instead of assumed. */
+export function connectMessage(code: string, target?: { base: string | null; source: string }): string {
+  if (code === "unreachable" && target?.base) {
+    return `SIVART API is not reachable at ${target.base} (${apiSourceLabel(target.source)}). Is it running on that port?`;
+  }
   return MESSAGES[code] ?? "Could not connect.";
 }

@@ -98,6 +98,12 @@ them, the app reads `SIVART_APPROVED_ROOTS` (falling back to `REPO_ROOTS`) from 
 `SIVART_ENV_FILE`). `.\scripts\desktop-dev.ps1` also copies those non-secret keys into the environment and runs
 `npm run tauri dev`.
 
+The API address is `SIVART_API_URL` from the process environment if it is set and non-empty, else from `.env`,
+else `http://127.0.0.1:8000`. The environment beats `.env`, so a stale shell variable can point the app at the wrong
+port. The connect dialog therefore shows the address in use and where it came from ("SIVART_API_URL in the
+environment", "SIVART_API_URL in .env" or "default address"), and "not reachable" names that address. An address
+that is not plain http to this machine is refused and is not shown.
+
 ### Owner token from `.env`
 
 On launch the app signs in with `OWNER_API_TOKEN` from the repo's `.env`, so you do not paste it each
