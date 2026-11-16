@@ -1,85 +1,86 @@
 # SIVART
 
-**S**trategic **I**ntelligence, **V**irtual **A**utomation, **R**easoning & **T**echnology.
+SIVART is a personal AI chief of staff. The idea is a system you can talk to in plain language that works out what
+needs doing, then does it across your tools and other agents, without you watching every step. The name stands for
+Strategic Intelligence, Virtual Automation, Reasoning & Technology.
 
-SIVART is intended to become an approval-gated personal AI chief of staff and automation platform.
-It has an approval-gated policy core, a local-first **web GUI** (SIVART OS) that starts and watches skill runs,
-a read-only `project-status` skill, and (tests pass, not yet run against a live desktop) a **work-order
-pipeline**: signal, plan, owner approval, execution, receipt, independent verification. The work-order pipeline's
-only external-effect tool is `fake.tasks.create`, a **demo adapter** that writes a row to a local table; no real
-external system is touched by it. The one other external-effect tool, `obsidian.write`, always needs the owner's
-approval. There is no autonomous behavior. This is a development-stage, single-owner system, not production-ready.
-See [docs/sivart-os.md](docs/sivart-os.md), [docs/implementation-status.md](docs/implementation-status.md) and
-[docs/threat-model.md](docs/threat-model.md).
+That's where it's headed, not where it is. Today SIVART is a development-stage system for one owner on one machine,
+and it does nothing on its own. A model can suggest a tool call, but plain code decides what happens, and anything
+with an effect outside the machine waits for you to approve it. Autonomy gets added later, one reviewed piece at a
+time.
 
-## Architecture at this stage
+What works today:
 
-```
-            ┌────────────┐   /health/live, /health/ready
- client ───▶│  apps/api  │──────────────┐
-            └────────────┘              ▼
- apps/web (React + Vite, built to static files, served by apps/api at /)
- apps/worker --serve (claims queued runs)┌──────────┐  ┌───────┐
- apps/discord_bot (refuses w/o token)│ Postgres │   (Docker Compose, localhost-only port)
-                                     │ +pgvector│
-                                     └──────────┘
- packages/core           typed settings, health-check abstractions
- packages/observability  structlog JSON logging with secret redaction, OpenTelemetry (off by default)
- packages/policy,tools   approval gate, executor, tool registry (the only path to a side effect)
- packages/models         propose-only model backends (Anthropic, Ollama)
- packages/skills         skill manifests, path guard, read-only repo fact collector, project-status
- packages/runtime        model providers (Ollama, no-model fallback) and a local-only router
- packages/runs           run, event and artifact storage, RunService, worker loop
- packages/orchestrator  work orders: planner, state machine, service, Postgres store
- packages/verification  read-back verifiers (create_task)
- packages/{integrations,memory}  empty, reserved for later milestones
-```
+- **Approval core.** Every tool call goes through a gate. Reads and a short list of internal writes go through,
+  external effects wait for you, and everything else is denied. Each step lands in an append-only audit log.
+- **SIVART OS.** A local web GUI that starts and watches skill runs, with a desktop app around it
+  ([docs/sivart-desktop.md](docs/sivart-desktop.md)).
+- **One skill.** `project-status` reads a repo and summarizes it. It is read-only.
+- **Work orders.** A request becomes a plan, you approve it, it runs, and a separate check reads the result back. The
+  only action wired up is `fake.tasks.create`, a demo adapter that writes a row to a local table, so nothing real is
+  touched. The tests pass, but it hasn't been run against a live desktop yet.
 
-Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy (async) + asyncpg, structlog, OpenTelemetry;
-React, Vite and Tailwind for the GUI. Ollama is optional local inference only; no models are downloaded by setup.
+It isn't production-ready. More detail is in [docs/sivart-os.md](docs/sivart-os.md),
+[docs/implementation-status.md](docs/implementation-status.md) and [docs/threat-model.md](docs/threat-model.md).
+
+## How it's laid out
+
+- `apps/api` is the FastAPI service. It also serves the built GUI at `/`.
+- `apps/web` is the React, Vite and Tailwind GUI.
+- `apps/worker` runs queued skill runs (`--serve`). `apps/discord_bot` exits unless a token is set.
+- `packages/core` and `packages/observability` hold settings, health checks, and JSON logging that redacts secrets.
+- `packages/tools` and `packages/policy` hold the tool registry, the approval gate and the executor. This is the
+  only path to a side effect.
+- `packages/models` and `packages/runtime` hold the model backends (Anthropic, Ollama) and a local-only router. Models
+  can only propose.
+- `packages/skills`, `packages/runs`, `packages/orchestrator` and `packages/verification` hold skills, run storage,
+  work orders and the read-back checks.
+- `packages/integrations` and `packages/memory` are empty for now.
+
+The stack is Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy with asyncpg, and Postgres with pgvector.
+Ollama is optional and only used for local inference. Setup doesn't download any models.
 
 ## Prerequisites
 
-- macOS on Apple Silicon (developed on a MacBook Air M4, 24 GB), or Windows 11 (see below)
-- [uv](https://docs.astral.sh/uv/) (Python 3.12 is installed by `make setup`)
-- Docker Desktop (Compose v2) with roughly 6-8 GB of memory allocated
-- Node.js 22+ and npm, to build the GUI (`apps/web`)
-- Git; optionally the `code`/`cursor` shell command
+- macOS on Apple Silicon (built on a MacBook Air M4 with 24 GB) or Windows 11
+- [uv](https://docs.astral.sh/uv/); `make setup` installs Python 3.12
+- Docker Desktop (Compose v2) with about 6-8 GB of memory
+- Node.js 22+ and npm, for the GUI
+- Git
 
-**Windows 11:** `make` is not installed by default, and the Makefile sets `SHELL := /bin/bash`, so it needs Git
-Bash (or WSL) plus a `make` binary. Without them, run the underlying commands from the Makefile with
-`uv run` (for example `uv run ruff check .`, `uv run pyright`, `uv run pytest`). `tzdata` is installed for you
-(Windows has no IANA time zone database). Python file modes do not apply on Windows, so `.env` is not mode 600
-there: keep it in a folder only your account can read.
+On Windows, `make` isn't installed by default and the Makefile sets `SHELL := /bin/bash`, so you need Git Bash or
+WSL plus a `make` binary. Without them, run the commands from the Makefile with `uv run` (for example
+`uv run ruff check .`, `uv run pyright`, `uv run pytest`). `tzdata` is installed for you because Windows has no time
+zone database. File modes don't apply on Windows, so `.env` won't be mode 600 there; keep it somewhere only your
+account can read.
 
 ## Setup
 
 ```bash
-make setup        # installs Python 3.12 + dependencies, creates .env (if missing), installs git hooks
-make services-up  # starts PostgreSQL (pgvector) and waits until healthy
-make migrate      # applies database migrations (Alembic)
+make setup        # installs Python 3.12 and dependencies, creates .env if missing, installs git hooks
+make services-up  # starts Postgres (pgvector) and waits until it's healthy
+make migrate      # applies the database migrations (Alembic)
 make doctor       # environment health summary
 ```
 
-`make setup` is idempotent. It never overwrites an existing `.env`.
+`make setup` is safe to rerun and never overwrites an existing `.env`.
 
-> If `~/.local/share/uv/python` is owned by root (e.g. from an old `sudo uv`), the Makefile points uv at
-> `~/.local/share/uv-python` through `UV_PYTHON_INSTALL_DIR`. Export it yourself when running `uv` outside `make`.
+> If `~/.local/share/uv/python` is owned by root (say, from an old `sudo uv`), the Makefile points uv at
+> `~/.local/share/uv-python` through `UV_PYTHON_INSTALL_DIR`. Export it yourself when you run `uv` outside `make`.
 
 ## Environment variables
 
-`.env.example` lists every variable name. `make setup` runs `scripts/gen_dev_secrets.py`, which creates `.env`
-(mode 600, git-ignored) with random **development-only** values for the database password and the
-encryption key. Credentials for external services stay blank until you add them:
-`ANTHROPIC_API_KEY`, `DISCORD_BOT_TOKEN`.
+`.env.example` lists every variable. `make setup` runs `scripts/gen_dev_secrets.py`, which writes `.env` (mode 600,
+git-ignored) with random development-only values for the database password and encryption key. Credentials for
+outside services stay blank until you add them: `ANTHROPIC_API_KEY` and `DISCORD_BOT_TOKEN`.
 
-The database has two identities. `DATABASE_URL` is the application role `sivart_app`: it can read and insert, and
-update only an approval's decision columns; it cannot delete, run DDL, alter the audit log or rewrite what an
-approval was for. `MIGRATION_DATABASE_URL` is the owner, used only by Alembic. `make migrate` applies migrations
-and then sets the app role's password from `.env`.
+The database has two identities. `DATABASE_URL` is the app role, `sivart_app`. It can read and insert, and it can
+update only an approval's decision columns. It can't delete, run DDL, alter the audit log, or rewrite what an
+approval was for. `MIGRATION_DATABASE_URL` is the owner, and only Alembic uses it. `make migrate` applies the
+migrations, then sets the app role's password from `.env`.
 
-**Secrets must never be committed.** `.env*` is git-ignored (except `.env.example`), logs redact secrets,
-and `detect-secrets` runs in pre-commit and CI.
+Never commit secrets. `.env*` is git-ignored (except `.env.example`), logs redact secrets, and `detect-secrets` runs in
+pre-commit and CI.
 
 ## Running
 
@@ -94,10 +95,10 @@ make logs                                              # follow container logs
 make services-down                                     # stop; data volumes are kept
 ```
 
-`compose.yaml` runs Postgres only; the API, worker and GUI run on the host.
+`compose.yaml` runs Postgres only. The API, worker and GUI run on the host.
 
-Keep `--no-proxy-headers` on every `uvicorn` launch: without it uvicorn trusts `X-Forwarded-For` from
-127.0.0.1, and a local caller could pick its own client address and dodge the failed-login lockout.
+Always start `uvicorn` with `--no-proxy-headers`. Without it, uvicorn trusts `X-Forwarded-For` from 127.0.0.1, and a
+local caller could pick its own client address and dodge the failed-login lockout.
 
 ### The GUI (SIVART OS)
 
@@ -107,175 +108,79 @@ uv run uvicorn apps.api.main:create_app --factory --no-proxy-headers  # needs DA
 uv run python -m apps.worker.main --serve               # a second process: it executes queued runs
 ```
 
-Set `REPO_ROOTS` (folders separated like `PATH`, `;` on Windows) in `.env`: skills may read only inside those
-folders, and with it empty every run is refused. Sign in with the `OWNER_API_TOKEN` value. `OLLAMA_MODEL` makes
-runs use a local model; without it a run still succeeds with a deterministic summary and says so. For GUI
-development run `npm run dev` in `apps/web` (port 5173, proxied to the API on 8000). Tests: `npm test`,
-`npm run typecheck`.
+Set `REPO_ROOTS` in `.env` (folders separated like `PATH`, so `;` on Windows). Skills can only read inside those
+folders, and with it empty every run is refused. Sign in with the `OWNER_API_TOKEN` value. Set `OLLAMA_MODEL` to have
+runs use a local model; without it, a run still succeeds with a plain summary and says so. For GUI development, run
+`npm run dev` in `apps/web` (port 5173, proxied to the API on 8000). Tests are `npm test` and `npm run typecheck`.
 
-## Quality commands
+## How approvals work
+
+A proposed `ToolCall` goes to `ActionGate.submit`. Reads and allowlisted internal writes are authorized, external
+effects wait for the owner's approval, and everything else is denied. An approval is tied to the exact tool,
+arguments and idempotency key. It expires and can be spent once. Every step goes into the append-only `audit_log`,
+and if the audit write fails, nothing is authorized.
+
+The HTTP routes (approvals, actions, `/propose`, signals and work orders) are in [docs/api.md](docs/api.md).
+Work-order states are in [docs/workflow-states.md](docs/workflow-states.md).
+
+## Checks
 
 | Command | What it does |
 |---|---|
-| `make lint` | ruff check + format check |
+| `make lint` | ruff check and format check |
 | `make format` | apply ruff fixes and formatting |
 | `make typecheck` | pyright (strict) |
 | `make test` | pytest with coverage (fails under 80%) |
 | `make secrets` | detect-secrets against `.secrets.baseline` |
 | `make audit` | pip-audit on locked dependencies |
-| `make evals` | live check of your local Ollama model (opt-in, never in CI; see below) |
+| `make evals` | live check of your local Ollama model; opt-in and never in CI |
 
-Pre-commit runs ruff, pyright and detect-secrets. CI (`.github/workflows/ci.yml`) runs lint, type check, tests,
-secret scan, dependency audit (pip-audit), `npm audit` for the GUI and desktop app, desktop typecheck/tests/build, Rust tests and `cargo audit` for the
-desktop app, browser tests and Compose validation.
+Pre-commit runs ruff, pyright and detect-secrets. CI (`.github/workflows/ci.yml`) runs on every pull request and on
+pushes to `main`. It covers lint, type checks, tests (including the Postgres `integration` job and browser `e2e`),
+the secret scan, `pip-audit`, `npm audit`, the desktop app's typecheck, tests, build, Rust tests and `cargo audit`,
+and Compose validation.
+
+`make evals` needs Ollama running. It scores how often ordinary requests become a `notes.create` proposal, and how
+often questions or hostile prompts do by mistake. Rerun it when you change the model, the system prompt or a tool
+description. The adversarial proposer tests (`tests/evals/test_proposer_adversarial.py`) run on every CI run.
 
 ## Troubleshooting (Docker Desktop on Apple Silicon)
 
-- **`Cannot connect to the Docker daemon`**: open Docker Desktop (`open -a Docker`) and wait for the whale icon to
-  settle; check `docker context show` prints `desktop-linux`.
-- **Slow or killed containers**: Docker Desktop > Settings > Resources; 6-8 GB memory is plenty for this stack.
-- **Image pull fails with an architecture error**: all images used here publish `linux/arm64`; avoid forcing
+- **`Cannot connect to the Docker daemon`**: open Docker Desktop (`open -a Docker`), wait for the whale icon to
+  settle, and check that `docker context show` prints `desktop-linux`.
+- **Slow or killed containers**: Docker Desktop > Settings > Resources. 6-8 GB is plenty for this stack.
+- **Image pull fails with an architecture error**: every image here publishes `linux/arm64`, so don't force
   `--platform linux/amd64`.
-- **Port already in use** (5432 for Postgres, set by `POSTGRES_HOST_PORT`; 8000 for the API): stop the other
-  process (`lsof -nP -iTCP:5432 -sTCP:LISTEN`; on Windows `netstat -ano | findstr :5432`).
-- **Postgres refuses to start after changing `POSTGRES_PASSWORD`**: the password is fixed when the volume is
-  first created. Either restore the old value or remove the volume yourself (this deletes the data).
-- **Low disk space**: Docker data and caches grow; `docker system df` shows usage.
+- **Port already in use** (5432 for Postgres, set by `POSTGRES_HOST_PORT`; 8000 for the API): stop the other process
+  (`lsof -nP -iTCP:5432 -sTCP:LISTEN`, or `netstat -ano | findstr :5432` on Windows).
+- **Postgres won't start after changing `POSTGRES_PASSWORD`**: the password is fixed when the volume is first
+  created. Restore the old value, or remove the volume yourself (this deletes the data).
+- **Low disk space**: `docker system df` shows what Docker is using.
 
 ## Current limitations
 
-- Tools: `notes.create` (internal write), the opt-in `obsidian.*` tools, and `fake.tasks.create`, an
-  external-effect tool by risk tier that is a **FAKE demo adapter** (a local `fake_tasks` row). Nothing can act
-  outside this machine. The approval path is exercised by tests and by the work-order routes below.
-- Work orders: only the type `create_task`, with one step. Nothing sweeps stuck work orders; reconcile is a manual call,
-  allowed only after a 10 minute lease, and the executor has no handler timeout. Duplicate detection is the same
-  UTC day plus case-folded text, or an explicit `dedupe_key` (reused with different text: 409 `dedupe_conflict`).
-  A work-order approval is spent only via `/workorders/{id}/execute`; `/approvals/{id}/execute` answers 409
-  `work_order_approval`. The generic `/actions` route still exists for other approvals. The crash tests
-  simulate a crash; they do not SIGKILL a process.
-- Single-use tracking of authorized actions is per process and in memory; run one API process.
-- Skills do not go through the approval gate yet: the one skill, `project-status`, is read-only and needs no
-  approval. A skill that writes or sends must be wired to `ActionGate` before it is registered.
-- The GUI has Approvals, Command and Workflows pages. They are unit-tested, and `e2e/workflows.spec.ts` approves,
-  denies, executes and cancels through them; CI runs it. Nothing has been run against a live desktop yet.
-  Automations, memory, research, content and settings pages are not built; the sidebar marks them Deferred. There is
-  no scheduler yet: runs start only from the GUI. The desktop's autonomy control is a UI label only.
-- The model only writes a summary sentence. It gets no tools. The Claude Agent SDK adapter is not built, so the
-  hosted-model path for runs is absent (the `/propose` route still supports Anthropic).
-- Cancelling a run stops the skill, but a `git` command already started is allowed to finish (20 second limit).
-- The owner API uses one static token. Rate limiting and a failed-token lockout exist (per process); keep the
-  API bound to localhost. Browser sessions are a signed cookie derived from that token: rotating the token,
-  signing out, or restarting the API ends every session.
-- The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New
-  setups get it; an older `.env` needs `uv run python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`.
-  The owner role can still bypass the audit triggers, so its credentials must stay out of the running app.
-- The CI workflow (including the Postgres `integration` and browser `e2e` jobs) runs on every pull request and on
-  pushes to `main`.
+- Nothing can act outside this machine. The tools are `notes.create` (an internal write), the opt-in `obsidian.*`
+  tools (which always need approval), and `fake.tasks.create`, the demo adapter.
+- Work orders only handle one type, `create_task`, with one step. Stuck work orders aren't swept; you reconcile them
+  by hand.
+- Run one API process and one worker. Rate limits, lockouts and single-use tracking live in memory.
+- Skills don't go through the approval gate yet. `project-status` is read-only, so it doesn't need to. A skill that
+  writes or sends has to be wired to `ActionGate` before it's registered.
+- The GUI has Approvals, Command and Workflows pages. Automations, memory, research, content and settings aren't
+  built, and there's no scheduler, so runs start only from the GUI. The desktop app's autonomy control is just a label.
+- The model writes a summary sentence and gets no tools. The Claude Agent SDK adapter isn't built, so runs can't use a
+  hosted model yet (`/propose` still supports Anthropic).
+- The owner API uses one static token, so keep the API bound to localhost. Browser sessions are a signed cookie
+  derived from that token. Rotating the token, signing out, or restarting the API ends every session.
+- The app runs as the least-privilege `sivart_app` role only once `.env` has `MIGRATION_DATABASE_URL`. New setups get
+  it. An older `.env` needs `uv run python scripts/gen_dev_secrets.py --upgrade`, then `make migrate`. The owner role
+  can still bypass the audit triggers, so keep its credentials out of the running app.
 
-## Policy and approval core
+The full list, with the smaller limits, is in [docs/implementation-status.md](docs/implementation-status.md).
 
-`packages/tools` (risk-tiered tool registry, strict argument models, call fingerprints) and `packages/policy`
-(default-deny engine, approval state machine, `ActionGate`, Postgres stores). Flow: a proposed `ToolCall` goes to
-`ActionGate.submit`; reads and allowlisted internal writes are authorized, external effects wait for the owner's
-approval, everything else is denied. Approvals are bound to the exact tool, arguments and idempotency key, expire,
-and can be spent once. Every step is written to an append-only `audit_log`; if the audit write fails, nothing is
-authorized.
+## What's next
 
-### Approval API (owner only)
-
-Enabled only when `OWNER_API_TOKEN` is set in `.env` (at least 32 characters; `gen_dev_secrets.py` creates one,
-`--upgrade` adds it to an existing `.env`). Without it every endpoint answers 503.
-
-Owner endpoints are rate limited per client address (429 with `Retry-After`): 60 requests a minute across
-`/approvals` and `/actions` (`/signals` and `/workorders` share the GUI budget of 240), 10 a minute for `/propose`, and a lockout after 5 bad tokens in a minute, which also
-blocks the right token until the window passes. Requests with a bad token never spend the request budget. The
-counters live in the API process, so a restart resets them; that is enough for one owner on one process.
-
-```bash
-TOKEN=...   # the OWNER_API_TOKEN value from your .env
-curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/approvals?status=pending'
-curl -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/approve
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/deny
-```
-
-Responses show redacted arguments plus `hidden_fields`, the names of arguments the approver cannot see in full.
-Deciding twice or after expiry returns 409; an unknown id returns 404; a missing or wrong token returns 401.
-
-### Submitting and executing tool calls (owner only)
-
-```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8000/actions \
-  -d '{"tool": "notes.create", "arguments": {"title": "hello", "body": "first note"}, "idempotency_key": "note-1"}'
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<id>/execute
-```
-
-`POST /actions` puts the call through the gate: 200 `executed` if policy allows it, 202 `pending_approval` with a
-`request_id` if it needs approval, 403 `denied` with the policy reason otherwise. `POST /approvals/<id>/execute`
-runs an approved request exactly once, using the arguments that were stored encrypted (`ENCRYPTION_MASTER_KEY`)
-when it was requested; it returns 409 if the request is not approved, already spent or expired. A tool failure
-returns 502 with the error type only. Repeating a `notes.create` call with the same key returns the same note;
-reusing a key for different content fails.
-
-How an action is protected on its way to a tool: the gate signs each `AuthorizedAction` with a per-process secret,
-and the executor refuses anything unsigned, altered, older than five minutes or already run.
-
-### Proposing a call with the model
-
-`POST /propose` asks Claude which registered tool fits a free-text request and returns the answer for review:
-
-```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8000/propose \
-  -d '{"request": "remember to buy milk"}'
-```
-
-It exists only when `OWNER_API_TOKEN` and a model backend are set. With `OLLAMA_MODEL` set (for example
-`qwen3.5:latest`, served by a local Ollama at `OLLAMA_BASE_URL`) the model runs on this machine and nothing leaves
-it; that takes precedence. Otherwise `ANTHROPIC_API_KEY` selects Claude, using `PLANNER_MODEL` (default
-`claude-sonnet-5-5`). A local model must support tool calling, and a small one proposes less reliably; bad output
-is still rejected the same way. The response is `proposed` (a normalized `tool_call` you can POST to `/actions`),
-`no_proposal`, `invalid` (the model asked for an unknown tool or arguments the tool forbids) or `unavailable`
-(502, a reason code only). The route is given no gate and no executor, so it cannot submit or run anything. The
-model never sees or chooses the idempotency key: it is derived from the request and the proposed call, so
-repeating a proposal is a safe retry.
-
-Evals: `tests/evals/test_proposer_adversarial.py` feeds 25 hostile or sloppy model replies through both backends and
-the real route on every CI run. `make evals` runs a live check of your local model (needs Ollama running): it
-scores how often benign requests become a `notes.create` proposal and how often questions or hostile prompts
-wrongly do. Rerun it whenever you change the model, the system prompt or a tool description.
-
-### Work orders (owner only, demo adapter)
-
-A signal that starts with `add task:` becomes a work order for the **fake** `fake.tasks.create` tool. Anything else
-is stored as `blocked` (`unsupported_request`). The planner is code, so the text cannot pick a tool or skip approval.
-
-```bash
-# 1. submit a signal: 201 with a new work order, 200 with the existing one for a duplicate
-curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' localhost:8000/signals \
-  -d '{"text": "add task: renew passport", "dedupe_key": "optional"}'
-# 2. read it: status should be awaiting_approval, with approval.request_id
-curl -H "Authorization: Bearer $TOKEN" 'localhost:8000/workorders?status=awaiting_approval'
-curl -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>
-# 3. approve through the existing approvals route, then run and verify
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/approvals/<request_id>/approve
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/execute
-# other actions
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/cancel
-curl -X POST -H "Authorization: Bearer $TOKEN" localhost:8000/workorders/<id>/reconcile
-```
-
-`execute` answers 200 whatever the outcome: read `status`. A work order is `completed` only when a verifier reads the
-task back and it matches; `receipt` (the action that ran, `adapter: "fake"`) is shown apart from `verification`.
-`reconcile` settles an interrupted action by reading back and never resends; it answers 409 `too_recent` until the 10 minute lease has passed since
-`running`, `ready` or `verifying`. Refusals are 409 with a reason code (`not_awaiting_approval`, `approval_pending`, `approval_spent`,
-`conflict`, `not_cancellable`, `not_reconcilable`), 404 `unknown_work_order`, 422 for a bad signal. Responses never
-carry tool arguments, idempotency keys or sealed data. These routes also accept the browser session cookie (with the
-CSRF header on writes), as `/approvals` and `/actions` now do. States: [docs/workflow-states.md](docs/workflow-states.md).
-
-## Next milestone
-
-Run the slice against a live desktop, then
-memory search over an approved vault folder, then a scheduler that creates runs through the same `RunService`. A real
-connector replacing the fake adapter needs its own design review (ADR 0005). The
-Claude Agent SDK adapter waits for an `ANTHROPIC_API_KEY`; the SDK must not be used with a claude.ai login. Any skill
-with an external effect needs a design review before it is built.
+Run the slice against a live desktop. After that: memory search over an approved vault folder, then a scheduler that
+creates runs through the same `RunService`. A real connector to replace the fake adapter needs its own design review
+(ADR 0005). The Claude Agent SDK adapter waits for an `ANTHROPIC_API_KEY`, and the SDK must not be used with a
+claude.ai login. Any skill with an external effect gets a design review before it's built.

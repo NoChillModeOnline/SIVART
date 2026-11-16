@@ -92,3 +92,25 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
   trusting any row.
 - The Postgres-backed tests (`tests/integration`, many security tests) need `make services-up`; without it the suite
   skips them and a green run proves less.
+
+## Known limits (moved from the README)
+
+- Work orders: only the type `create_task`, with one step. Nothing sweeps stuck work orders; reconcile is a manual call,
+  allowed only after a 10 minute lease, and the executor has no handler timeout. Duplicate detection is the same
+  UTC day plus case-folded text, or an explicit `dedupe_key` (reused with different text: 409 `dedupe_conflict`).
+  A work-order approval is spent only via `/workorders/{id}/execute`; `/approvals/{id}/execute` answers 409
+  `work_order_approval`. The generic `/actions` route still exists for other approvals. The crash tests
+  simulate a crash; they do not SIGKILL a process.
+- Single-use tracking of authorized actions is per process and in memory; run one API process.
+- Skills do not go through the approval gate yet: the one skill, `project-status`, is read-only and needs no
+  approval. A skill that writes or sends must be wired to `ActionGate` before it is registered.
+- The GUI has Approvals, Command and Workflows pages, unit-tested, plus `e2e/workflows.spec.ts`, which approves,
+  denies, executes and cancels through them (CI runs it). Automations, memory, research, content and settings pages
+  are not built; the sidebar marks them Deferred. There is no scheduler: runs start only from the GUI. The desktop's
+  autonomy control is a UI label only.
+- The model only writes a summary sentence and gets no tools. The Claude Agent SDK adapter is not built, so the
+  hosted-model path for runs is absent (the `/propose` route still supports Anthropic).
+- Cancelling a run stops the skill, but a `git` command already started is allowed to finish (20 second limit).
+- The owner API uses one static token. Rate limiting and a failed-token lockout exist (per process). Browser sessions
+  are a signed cookie derived from that token: rotating the token, signing out, or restarting the API ends every
+  session.
