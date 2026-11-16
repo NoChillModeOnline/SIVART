@@ -10,6 +10,12 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from packages.core.db import metadata
 from packages.core.settings import get_settings
+from packages.integrations.outlook.db import (
+    calendar_events_table,
+    calendar_syncs_table,
+    calendars_table,
+    integration_accounts_table,
+)
 from packages.orchestrator.db import (
     receipts_table,
     signals_table,
@@ -43,6 +49,10 @@ REGISTERED_TABLES = (
     receipts_table,
     verification_results_table,
     fake_tasks_table,
+    integration_accounts_table,
+    calendars_table,
+    calendar_events_table,
+    calendar_syncs_table,
 )
 target_metadata = metadata
 
