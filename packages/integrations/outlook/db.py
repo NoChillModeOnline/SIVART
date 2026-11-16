@@ -135,6 +135,10 @@ calendar_syncs_table = Table(
     Column("retry_after_seconds", Integer),
     Column("started_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=False),
+    # The request's idempotency key: one recorded sync per key, so a replayed request is answered
+    # from the row instead of running again. NULL for rows recorded without a request (slice 3).
+    Column("idempotency_key", Text),
+    UniqueConstraint("idempotency_key", name="uq_calendar_syncs_key"),
     CheckConstraint(f"outcome IN ({_in_list(SyncOutcome)})", name="ck_calendar_syncs_outcome"),
     CheckConstraint("fetched >= 0", name="ck_calendar_syncs_fetched"),
     CheckConstraint("finished_at >= started_at", name="ck_calendar_syncs_order"),

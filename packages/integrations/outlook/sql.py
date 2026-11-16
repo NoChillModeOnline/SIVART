@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, DateTime, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from packages.integrations.outlook.db import (
     calendar_events_table,
@@ -26,6 +26,7 @@ from packages.integrations.outlook.models import (
     SyncOutcome,
     SyncResult,
 )
+from packages.integrations.outlook.store import AccountUnavailableError, DuplicateSyncKeyError
 from packages.integrations.outlook.untrusted import UntrustedText
 
 _ACCOUNT = integration_accounts_table.c
@@ -126,6 +127,17 @@ def _event(row: Mapping[Any, Any]) -> CalendarEvent:
         fetched_at=row["fetched_at"],
         removed=row["removed"],
     )
+
+
+def _sync_row(result: SyncResult) -> dict[str, Any]:
+    return {
+        "account_id": result.account_id,
+        "outcome": result.outcome.value,
+        "fetched": result.fetched,
+        "retry_after_seconds": result.retry_after_seconds,
+        "started_at": result.started_at,
+        "finished_at": result.finished_at,
+    }
 
 
 def _sync(row: Mapping[Any, Any]) -> SyncResult:
@@ -272,7 +284,8 @@ class SqlCalendarStore:
                 .values(enabled=enabled, updated_at=at)
             )
 
-    async def upsert_events(self, events: Sequence[CalendarEvent]) -> int:
+    @staticmethod
+    async def _upsert_events(connection: AsyncConnection, events: Sequence[CalendarEvent]) -> int:
         latest = {event.key: event for event in events}  # one row per key, last one wins
         if not latest:
             return 0
@@ -283,9 +296,11 @@ class SqlCalendarStore:
             constraint="uq_calendar_events_key",
             set_={name: statement.excluded[name] for name in _REFRESHED},
         )
+        return (await connection.execute(statement)).rowcount
+
+    async def upsert_events(self, events: Sequence[CalendarEvent]) -> int:
         async with self._engine.begin() as connection:
-            result = await connection.execute(statement)
-        return result.rowcount
+            return await self._upsert_events(connection, events)
 
     async def mark_removed(
         self, account_id: UUID, calendar_id: UUID, provider_event_ids: Collection[str]
@@ -327,18 +342,102 @@ class SqlCalendarStore:
             rows = (await connection.execute(query)).mappings().all()
         return [_event(row) for row in rows]
 
-    async def record_sync(self, result: SyncResult) -> None:
-        async with self._engine.begin() as connection:
+    @staticmethod
+    async def _lock_account_status(
+        connection: AsyncConnection, account_id: UUID
+    ) -> AccountStatus | None:
+        """The account's status, with its row locked until the transaction ends, so a concurrent
+        disconnect waits for this write (and this write sees a disconnect that came first)."""
+        value = (
             await connection.execute(
-                insert(calendar_syncs_table).values(
-                    account_id=result.account_id,
-                    outcome=result.outcome.value,
-                    fetched=result.fetched,
-                    retry_after_seconds=result.retry_after_seconds,
-                    started_at=result.started_at,
-                    finished_at=result.finished_at,
+                select(_ACCOUNT.status).where(_ACCOUNT.id == account_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        return None if value is None else AccountStatus(value)
+
+    async def apply_calendar_snapshot(
+        self,
+        account_id: UUID,
+        calendar_id: UUID,
+        events: Sequence[CalendarEvent],
+        *,
+        start: datetime,
+        end: datetime,
+    ) -> int:
+        async with self._engine.begin() as connection:
+            status = await self._lock_account_status(connection, account_id)
+            if status is None or status is AccountStatus.DISCONNECTED:
+                raise AccountUnavailableError
+            owned = await connection.execute(
+                select(_CALENDAR.id).where(
+                    _CALENDAR.id == calendar_id, _CALENDAR.account_id == account_id
                 )
             )
+            if owned.first() is None:
+                raise ValueError("a snapshot's calendar must belong to its account")
+            if any(e.account_id != account_id or e.calendar_id != calendar_id for e in events):
+                raise ValueError("every event in a snapshot must belong to its calendar")
+            await self._upsert_events(connection, events)
+            seen = {event.provider_event_id for event in events}
+            instant = _start_instant()
+            hidden = await connection.execute(
+                update(calendar_events_table)
+                .where(
+                    _EVENT.account_id == account_id,
+                    _EVENT.calendar_id == calendar_id,
+                    _EVENT.removed.is_(False),
+                    _EVENT.provider_event_id.notin_(list(seen)),
+                    instant >= start,
+                    instant < end,
+                )
+                .values(removed=True)
+            )
+        return hidden.rowcount
+
+    async def finish_sync(
+        self,
+        result: SyncResult,
+        status: AccountStatus,
+        *,
+        idempotency_key: str,
+        at: datetime,
+    ) -> bool:
+        async with self._engine.begin() as connection:
+            current = await self._lock_account_status(connection, result.account_id)
+            if current is None:
+                raise AccountUnavailableError
+            inserted = await connection.execute(
+                pg_insert(calendar_syncs_table)
+                .values(**_sync_row(result), idempotency_key=idempotency_key)
+                .on_conflict_do_nothing(constraint="uq_calendar_syncs_key")
+            )
+            if inserted.rowcount == 0:
+                raise DuplicateSyncKeyError  # nothing was written, so the rollback is a no-op
+            if current is AccountStatus.DISCONNECTED:
+                return False  # recorded, but the owner's disconnect stands
+            await connection.execute(
+                update(integration_accounts_table)
+                .where(_ACCOUNT.id == result.account_id)
+                .values(status=status.value, updated_at=at)
+            )
+        return True
+
+    async def sync_by_key(self, idempotency_key: str) -> SyncResult | None:
+        async with self._engine.connect() as connection:
+            row = (
+                (
+                    await connection.execute(
+                        select(calendar_syncs_table).where(_SYNC.idempotency_key == idempotency_key)
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        return None if row is None else _sync(row)
+
+    async def record_sync(self, result: SyncResult) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(insert(calendar_syncs_table).values(**_sync_row(result)))
 
     async def last_sync(self, account_id: UUID) -> SyncResult | None:
         return await self._latest_sync(_SYNC.account_id == account_id)

@@ -1,5 +1,6 @@
 """The calendar store against real Postgres, as the least-privilege app role (Phase 2, slice 3)."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
@@ -20,6 +21,7 @@ from packages.integrations.outlook.models import (
     SyncResult,
 )
 from packages.integrations.outlook.sql import SqlCalendarStore
+from packages.integrations.outlook.store import AccountUnavailableError
 from packages.integrations.outlook.untrusted import UntrustedText
 from packages.policy.db import APP_ROLE
 
@@ -28,6 +30,7 @@ pytestmark = pytest.mark.integration
 TenantKind = Literal["work", "school", "personal", "unknown"]
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
 LATER = NOW + timedelta(hours=1)
+START_OF_WINDOW = datetime(2026, 11, 16, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -366,3 +369,38 @@ async def test_the_database_refuses_a_malformed_event(
     with pytest.raises(DBAPIError, match="ck_calendar_events_shape"):
         async with app_engine.begin() as connection:
             await connection.execute(text(statement))
+
+
+async def test_a_snapshot_waits_for_a_disconnect_in_progress_and_then_refuses(
+    store: SqlCalendarStore, app_engine: AsyncEngine
+) -> None:
+    # The snapshot locks the account row. A disconnect that got the lock first must finish before
+    # the snapshot looks, so it sees "disconnected" and writes nothing (it cannot un-hide events).
+    account, calendar = await _connected(store)
+    event = _event(account, calendar, "late", starts_at=START_OF_WINDOW + timedelta(days=1))
+    lock = {"id": account}
+
+    async with app_engine.connect() as disconnecting:
+        await disconnecting.execute(
+            text("SELECT status FROM integration_accounts WHERE id = :id FOR UPDATE"), lock
+        )
+        snapshot = asyncio.create_task(
+            store.apply_calendar_snapshot(
+                account,
+                calendar,
+                [event],
+                start=START_OF_WINDOW,
+                end=START_OF_WINDOW + timedelta(days=10),
+            )
+        )
+        await asyncio.sleep(0.5)
+        assert not snapshot.done()  # blocked on the row lock, not racing past it
+        await disconnecting.execute(
+            text("UPDATE integration_accounts SET status = 'disconnected' WHERE id = :id"), lock
+        )
+        await disconnecting.commit()
+
+    with pytest.raises(AccountUnavailableError):
+        await snapshot
+    window = {"start": START_OF_WINDOW, "end": START_OF_WINDOW + timedelta(days=10)}
+    assert await store.list_events(account_ids=[account], include_removed=True, **window) == []

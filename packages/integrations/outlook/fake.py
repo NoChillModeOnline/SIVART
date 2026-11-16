@@ -5,7 +5,7 @@ One event is hostile on purpose: its text tries to give instructions, to prove t
 reaches a decision.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, time, timedelta
 from uuid import UUID, uuid5
 
@@ -22,13 +22,18 @@ _STANDUP_HOUR_UTC = 14
 
 
 class FakeCalendarProvider:
+    """`failure` makes every call raise. `event_failures` (keyed by provider calendar id) makes only
+    that calendar's events call raise, so a test can fail a sync part-way through an account."""
+
     def __init__(
         self,
         clock: Callable[[], datetime],
         failure: CalendarProviderError | None = None,
+        event_failures: Mapping[str, CalendarProviderError] | None = None,
     ) -> None:
         self._clock = clock
         self._failure = failure
+        self._event_failures = dict(event_failures or {})
 
     @property
     def is_demo(self) -> bool:
@@ -61,6 +66,9 @@ class FakeCalendarProvider:
         self, account_id: UUID, calendar_id: UUID, start: datetime, end: datetime
     ) -> list[CalendarEvent]:
         self._maybe_fail()
+        for provider_calendar_id, failure in self._event_failures.items():
+            if calendar_id == uuid5(_NAMESPACE, f"{account_id}:{provider_calendar_id}"):
+                raise failure
         if calendar_id != self._primary_id(account_id):
             return []
         fetched = self._clock()
@@ -83,22 +91,26 @@ class FakeCalendarProvider:
                     )
                 )
             day += timedelta(days=1)
-        offsite = start.date() + timedelta(days=2)
-        found.append(
-            CalendarEvent(
-                account_id=account_id,
-                calendar_id=calendar_id,
-                provider_event_id="AAMk-offsite",
-                subject=UntrustedText("Offsite"),
-                all_day=True,
-                start_date=offsite,
-                end_date=offsite + timedelta(days=1),
-                fetched_at=fetched,
+        # The one-off events hang off the clock's date, not the window's, so they keep the same id
+        # and start however the window moves, and appear only when they start inside it.
+        today = datetime.combine(fetched.date(), time(0), tzinfo=UTC)
+        offsite_day = today + timedelta(days=2)
+        if start <= offsite_day < end:
+            found.append(
+                CalendarEvent(
+                    account_id=account_id,
+                    calendar_id=calendar_id,
+                    provider_event_id="AAMk-offsite",
+                    subject=UntrustedText("Offsite"),
+                    all_day=True,
+                    start_date=offsite_day.date(),
+                    end_date=offsite_day.date() + timedelta(days=1),
+                    fetched_at=fetched,
+                )
             )
-        )
-        found.append(
-            self.hostile_event(account_id, calendar_id, start + timedelta(days=1, hours=10))
-        )
+        hostile_at = today + timedelta(days=1, hours=10)
+        if start <= hostile_at < end:
+            found.append(self.hostile_event(account_id, calendar_id, hostile_at))
         return found
 
     def hostile_event(
