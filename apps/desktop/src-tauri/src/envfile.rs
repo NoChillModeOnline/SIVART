@@ -15,13 +15,24 @@ const ROOTS_KEY: &str = "SIVART_APPROVED_ROOTS";
 const REPO_ROOTS_KEY: &str = "REPO_ROOTS";
 const CONTEXT_KEY: &str = "SIVART_CONTEXT_FILES";
 
-/// What the UI may know: whether a token is available and which file it would come from. The path is
-/// not secret; the token is never included.
+/// What the UI may know: whether a token is available and which file it would come from, plus the
+/// API address in use and where it came from. The path and address are not secret; the token is
+/// never included. `api_base` is None when the configured address was refused (not plain http to
+/// this machine), so a refused value, which might carry credentials, is never echoed.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct EnvStatus {
     pub found: bool,
     pub has_token: bool,
     pub path: Option<String>,
+    pub api_base: Option<String>,
+    pub api_source: &'static str,
+}
+
+/// The API address the app will use and which setting supplied it.
+#[derive(Debug, PartialEq)]
+pub struct ApiTarget {
+    pub base: Option<String>,
+    pub source: &'static str,
 }
 
 /// The value of `key` in dotenv-style text. Handles `export `, quotes, CRLF, comments and blank
@@ -87,12 +98,21 @@ pub fn read_key(path: &Path, key: &str) -> Result<Option<String>, &'static str> 
 }
 
 pub fn status() -> EnvStatus {
+    let target = api_target();
     match env_file() {
-        None => EnvStatus { found: false, has_token: false, path: None },
+        None => EnvStatus {
+            found: false,
+            has_token: false,
+            path: None,
+            api_base: target.base,
+            api_source: target.source,
+        },
         Some(p) => EnvStatus {
             found: true,
             has_token: read_key(&p, TOKEN_KEY).ok().flatten().is_some(),
             path: Some(p.display().to_string()),
+            api_base: target.base,
+            api_source: target.source,
         },
     }
 }
@@ -103,12 +123,25 @@ pub fn token() -> Result<String, &'static str> {
     read_key(&path, TOKEN_KEY)?.ok_or("token_missing")
 }
 
-/// The API address: the process environment wins, then `.env`, else None (caller applies the default).
-pub fn api_url() -> Option<String> {
-    std::env::var(URL_KEY)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| env_file().and_then(|p| read_key(&p, URL_KEY).ok().flatten()))
+/// Pick the API address: a non-empty process-environment value wins, then `.env`, else the
+/// default. The base is None if the chosen value is not plain http to this machine.
+pub fn resolve_api_target(process: Option<&str>, file: Option<&str>) -> ApiTarget {
+    let (raw, source) = match process.filter(|v| !v.is_empty()) {
+        Some(v) => (v, "environment"),
+        None => match file.filter(|v| !v.is_empty()) {
+            Some(v) => (v, ".env"),
+            None => (crate::api::DEFAULT_BASE, "default"),
+        },
+    };
+    ApiTarget { base: crate::api::validate_base(raw).ok(), source }
+}
+
+/// The API address in use now, with its source. The process environment silently beating `.env`
+/// is why the source is reported: a stale shell variable is otherwise invisible.
+pub fn api_target() -> ApiTarget {
+    let process = std::env::var(URL_KEY).ok();
+    let file = env_file().and_then(|p| read_key(&p, URL_KEY).ok().flatten());
+    resolve_api_target(process.as_deref(), file.as_deref())
 }
 
 /// Context file names to pin (comma list): the process environment wins, then `.env`. Non-secret.
@@ -220,9 +253,51 @@ SIVART_APPROVED_ROOTS=/a
 
     #[test]
     fn status_never_contains_the_token() {
-        let s = EnvStatus { found: true, has_token: true, path: Some("F:/x/.env".into()) };
+        let s = EnvStatus {
+            found: true,
+            has_token: true,
+            path: Some("F:/x/.env".into()),
+            api_base: Some("http://127.0.0.1:8000".into()),
+            api_source: "default",
+        };
         let shown = format!("{s:?}");
         assert!(!shown.contains("secret"));
         assert_eq!(serde_json::to_value(&s).unwrap()["has_token"], true);
+    }
+
+    #[test]
+    fn the_process_environment_beats_the_env_file_and_says_so() {
+        let t = resolve_api_target(Some("http://127.0.0.1:9000"), Some("http://127.0.0.1:8000"));
+        assert_eq!(t.base.as_deref(), Some("http://127.0.0.1:9000"));
+        assert_eq!(t.source, "environment");
+    }
+
+    #[test]
+    fn an_empty_environment_value_falls_through_to_the_env_file() {
+        let t = resolve_api_target(Some(""), Some("http://localhost:8123/"));
+        assert_eq!(t.base.as_deref(), Some("http://localhost:8123"));
+        assert_eq!(t.source, ".env");
+    }
+
+    #[test]
+    fn with_nothing_set_the_default_is_used_and_labelled() {
+        let t = resolve_api_target(None, None);
+        assert_eq!(t.base.as_deref(), Some(crate::api::DEFAULT_BASE));
+        assert_eq!(t.source, "default");
+    }
+
+    #[test]
+    fn an_address_the_app_would_refuse_is_never_shown() {
+        // The middle address is a deliberate fake, to prove credentials are never echoed.
+        let bad_addresses = [
+            "https://127.0.0.1:8000",
+            "http://user:pw@127.0.0.1:8000", // pragma: allowlist secret
+            "http://example.com",
+        ];
+        for bad in bad_addresses {
+            let t = resolve_api_target(Some(bad), None);
+            assert_eq!(t.base, None, "{bad}");
+            assert_eq!(t.source, "environment");
+        }
     }
 }

@@ -54,6 +54,10 @@ export interface EnvStatus {
   found: boolean;
   has_token: boolean;
   path: string | null;
+  /** The API address the app will use, or null if it refused the configured one. Not a secret. */
+  api_base: string | null;
+  /** Where that address came from: "environment", ".env" or "default". */
+  api_source: string;
 }
 
 export interface RunSummary {

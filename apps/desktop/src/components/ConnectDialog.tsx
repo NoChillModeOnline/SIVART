@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { ipc, isTauri } from "../lib/ipc";
 import { refreshProject } from "../lib/project";
 import { signInFromEnv } from "../lib/session";
-import { connectMessage, useConnectionStore } from "../store/useConnectionStore";
+import { apiSourceLabel, connectMessage, useConnectionStore } from "../store/useConnectionStore";
 import { Button } from "./ui/button";
 
 /**
@@ -25,6 +25,8 @@ export function ConnectDialog({
   const native = isTauri();
   const envHasToken = useConnectionStore((s) => s.envHasToken);
   const envPath = useConnectionStore((s) => s.envPath);
+  const apiBase = useConnectionStore((s) => s.apiBase);
+  const apiSource = useConnectionStore((s) => s.apiSource);
 
   const useEnv = async () => {
     if (status === "connecting") return;
@@ -64,6 +66,17 @@ export function ConnectDialog({
               Running in a browser: this is the demo feed. Connecting works in the desktop app only.
             </p>
           )}
+          {apiBase !== null ? (
+            <p className="mt-2 text-xs text-zinc-400">
+              Connecting to <span className="font-mono text-zinc-200">{apiBase}</span> ({apiSourceLabel(apiSource)})
+            </p>
+          ) : (
+            apiSource !== "default" && (
+              <p className="mt-2 text-xs text-fault">
+                {apiSourceLabel(apiSource)} is not a plain http address on this machine, so it is not used.
+              </p>
+            )
+          )}
           {envHasToken && (
             <div className="mt-3 space-y-1">
               <Button variant="primary" className="w-full" onClick={() => void useEnv()} disabled={status === "connecting"}>
@@ -87,7 +100,7 @@ export function ConnectDialog({
             />
             {error !== null && (
               <p role="alert" className="text-xs text-fault">
-                {connectMessage(error)}
+                {connectMessage(error, { base: apiBase, source: apiSource })}
               </p>
             )}
             <div className="flex justify-end gap-2">

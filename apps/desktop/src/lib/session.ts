@@ -28,7 +28,7 @@ export async function autoConnect(): Promise<void> {
   const conn = useConnectionStore.getState();
   try {
     const env = await ipc.envStatus();
-    conn.setEnv(env.has_token, env.path);
+    conn.setEnv(env.has_token, env.path, env.api_base, env.api_source);
     if (env.has_token && (await signInFromEnv()) === null) return;
   } catch {
     // fall through to the dialog

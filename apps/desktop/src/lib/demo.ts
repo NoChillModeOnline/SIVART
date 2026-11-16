@@ -105,7 +105,7 @@ export function startDemo(): () => void {
 export const demoIpc = {
   connect: (_token: string): Promise<void> => Promise.resolve(),
 
-  envStatus: (): Promise<EnvStatus> => Promise.resolve({ found: false, has_token: false, path: null }),
+  envStatus: (): Promise<EnvStatus> => Promise.resolve({ found: false, has_token: false, path: null, api_base: "http://127.0.0.1:8000", api_source: "default" }),
 
   connectFromEnv: (): Promise<void> => Promise.resolve(),
 

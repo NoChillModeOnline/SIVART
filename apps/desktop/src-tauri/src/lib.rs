@@ -37,7 +37,7 @@ impl AppState {
 /// Sign in with `token`, keep only the session cookie (in memory) and start the pollers. The token
 /// is not stored or logged; the caller drops it.
 async fn establish(app: AppHandle, state: &AppState, token: &str) -> Result<(), String> {
-    let base = envfile::api_url().unwrap_or_else(|| api::DEFAULT_BASE.to_string());
+    let base = envfile::api_target().base.ok_or("base_not_loopback_http")?;
     let client = Arc::new(Api::new(&base)?);
     client.login(token).await?;
     let handles = poll::spawn_all(app, client.clone());

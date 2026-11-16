@@ -7,10 +7,13 @@ import { onApiHealth } from "./events";
 import { ipc } from "./ipc";
 import { autoConnect, signInFromEnv } from "./session";
 
+const DEFAULT_TARGET = { api_base: "http://127.0.0.1:8000", api_source: "default" };
+
 beforeEach(() => {
   Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
   useConnectionStore.setState({
     status: "disconnected", error: null, dialogOpen: false, envHasToken: false, envPath: null,
+    apiBase: null, apiSource: "default",
   });
   useToastStore.setState({ toasts: [] });
   vi.spyOn(ipc, "apiRoots").mockResolvedValue([]);
@@ -38,7 +41,7 @@ describe("sign in from .env", () => {
 
 describe("autoConnect at launch", () => {
   it("signs in silently when .env has a token", async () => {
-    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({ found: true, has_token: true, path: "F:/r/.env" });
+    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({ found: true, has_token: true, path: "F:/r/.env", ...DEFAULT_TARGET });
     vi.spyOn(ipc, "connectFromEnv").mockResolvedValueOnce();
     await autoConnect();
     expect(useConnectionStore.getState()).toMatchObject({
@@ -47,7 +50,7 @@ describe("autoConnect at launch", () => {
   });
 
   it("asks for a token when .env has none", async () => {
-    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({ found: true, has_token: false, path: "F:/r/.env" });
+    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({ found: true, has_token: false, path: "F:/r/.env", ...DEFAULT_TARGET });
     const connect = vi.spyOn(ipc, "connectFromEnv");
     await autoConnect();
     expect(connect).not.toHaveBeenCalled();
@@ -55,7 +58,7 @@ describe("autoConnect at launch", () => {
   });
 
   it("falls back to the dialog, with the reason, when the .env token is rejected", async () => {
-    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({ found: true, has_token: true, path: "F:/r/.env" });
+    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({ found: true, has_token: true, path: "F:/r/.env", ...DEFAULT_TARGET });
     vi.spyOn(ipc, "connectFromEnv").mockRejectedValueOnce("unauthorized");
     await autoConnect();
     expect(useConnectionStore.getState()).toMatchObject({ status: "disconnected", dialogOpen: true, error: "unauthorized" });
@@ -106,5 +109,43 @@ describe("connect dialog", () => {
     useConnectionStore.setState({ envHasToken: false, envPath: null });
     render(<ConnectDialog open onOpenChange={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Use token from .env" })).toBeNull();
+  });
+});
+
+describe("which API address the app is using", () => {
+  it("remembers the address and where it came from at launch", async () => {
+    vi.spyOn(ipc, "envStatus").mockResolvedValueOnce({
+      found: true, has_token: false, path: "F:/r/.env", api_base: "http://127.0.0.1:9000", api_source: "environment",
+    });
+    await autoConnect();
+    expect(useConnectionStore.getState()).toMatchObject({ apiBase: "http://127.0.0.1:9000", apiSource: "environment" });
+  });
+
+  it("shows the address and its source in the dialog, so a wrong port is visible", () => {
+    useConnectionStore.setState({ apiBase: "http://127.0.0.1:9000", apiSource: "environment" });
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText("http://127.0.0.1:9000")).toBeInTheDocument();
+    expect(screen.getByText(/SIVART_API_URL in the environment/)).toBeInTheDocument();
+  });
+
+  it("says the default address is the default", () => {
+    useConnectionStore.setState({ apiBase: "http://127.0.0.1:8000", apiSource: "default" });
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText(/default address/)).toBeInTheDocument();
+  });
+
+  it("names the address it could not reach instead of assuming port 8000", () => {
+    useConnectionStore.setState({ apiBase: "http://127.0.0.1:9000", apiSource: ".env", error: "unreachable" });
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("http://127.0.0.1:9000");
+    expect(alert).toHaveTextContent("SIVART_API_URL in .env");
+    expect(alert).not.toHaveTextContent("8000");
+  });
+
+  it("explains a refused address without echoing it", () => {
+    useConnectionStore.setState({ apiBase: null, apiSource: "environment" });
+    render(<ConnectDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText(/not a plain http address on this machine/)).toBeInTheDocument();
   });
 });
