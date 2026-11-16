@@ -4,6 +4,14 @@ SIVART is a personal AI chief of staff. The idea is a system you can talk to in 
 needs doing, then does it across your tools and other agents, without you watching every step. The name stands for
 Strategic Intelligence, Virtual Automation, Reasoning & Technology.
 
+The kind of thing it's meant to handle:
+
+> "Sivart, check the infrastructure, review anything that needs my attention, resolve the issues you can safely
+> handle, and give me a summary."
+
+> "Sivart, coordinate my meetings tomorrow, prepare the information I'll need, and make sure everything is ready
+> before I start working."
+
 That's where it's headed, not where it is. Today SIVART is a development-stage system for one owner on one machine,
 and it does nothing on its own. A model can suggest a tool call, but plain code decides what happens, and anything
 with an effect outside the machine waits for you to approve it. Autonomy gets added later, one reviewed piece at a
