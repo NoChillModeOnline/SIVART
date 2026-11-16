@@ -1,8 +1,9 @@
 # SIVART
 
-SIVART is a personal AI chief of staff. The idea is a system you can talk to in plain language that works out what
-needs doing, then does it across your tools and other agents, without you watching every step. The name stands for
-Strategic Intelligence, Virtual Automation, Reasoning & Technology.
+SIVART is a personal AI chief of staff. The goal is an AI that does more than answer questions: it understands what
+you're trying to get done, makes a plan, carries out the actions you've authorized, learns your preferences, and
+coordinates other specialized systems along the way. The name stands for Strategic Intelligence, Virtual Automation,
+Reasoning & Technology.
 
 The kind of thing it's meant to handle:
 
