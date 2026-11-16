@@ -47,7 +47,8 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
 - Throttling: a throttled call gets HTTP 429 with `Retry-After`; wait that long and do not retry immediately (MS,
   `graph/throttling`). The Outlook limits are 10,000 requests per 10 minutes and four concurrent requests per app ID
   and mailbox (MS, `graph/throttling-limits`). The limit is per mailbox, so accounts do not share a budget, but a
-  sync still makes requests one at a time and retries at most twice. A sync that still fails ends as `rate_limited`
+  sync still makes requests one at a time and waits out a throttled call once (the merged provider retries a 429
+  once, `MAX_RETRIES = 1`). A sync that still fails ends as `rate_limited`
   with the wait time, not as an empty calendar.
 
 ### Several accounts and calendars
@@ -72,7 +73,10 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
 
 - A sync runs as a registered tool through `ActionGate` and `Executor`, so each one is audited and no code calls a
   handler directly. The tool is mounted in the owner API's registry only, never in the proposer's registry. The
-  audit row carries an account id, never a token or event text.
+  tool's only argument is the account id, so the audit fingerprint (a hash of the tool name and arguments)
+  identifies the account, and the `calendar_syncs` row carries the account id and the request's idempotency key.
+  No audit row, response or log carries a token or event text. (The audit log has no account field; adding one
+  would be a policy-layer change, and the owner chose the fingerprint link instead for Phase 2.)
 - New risk tier `external_read` (approved in principle). It is allowed only for tools on an explicit allowlist and
   never needs approval. Today's `read` tier means local reads (`PolicyEngine.evaluate` allows it without a list), so
   reusing it would let any future network read through unreviewed. `external_effect` stays never allowlistable.
@@ -151,7 +155,8 @@ matching the same meeting across accounts.
 
 ## Consequences
 
-- Phase 2 adds one dependency (`msal`) and one migration. `make audit` runs after the lockfile changes.
+- Phase 2 adds one dependency (`msal`) and two migrations: 0012 (the calendar tables) and 0013 (an idempotency key
+  on `calendar_syncs`, so a sync runs once per request). `make audit` runs after the lockfile changes.
 - Until the real-account smoke test runs on the owner's machine, "connected" is verified only against mocked HTTP and
   the fake provider. Status docs must say so. The smoke test should use at least two accounts of different kinds.
 - Known limits: stored events cannot be erased by the application (hidden and marked removed only); one token cache

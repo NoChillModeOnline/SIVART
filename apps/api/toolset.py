@@ -2,7 +2,7 @@
 
 Each tool pairs its spec with its handler factory, so the gate registry, the proposer registry
 and the executor's handlers cannot drift apart. `fake.tasks.create` is a demo adapter and is
-never proposable.
+never proposable, and neither is `calendar.sync` (an external read the owner API starts).
 """
 
 from collections.abc import Callable
@@ -11,6 +11,8 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from packages.integrations.outlook.store import CalendarStore
+from packages.integrations.outlook.sync import CALENDAR_SYNC, CalendarSyncHandler, ProviderResolver
 from packages.policy.executor import ToolHandler
 from packages.tools.fake_tasks import FAKE_TASKS_CREATE, FakeTasksCreateHandler, SqlFakeTaskAdapter
 from packages.tools.notes import NOTES_CREATE, NotesCreateHandler
@@ -30,6 +32,8 @@ class ToolDeps:
     database: AsyncEngine
     tasks: SqlFakeTaskAdapter
     vault: Path | None
+    calendars: CalendarStore
+    calendar_providers: ProviderResolver
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,13 @@ TOOL_DEFS: tuple[ToolDef, ...] = (
     ToolDef(OBSIDIAN_SEARCH, True, True, lambda d: ObsidianSearchHandler(_vault(d))),
     ToolDef(OBSIDIAN_READ, True, True, lambda d: ObsidianReadHandler(_vault(d))),
     ToolDef(OBSIDIAN_WRITE, True, True, lambda d: ObsidianWriteHandler(_vault(d))),
+    # An external read: gated, allowlisted in main.py, and never proposable by a model.
+    ToolDef(
+        CALENDAR_SYNC,
+        False,
+        False,
+        lambda d: CalendarSyncHandler(d.calendars, d.calendar_providers),
+    ),
 )
 
 

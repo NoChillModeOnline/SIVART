@@ -1,8 +1,8 @@
 # Phase 2 plan: first live read-only workflow (Outlook calendar)
 
-Status: proposed, revised 2026-11-14 for several accounts. Follows `docs/adr/0006-outlook-calendar-read-only.md`;
-nothing here is built. Do not start slice 1 until the owner has answered the ADR's remaining questions and approved
-this plan.
+Status: in progress. Slices 1 to 4 are merged; slice 5 was delivered as 5a (store additions, in-memory store,
+migration 0013, fake-provider fixes) and 5b (the `calendar.sync` tool and its wiring). Slices 6 to 10 are not built.
+Follows `docs/adr/0006-outlook-calendar-read-only.md`.
 
 Goal (from the build prompt): connect one calendar provider read-only, show real upcoming events, generate a sourced
 meeting-prep brief, and label any remaining fixture data.
