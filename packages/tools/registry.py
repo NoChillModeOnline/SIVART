@@ -5,7 +5,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RiskTier(StrEnum):
-    READ = "read"
+    READ = "read"  # local reads only
+    # A read from outside (a provider API). Allowed only for tools on the engine's explicit list. It
+    # needs an idempotency key like any non-local tool, because its handler stores what it fetched.
+    EXTERNAL_READ = "external_read"
     WRITE_INTERNAL = "write_internal"
     EXTERNAL_EFFECT = "external_effect"
 

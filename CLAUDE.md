@@ -34,7 +34,9 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
 - `packages/tools` tool registry and call validation; `packages/policy` engine, approvals, `ActionGate`,
   Postgres stores. Only `ActionGate` may produce an `AuthorizedAction`; executors must accept nothing else.
 - New tools: declare a risk tier, forbid extra argument fields, give write tools an idempotency key, add tests
-  for the allow, deny and approval paths. External effects can never be allowlisted.
+  for the allow, deny and approval paths. External effects can never be allowlisted. An `external_read` tool (a
+  read from a provider) runs without approval only if it is named in the engine's `external_read_allowlist`, is
+  mounted in the gate registry only (never the proposer's), and needs an idempotency key.
 - Tool handlers run only through `packages.policy.executor.Executor`, which verifies the gate's seal and runs each
   action once. Never call a handler directly, build an `AuthorizedAction` by hand, or share an `ActionSealer`
   outside the gate/executor pair. Write handlers must be idempotent on the key (see `packages/tools/notes.py`).
