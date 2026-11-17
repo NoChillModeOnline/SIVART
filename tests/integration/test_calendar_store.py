@@ -21,7 +21,7 @@ from packages.integrations.outlook.models import (
     SyncResult,
 )
 from packages.integrations.outlook.sql import SqlCalendarStore
-from packages.integrations.outlook.store import AccountUnavailableError
+from packages.integrations.outlook.store import AccountUnavailableError, DuplicateSyncKeyError
 from packages.integrations.outlook.untrusted import UntrustedText
 from packages.policy.db import APP_ROLE
 
@@ -404,3 +404,39 @@ async def test_a_snapshot_waits_for_a_disconnect_in_progress_and_then_refuses(
         await snapshot
     window = {"start": START_OF_WINDOW, "end": START_OF_WINDOW + timedelta(days=10)}
     assert await store.list_events(account_ids=[account], include_removed=True, **window) == []
+
+
+async def test_many_finishes_racing_on_one_key_record_exactly_one_sync(
+    store: SqlCalendarStore, app_engine: AsyncEngine
+) -> None:
+    account, _ = await _connected(store)
+    key = uuid4().hex
+
+    def result(fetched: int) -> SyncResult:
+        return SyncResult(
+            account_id=account,
+            outcome=SyncOutcome.OK,
+            fetched=fetched,
+            started_at=NOW,
+            finished_at=NOW + timedelta(seconds=1),
+        )
+
+    outcomes = await asyncio.gather(
+        *[
+            store.finish_sync(result(n), AccountStatus.CONNECTED, idempotency_key=key, at=LATER)
+            for n in range(6)
+        ],
+        return_exceptions=True,
+    )
+
+    assert [o for o in outcomes if o is True] == [True]  # exactly one finish won
+    assert sum(isinstance(o, DuplicateSyncKeyError) for o in outcomes) == 5
+    async with app_engine.connect() as connection:
+        rows = (
+            await connection.execute(
+                text("SELECT count(*) FROM calendar_syncs WHERE idempotency_key = :key"),
+                {"key": key},
+            )
+        ).scalar_one()
+    assert rows == 1
+    assert await store.sync_by_key(key) is not None
