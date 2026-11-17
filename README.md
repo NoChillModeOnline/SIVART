@@ -189,6 +189,7 @@ skip by design:
 | Test | Skips when | Where it does run |
 |---|---|---|
 | `test_denies_an_ntfs_junction_that_escapes` | not on Windows (junctions are an NTFS feature) | the `test-windows` CI job |
+| `test_the_cache_folder_is_private_to_the_owner` | on Windows (NTFS ignores POSIX modes; the user profile's ACL applies) | the Linux `test` job |
 | `test_the_local_model_picks_tools_sensibly` | `RUN_LIVE_EVALS` is not `1` (it needs a local model) | `make evals`, by hand; never in CI |
 | `tests/integration/*` | no database reachable locally (fails in CI) | the `integration` CI job |
 
