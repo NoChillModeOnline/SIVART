@@ -87,23 +87,32 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
 
 - Authorization-code flow in the system browser as a public client: no client secret. MSAL Python provides the two
   halves (`initiate_auth_code_flow`, `acquire_token_by_auth_code_flow`), generates `state` if none is given, and
-  validates the response (MS, MSAL Python reference). The reference does not describe PKCE for these two methods. It
-  does say `acquire_token_interactive` provides PKCE and uses an `http://localhost` redirect (MS, "Acquire tokens").
-  Open item 2 decides which to use. Adding an account is one run of this flow.
+  validates the response (MS, MSAL Python reference). The reference does not describe PKCE for these two methods, so
+  slice 6 checked it: the tests run the real library against a stand-in for Microsoft and confirm the request carries
+  an S256 challenge, that the verifier sent later matches it, and that no client secret is sent. **Decision (open item
+  2): use the two-step flow.** `acquire_token_interactive` blocks a thread until the owner finishes, forces an
+  `http://localhost` redirect and opens a listener of its own. Adding an account is one run of this flow.
 - The redirect URI is registered exactly under "Mobile and desktop applications". Microsoft recommends `127.0.0.1`
   over `localhost`, ignores the port when matching a localhost redirect, and does not accept an `http://127.0.0.1`
   URI in the portal's text box: it has to be added in the app manifest (MS, `entra/identity-platform/reply-url`).
 - Tokens are never stored in Postgres, `.env`, logs, API responses or the browser. A public client can persist the
   cache in a file, with file locking if anything else can open it (MS, MSAL Python token cache page). Microsoft's
   Python reference calls plain-file persistence unencrypted and points to MSAL Extensions for encrypted persistence;
-  Windows protection for the Python extension is open item 3. Until it is settled, the cache file lives in a
-  per-user directory outside the repository with owner-only permissions, and nothing is persisted if the platform
-  offers no protection. One file holds every account, so losing it means signing in again, not losing data.
-- Proposed route exception: the sign-in callback cannot carry the session cookie (the redirect comes from the identity
-  provider), so it is guarded by a single-use, short-lived `state` created by an owner-guarded start route. Every
-  other Phase 2 route uses `owner_guard` and the shared limiters. **This is the one owner route that does not use
-  `owner_guard`; the owner reviews it.** It disappears if open item 2 shows `acquire_token_interactive` is the right
-  call.
+  Windows protection for the Python extension is open item 3. **Decision: the cache is persisted only through
+  `msal-extensions`' encrypted persistence** (Windows DPAPI, macOS Keychain; the owner chose this over a plain file),
+  in a per-user directory outside the repository and every approved root, and **nothing is persisted if the platform
+  offers no protection**: the cache then stays in memory and sign-in is repeated after a restart. There is no
+  plaintext fallback. The DPAPI and Keychain behaviour cannot be exercised in the Linux build environment, so it is
+  verified only on the owner's machine. One file holds every account, so losing it means signing in again, not losing
+  data.
+- The sign-in callback cannot carry the session cookie (the redirect comes from the identity provider), so it is
+  guarded by a single-use, short-lived `state` created by an owner-guarded start route. **Decision (question 2,
+  approved by the owner): it is not a route on the owner API at all.** It is served by its own tiny listener, bound
+  to `127.0.0.1` only (port 8765 by default, the port in `OUTLOOK_REDIRECT_URI`), that serves one path, answers two
+  fixed pages, reflects nothing, writes no access line and is not instrumented. Every route on the owner API,
+  including the ones that start a sign-in and show its state, uses `OwnerAccess.guard` and the shared limiters, so the
+  owner API has no public route and the route sweep test is unchanged. The listener has its own per-client failure
+  limit. See `docs/threat-model.md` T22 (listener) and T23 (token cache).
 
 ### Permissions
 
@@ -167,21 +176,28 @@ matching the same meeting across accounts.
 ## Open items (not confirmed from Microsoft Learn)
 
 1. Default and maximum page size for `calendarView`.
-2. Whether `initiate_auth_code_flow` / `acquire_token_by_auth_code_flow` apply PKCE for a public client. If not,
-   use `acquire_token_interactive` (PKCE documented) and drop the custom callback route, which also removes the
-   `owner_guard` exception above.
+2. **Resolved (slice 6):** `initiate_auth_code_flow` / `acquire_token_by_auth_code_flow` apply PKCE S256 for a
+   public client, confirmed by tests against the real library. The two-step flow is used and the callback runs on its
+   own loopback listener.
 3. How the Python MSAL Extensions package protects a persisted cache on Windows. Microsoft documents DPAPI for the
-   Node extensions only.
+   Node extensions only. **Open, verified only on the owner's machine:** the code persists only through
+   `msal-extensions`' encrypted persistence and keeps the cache in memory where there is none, but DPAPI and Keychain
+   cannot run in the Linux build environment.
 4. The Outlook limits above come from a section summary and a Learn search excerpt, not a full-page read.
 5. Whether `Calendars.ReadBasic` allows listing an account's calendars (`GET /me/calendars`), which the multi-calendar
    design needs.
 6. How a tenant's user-consent policy surfaces to a public client at sign-in, so `consent_required` can be detected
-   reliably rather than guessed from a generic error.
+   reliably rather than guessed from a generic error. **Partly resolved:** a fixed set of documented codes (65001,
+   90094, 90093, 900941, 650056) and the `consent_required` error name are treated as consent blocks, whether they come
+   back on the redirect or from the token endpoint, and a first-sign-in block is recorded as a sign-in attempt because
+   no account exists to carry a status. **Still open:** whether Microsoft redirects back with an error at all or stops
+   on one of its own pages (which would look like an abandoned sign-in); that needs a real tenant.
 
 ## Questions for the owner
 
 1. Will you register the Entra app yourself (name, "any organizational directory and personal Microsoft accounts",
    the loopback redirect URI, delegated `Calendars.ReadBasic`)? The ADR needs no client id until the smoke test.
 2. Approve the one callback-route exception, or wait for open item 2 to see whether it is needed?
+   **Answered: approved, as a loopback-only listener on its own port with no route on the owner API (see above).**
 3. Stored events cannot be erased by the application. Is "hidden and marked removed" enough, or do you want a
    separate owner-run purge script (run with the migration role, outside the app) added to the plan?

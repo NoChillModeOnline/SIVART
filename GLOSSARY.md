@@ -59,6 +59,18 @@ for the window from 7 days back to 30 days ahead (UTC midnight to UTC midnight) 
 only after a fully successful fetch shows it gone.
 _Avoid_: Refresh, import
 
+**Callback listener**:
+The small server on `127.0.0.1` (port 8765 by default) that Microsoft sends the browser back to at the end of an
+Outlook sign-in. It serves one page, answers two fixed strings and reflects nothing; it is separate from the owner API,
+which has no public route for it.
+_Avoid_: Callback route, redirect endpoint
+
+**Sign-in attempt**:
+One time the owner started adding an Outlook account, and how it ended (`pending`, `connected`, `consent_required`,
+`abandoned` or `failed`). It exists because a tenant that blocks consent at the first sign-in leaves no account to
+carry a status. A short in-memory history; no tokens, codes or Microsoft text.
+_Avoid_: Login, session
+
 ### Runs
 
 **Model provider**:

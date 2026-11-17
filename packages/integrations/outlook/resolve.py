@@ -1,8 +1,8 @@
 """Which provider serves which kind of account.
 
-Demo accounts have the demo provider. A real Outlook account has the Graph provider only once sign-in
-is configured; until then (and for any other kind of account) it has none, so a sync of it is refused:
-it never falls back to sample data, and nothing is written for it.
+Demo accounts have the demo provider. A real Outlook account has the Graph provider only once
+sign-in is configured; until then (and for any other kind of account) it has none, so a sync of it
+is refused: it never falls back to sample data, and nothing is written for it.
 """
 
 from collections.abc import Callable

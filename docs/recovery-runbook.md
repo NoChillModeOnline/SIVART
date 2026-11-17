@@ -180,6 +180,27 @@ make logs                   # follow container logs
   configured-but-unverified. Do not pull models unless you decide to.
 - Re-run `make evals` after changing the model, prompt or a tool description.
 
+## Outlook sign-in (calendar)
+
+- **Status first.** `GET /integrations/outlook` (owner only) says whether Outlook is configured, whether the callback
+  listener is running and why not, whether tokens are kept encrypted on disk (`cache_persisted`), each account's
+  state, and how recent sign-ins ended. Nothing in it is a token.
+- **Lost or unreadable token cache** (new machine, deleted file, platform key lost): nothing is lost but the sign-in.
+  Accounts show `expired`; add the account again with `POST /integrations/outlook/sign-in`. Stored events stay.
+- **`cache_persisted` is false** where you expected encryption: the platform offers no protected store (headless
+  Linux), or `OUTLOOK_TOKEN_CACHE_DIR` points inside the repo or an approved folder (the API logs
+  `outlook.cache_location_refused` and keeps tokens in memory). A restart then means signing in again. Fix the folder or
+  accept it; do not look for a plaintext option, there is none.
+- **`sign_in_unavailable`**: the callback listener is not running. If the reason is `port_unavailable`, something
+  else holds the port in `OUTLOOK_REDIRECT_URI` (default 8765); stop it or pick another port, **and register the
+  new redirect URI in the Entra app manifest** (Microsoft ignores the port for a loopback address but matches the
+  path), then restart the API. The API starts either way.
+- **`consent_required` or a sign-in that "did not complete"**: the browser page is deliberately plain and does not say
+  why. Read the sign-in attempts in the status. `consent_required` means your tenant blocks users from consenting to
+  the app: an admin must approve it, or use an account in your own tenant.
+- A restart drops a sign-in that was in progress (it lives in the process): start it again.
+- Never paste the redirect address from the browser into a ticket or chat: it holds a one-time sign-in code.
+
 ## When none of this fits
 
 Stop the worker, leave Postgres running, and do not hand-edit rows. Read `audit_log` and `run_events` (append-only)
