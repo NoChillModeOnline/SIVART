@@ -154,12 +154,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Audit the GUI's locked dependencies
+      # What each app ships: any advisory of any severity fails, with no exceptions.
+      - name: Audit what the GUI ships
         working-directory: apps/web
-        run: npm audit --audit-level=low
-      - name: Audit the desktop app's locked dependencies
+        run: npm audit --omit=dev --audit-level=low
+      - name: Audit what the desktop app ships
         working-directory: apps/desktop
-        run: npm audit --audit-level=low
+        run: npm audit --omit=dev --audit-level=low
+      # Everything, build tools included. `npm audit` cannot ignore one advisory, so this lets only
+      # the ones listed (with a reason) in scripts/check_npm_audit.py through; a report that cannot be
+      # read fails. The pipe is not `pipefail` on purpose: npm exits non-zero when it finds anything
+      # and the script is what decides.
+      - name: Audit the GUI's locked dependencies, allowing only the listed advisories
+        working-directory: apps/web
+        run: npm audit --json | python3 ../../scripts/check_npm_audit.py
+      - name: Audit the desktop app's locked dependencies, allowing only the listed advisories
+        working-directory: apps/desktop
+        run: npm audit --json | python3 ../../scripts/check_npm_audit.py
 
   desktop-web:
     runs-on: ubuntu-latest
