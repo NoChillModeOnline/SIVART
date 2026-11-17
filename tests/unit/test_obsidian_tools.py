@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from packages.tools.obsidian import (
     vault_tools,
 )
 from packages.tools.registry import RiskTier, ToolRegistry
+from tests.skips import make_symlink
 
 
 @pytest.fixture
@@ -158,10 +158,7 @@ def test_search_is_not_truncated_when_every_note_was_scanned(
 def test_search_skips_symlinked_notes(vault: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside.md"
     outside.write_text("needle outside", "utf-8")
-    try:
-        os.symlink(outside, vault / "link.md")
-    except OSError:
-        pytest.skip("cannot create symlinks here")
+    make_symlink(vault / "link.md", outside)
     assert _search(vault, "needle") == []
 
 
@@ -279,10 +276,7 @@ def test_write_denies_escapes_hidden_places_other_types_and_new_folders(
 def test_write_refuses_to_follow_a_symlinked_folder(vault: Path, tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
-    try:
-        os.symlink(outside, vault / "Linked", target_is_directory=True)
-    except OSError:
-        pytest.skip("cannot create symlinks here")
+    make_symlink(vault / "Linked", outside, directory=True)
     with pytest.raises(PathDeniedError):
         _write(vault, "Linked/x.md", "x", "create")
     assert list(outside.iterdir()) == []

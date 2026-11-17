@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from scripts import gen_dev_secrets
+from tests.skips import make_symlink
 
 TEMPLATE = (
     "APP_NAME=sivart\n"
@@ -95,7 +96,7 @@ def test_never_overwrites_an_existing_env(workspace: Path) -> None:
 
 def test_refuses_to_write_through_a_dangling_symlink(workspace: Path) -> None:
     victim = workspace / "created-by-attacker.txt"
-    (workspace / ".env").symlink_to(victim)
+    make_symlink(workspace / ".env", victim)
 
     assert gen_dev_secrets.main([]) == 0
 
@@ -105,7 +106,7 @@ def test_refuses_to_write_through_a_dangling_symlink(workspace: Path) -> None:
 def test_refuses_to_write_through_a_symlink(workspace: Path) -> None:
     victim = workspace / "victim.txt"
     victim.write_text("original")
-    (workspace / ".env").symlink_to(victim)
+    make_symlink(workspace / ".env", victim)
 
     assert gen_dev_secrets.main([]) == 0
 
@@ -160,7 +161,7 @@ def test_upgrade_needs_a_database_url_to_start_from(workspace: Path) -> None:
 def test_upgrade_refuses_a_symlinked_env(workspace: Path) -> None:
     victim = workspace / "victim.txt"
     victim.write_text(LEGACY_ENV)
-    (workspace / ".env").symlink_to(victim)
+    make_symlink(workspace / ".env", victim)
 
     assert gen_dev_secrets.main(["--upgrade"]) == 1
 
