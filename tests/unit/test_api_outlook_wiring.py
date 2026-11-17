@@ -269,3 +269,21 @@ async def test_without_a_database_there_are_no_outlook_routes() -> None:
         response = await api.get("/integrations/outlook", headers=AUTH)
 
     assert response.status_code == 404
+
+
+async def test_the_demo_route_follows_the_owners_setting(tmp_path: Path) -> None:
+    body = {"label": "Try it", "idempotency_key": "k"}
+    off = create_app(settings_for(free_port(), tmp_path), checks=[])
+    on = create_app(
+        settings_for(free_port(), tmp_path, demo_calendar_enabled=True),
+        checks=[],
+    )
+
+    async with running(off) as api:
+        refused = await api.post("/integrations/calendar/demo-accounts", headers=AUTH, json=body)
+    async with running(on) as api:
+        allowed = await api.post("/integrations/calendar/demo-accounts", headers=AUTH, json=body)
+
+    assert refused.status_code == 403
+    assert refused.json() == {"detail": "demo_accounts_disabled"}
+    assert allowed.status_code != 403  # past the switch (the unreachable test database answers 503)

@@ -1145,3 +1145,21 @@ async def test_hostile_text_is_in_no_other_response_audit_row_or_log(
     haystack = " ".join(seen) + audit + out + err + caplog.text
     for text in secrets:
         assert text not in haystack
+
+
+async def test_reading_events_and_calendars_writes_nothing_to_any_log(
+    h: Harness, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    # The two GETs are the only places text is revealed. They must show it to the owner and leave it
+    # out of every log line, whatever the log level.
+    caplog.set_level("DEBUG")
+    account = await hostile_world(h)
+
+    shown = await h.events()
+    named = await h.client.get(f"/integrations/calendar/accounts/{account}/calendars")
+
+    out, err = capsys.readouterr()
+    assert HOSTILE_SUBJECT in shown.text
+    assert HOSTILE_NAME in named.text
+    for text in (HOSTILE_SUBJECT, HOSTILE_NAME):
+        assert text not in out + err + caplog.text
