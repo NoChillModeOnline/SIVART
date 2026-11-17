@@ -34,6 +34,8 @@ dependencies = [
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# -rs prints the reason for every skipped test, so a skip is never silent.
+addopts = "-rs"
 markers = [
     "integration: needs the docker compose services (postgres) running",
     "live_eval: calls a real local model; skipped unless RUN_LIVE_EVALS=1 (make evals)",
