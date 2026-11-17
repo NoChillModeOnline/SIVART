@@ -8,8 +8,10 @@ import {
   onApprovalsState,
   onMcpStatus,
   onRunList,
+  onRunListState,
   onStateTransition,
   onStdout,
+  onWorkerState,
 } from "./events";
 import {
   arrayOf,
@@ -20,6 +22,7 @@ import {
   isHealthEvent,
   isMcpStatus,
   isPendingApproval,
+  isRunListState,
   isRunReport,
   isRunSummary,
   isStateTransition,
@@ -27,6 +30,7 @@ import {
   isStdoutEvent,
   isStringArray,
   isSystemStats,
+  isWorkerState,
   verified,
   type Guard,
 } from "./guards";
@@ -134,6 +138,8 @@ export async function bindEvents(): Promise<() => void> {
     on("mcp://server-status", isMcpStatus, onMcpStatus),
     on("api://health", isHealthEvent, (p) => onApiHealth(p.state)),
     on("run://list", arrayOf(isRunSummary), onRunList),
+    on("run://list-state", isRunListState, (p) => onRunListState(p.reason)),
+    on("worker://state", isWorkerState, (p) => onWorkerState(p.state, p.reason)),
     on("approval://state", isApprovalsState, (p) => onApprovalsState(p.reason)),
     on("approval://pending", arrayOf(isPendingApproval), onApprovalsPending),
     on("system://stats", isSystemStats, (p) => useSystemStore.getState().pushStats(p)),
