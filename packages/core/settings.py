@@ -68,7 +68,9 @@ def outlook_redirect_url(value: str) -> str | None:
         return None
     parts = urlsplit(checked)
     ok = (
-        parts.hostname in {"127.0.0.1", "localhost"}  # not ::1: Microsoft does not support it
+        # 127.0.0.1 only. Not ::1 (Microsoft does not support it), and not `localhost`: the callback
+        # listener binds IPv4 127.0.0.1, and a browser may resolve `localhost` to ::1 first.
+        parts.hostname == "127.0.0.1"
         and parts.path == OUTLOOK_CALLBACK_PATH
         and not parts.query
         and not parts.fragment

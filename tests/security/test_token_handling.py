@@ -33,6 +33,7 @@ from packages.integrations.outlook.auth import (
 )
 from packages.integrations.outlook.memory import InMemoryCalendarStore
 from packages.observability.logging import configure_logging
+from tests.skips import make_symlink
 
 MARKER = "PLAINTEXT-TOKEN-MARKER-9f3a"  # pragma: allowlist secret
 HOME = Path("/home/owner")
@@ -159,7 +160,7 @@ def test_a_symlink_into_the_repo_is_resolved_and_refused(tmp_path: Path) -> None
     repo = tmp_path / "repo"
     (repo / "inner").mkdir(parents=True)
     link = tmp_path / "innocent-looking"
-    link.symlink_to(repo / "inner", target_is_directory=True)
+    make_symlink(link, repo / "inner", directory=True)  # fails in CI if the host cannot link
 
     with pytest.raises(TokenCacheLocationError):
         resolve_cache_dir(str(link), platform="linux", env={}, home=HOME, forbidden=[repo])

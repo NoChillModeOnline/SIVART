@@ -1,7 +1,7 @@
 """The owner API wires calendar.sync: allowlisted and runnable, and never proposable."""
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from apps.api.main import create_app
 from packages.core.settings import Settings
 from packages.integrations.outlook.fake import FakeCalendarProvider
+from packages.integrations.outlook.graph import GraphCalendarProvider
 from packages.integrations.outlook.models import CalendarAccount
 from packages.integrations.outlook.resolve import default_resolver
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
@@ -81,8 +82,29 @@ async def test_the_owner_api_allows_the_sync_and_runs_it_instead_of_denying_it(
     assert keyless.json()["reason"] == "missing_idempotency_key"
 
 
-def test_only_fake_accounts_get_a_provider_until_sign_in_exists() -> None:
-    resolve = default_resolver(lambda: datetime(2026, 11, 16, tzinfo=UTC))
+NOW = datetime(2026, 11, 16, tzinfo=UTC)
+
+
+def test_a_demo_account_gets_the_demo_provider() -> None:
+    resolve = default_resolver(lambda: NOW)
 
     assert isinstance(resolve(_account("fake")), FakeCalendarProvider)
+
+
+def test_an_outlook_account_has_no_provider_while_sign_in_is_not_configured() -> None:
+    resolve = default_resolver(lambda: NOW)  # no Outlook provider given: not configured
+
     assert resolve(_account("outlook")) is None  # never sample data for a real account
+
+
+def test_an_outlook_account_gets_the_graph_provider_once_it_is_configured() -> None:
+    graph = GraphCalendarProvider(httpx.AsyncClient(), _NoTokens(), clock=lambda: NOW)
+    resolve = default_resolver(lambda: NOW, outlook=graph)
+
+    assert resolve(_account("outlook")) is graph
+    assert isinstance(resolve(_account("fake")), FakeCalendarProvider)  # demo is unaffected
+
+
+class _NoTokens:
+    async def access_token(self, account_id: UUID) -> str:
+        raise AssertionError("not used")

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
 from apps.api.auth import Limits, OwnerAccess
+from apps.api.integrations import OutlookFactories, OutlookRuntime, build_outlook_router
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
 from apps.api.runs import build_runs_router
@@ -62,6 +63,8 @@ RUN_REQUEST_LIMIT = 240  # GUI polling: /skills, /runs, /session, /status, /arti
 SWEEP_INTERVAL_SECONDS = 300.0  # how stale an unused approval's ciphertext can get
 
 Closer = Callable[[], Awaitable[None]]
+# Work that starts when the app does and returns the function that stops it (see `lifespan`).
+Starter = Callable[[], Awaitable[Closer]]
 
 log = structlog.get_logger(__name__)
 
@@ -93,7 +96,13 @@ async def _sweep_expired(store: ApprovalStore, interval_seconds: float) -> None:
 
 
 def _mount_owner_api(
-    app: FastAPI, settings: Settings, access: OwnerAccess
+    app: FastAPI,
+    settings: Settings,
+    access: OwnerAccess,
+    *,
+    starters: list[Starter],
+    closers: list[Closer],
+    outlook_factories: OutlookFactories | None,
 ) -> tuple[AsyncEngine, ApprovalStore] | None:
     """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
 
@@ -122,13 +131,25 @@ def _mount_owner_api(
         sealer=sealer,
     )
     tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
+    calendars = SqlCalendarStore(database)
+    # Built even when Outlook is not configured, so the routes can say what is missing. It touches
+    # neither the network nor the disk until sign-in is used, and gives the Graph provider to the
+    # sync only once configured (an Outlook account is otherwise refused, never sample data).
+    outlook = OutlookRuntime(
+        settings=settings,
+        store=calendars,
+        clock=utc_now,
+        factories=outlook_factories or OutlookFactories(),
+    )
+    starters.append(outlook.start)
+    closers.append(outlook.aclose)
     handlers = build_handlers(
         ToolDeps(
             database=database,
             tasks=tasks,
             vault=vault,
-            calendars=SqlCalendarStore(database),
-            calendar_providers=default_resolver(utc_now),
+            calendars=calendars,
+            calendar_providers=default_resolver(utc_now, outlook=outlook.provider),
         )
     )
     executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
@@ -155,6 +176,7 @@ def _mount_owner_api(
         owner_id=owner_id,
     )
     app.include_router(build_workorders_router(access=access, service=service))
+    app.include_router(build_outlook_router(access=access, runtime=outlook))
     return database, store
 
 
@@ -253,6 +275,8 @@ def create_app(
     settings: Settings | None = None,
     checks: Sequence[HealthCheck] | None = None,
     check_timeout: float = DEFAULT_CHECK_TIMEOUT_SECONDS,
+    *,
+    outlook_factories: OutlookFactories | None = None,
 ) -> FastAPI:
     """App factory. Run with: uvicorn apps.api.main:create_app --factory --no-proxy-headers"""
     settings = settings or get_settings()
@@ -261,16 +285,24 @@ def create_app(
     tracer_provider = build_tracer_provider(settings)
     databases: list[AsyncEngine] = []
     closers: list[Closer] = []
+    starters: list[Starter] = []
     sweeps: list[ApprovalStore] = []
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         sweepers = [asyncio.create_task(_sweep_expired(s, SWEEP_INTERVAL_SECONDS)) for s in sweeps]
+        stoppers: list[Closer] = []
         try:
+            for start in starters:
+                stoppers.append(await start())
             yield
         finally:
             for sweeper in sweepers:
                 sweeper.cancel()
+            # What started last stops first, and everything that serves requests stops before the
+            # clients and databases it uses are closed.
+            for stop in reversed(stoppers):
+                await stop()
             for close in closers:
                 await close()
             for check in active_checks:
@@ -294,7 +326,14 @@ def create_app(
         utc_now,
         Limits.standard(),
     )
-    owner_api = _mount_owner_api(app, settings, access)
+    owner_api = _mount_owner_api(
+        app,
+        settings,
+        access,
+        starters=starters,
+        closers=closers,
+        outlook_factories=outlook_factories,
+    )
     if owner_api is not None:
         databases.append(owner_api[0])
         sweeps.append(owner_api[1])

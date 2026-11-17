@@ -132,6 +132,39 @@ and if the audit write fails, nothing is authorized.
 The HTTP routes (approvals, actions, `/propose`, signals and work orders) are in [docs/api.md](docs/api.md).
 Work-order states are in [docs/workflow-states.md](docs/workflow-states.md).
 
+## Outlook calendar (read-only)
+
+SIVART can read several Outlook calendars (work, school and personal) and never writes to one. Sign-in is off until
+you register an app with Microsoft; nothing here is needed to run anything else.
+
+1. In the Microsoft Entra admin center, register an app. Supported accounts: **any organizational directory and
+   personal Microsoft accounts**. Platform: **Mobile and desktop applications**. Add the redirect URI
+   `http://127.0.0.1:8765/integrations/outlook/callback` (the portal's text box refuses `http://127.0.0.1`, so add it in
+   the app **manifest**; the path must be exactly that, Microsoft matches on it). API permission: delegated
+   **Calendars.ReadBasic** only. There is no client secret. Try "Allow public client flows" **off** first, and turn it
+   on only if sign-in asks for it.
+2. Put the app's Application (client) ID in `.env` as `OUTLOOK_CLIENT_ID`. It is an id, not a secret. Leave
+   `OUTLOOK_AUTHORITY`, `OUTLOOK_REDIRECT_URI` and `OUTLOOK_TOKEN_CACHE_DIR` blank unless you need to change them.
+3. Restart the API. `GET /integrations/outlook` (owner only) shows what is missing, or the accounts and how sign-in
+   stands. `POST /integrations/outlook/sign-in` with `{"label": "Work", "kind": "work"}` returns the Microsoft address
+   to open in your browser. `kind` is `work` or `school`; a personal account is detected on its own. Run it once per
+   account.
+
+How it works, and what to expect:
+
+- Microsoft sends the browser back to a small page on **its own listener, `127.0.0.1` only** (port 8765 by default,
+  the port in `OUTLOOK_REDIRECT_URI`). That listener serves that one page and nothing else. The owner API gets no
+  public route. If the port is taken, the API still starts, and sign-in reports `sign_in_unavailable`.
+- Tokens are never stored in Postgres, `.env`, logs or API responses. They are kept in a folder outside this repo,
+  **encrypted by the platform's own store (Windows DPAPI, macOS Keychain)**. Where the platform offers none (for
+  example headless Linux), they are kept **in memory only**, so a restart means signing in again. There is no
+  plaintext fallback. `cache_persisted` in the status says which one you have.
+- The redirect carries the sign-in code in its address. The code is single use, bound to a secret that never leaves
+  this process, and valid for 10 minutes; logs and traces never see it.
+- Not verified here: Windows DPAPI and macOS Keychain encryption, how a tenant that blocks user consent looks to the
+  browser, and a real account end to end. They need your own sign-in test (see `docs/phase-2-plan.md`).
+- `calendar.sync` refuses an Outlook account until sign-in is configured. It never shows sample data for a real account.
+
 ## Checks
 
 | Command | What it does |
@@ -156,6 +189,7 @@ skip by design:
 | Test | Skips when | Where it does run |
 |---|---|---|
 | `test_denies_an_ntfs_junction_that_escapes` | not on Windows (junctions are an NTFS feature) | the `test-windows` CI job |
+| `test_the_cache_folder_is_private_to_the_owner` | on Windows (NTFS ignores POSIX modes; the user profile's ACL applies) | the Linux `test` job |
 | `test_the_local_model_picks_tools_sensibly` | `RUN_LIVE_EVALS` is not `1` (it needs a local model) | `make evals`, by hand; never in CI |
 | `tests/integration/*` | no database reachable locally (fails in CI) | the `integration` CI job |
 

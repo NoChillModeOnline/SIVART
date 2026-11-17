@@ -104,6 +104,18 @@ def test_the_sweep_sees_every_budget_and_only_login_is_bearer_only() -> None:
     assert not [p for _, p, _, _ in ROUTES if "{" in _fill(p)]  # every path parameter is filled
 
 
+def test_the_outlook_routes_are_swept_and_spend_the_run_budget() -> None:
+    # The sign-in callback is deliberately not here: it is not an owner route. It lives on its own
+    # loopback listener (apps/api/integrations.py), so the owner API has no public route for it.
+    outlook = {(m, p): budget for m, p, budget, _ in ROUTES if p.startswith("/integrations")}
+
+    assert outlook == {
+        ("GET", "/integrations/outlook"): Budget.RUN,
+        ("POST", "/integrations/outlook/sign-in"): Budget.RUN,
+    }
+    assert not [p for _, p, _, _ in ROUTES if p.endswith("/callback")]
+
+
 @pytest.mark.parametrize(("method", "path", "budget", "login"), ROUTES, ids=IDS)
 async def test_a_request_without_credentials_is_401(
     method: str, path: str, budget: Budget, login: bool

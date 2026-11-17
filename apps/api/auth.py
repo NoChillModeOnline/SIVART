@@ -87,7 +87,7 @@ class Limits:
         )
 
 
-def _host_of(value: str) -> str | None:
+def host_of(value: str) -> str | None:
     return urlsplit(f"//{value}").hostname
 
 
@@ -231,10 +231,10 @@ class OwnerAccess:
             # cookie (expired, signed out, restarted API) must not lock the owner out.
             log.warning("owner_api.session_rejected")
             raise HTTPException(401, "invalid or expired session")
-        if _host_of(request.headers.get("host", "")) not in self._allowed_hosts:
+        if host_of(request.headers.get("host", "")) not in self._allowed_hosts:
             raise HTTPException(403, "host not allowed")
         origin = request.headers.get("origin")
-        if origin is not None and _host_of(origin.split("://", 1)[-1]) not in self._allowed_hosts:
+        if origin is not None and host_of(origin.split("://", 1)[-1]) not in self._allowed_hosts:
             raise HTTPException(403, "origin not allowed")
         if request.method not in _SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
             raise HTTPException(403, "missing CSRF header")

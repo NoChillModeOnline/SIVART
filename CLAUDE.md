@@ -86,7 +86,16 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   `request_sync`. Events are hidden only by `CalendarStore.apply_calendar_snapshot` after that calendar's fetch fully
   succeeded; an error never hides anything. A store that cannot be read ends a sync `inconclusive`, never success.
   An account with no provider is refused, never served fake data. The accounts of different people or mailboxes are
-  never merged: an event's key is (account, calendar, provider event id).
+  never merged: an event's key is (account, calendar, provider event id). Sign-in (`outlook/auth.py`,
+  `apps/api/integrations.py`, `docs/threat-model.md` T22 and T23): only `auth.py` imports `msal`; MSAL's
+  objects, codes, states, verifiers and tokens are never logged, returned or stored, and failures are reason codes. The
+  token cache is persisted only through `msal-extensions` encryption outside the repo and every approved root, else
+  kept in memory; never add a plaintext fallback or a client secret. The sign-in callback is not an owner route: it
+  lives on its own listener bound to `127.0.0.1` (never another address), serving one path with fixed responses that
+  reflect nothing, no access line (`SilentProtocol`: uvicorn logs by whether the shared `uvicorn.access` logger has a
+  handler, and that line carries the code and state), `proxy_headers` off, uvicorn's signals and logging left alone,
+  and a per-client failure limit. The redirect URI host must be `127.0.0.1`. Routes that start or show sign-in use
+  `OwnerAccess.guard`; `GraphCalendarProvider` is given to a sync only once Outlook is configured.
 - GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
   tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
   `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from
