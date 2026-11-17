@@ -775,7 +775,9 @@ async def test_a_second_sync_of_a_running_account_is_a_409_that_calls_and_audits
         await slow.entered.wait()
         audited = len(harness.sync.audit.events)
 
-        second = await harness.synced(account, "key-b")  # a double click with a fresh key
+        # A double click with a fresh key. Without the guard it would queue behind the running
+        # sync and wait forever, so it gets a few seconds and then fails instead of hanging.
+        second = await asyncio.wait_for(harness.synced(account, "key-b"), timeout=5)
 
         slow.release.set()
         done = await first

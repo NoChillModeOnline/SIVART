@@ -333,9 +333,8 @@ def build_calendar_router(
     ) -> EnabledResponse:
         await live_account(account_id)
         calendars = await _stored(store.list_calendars(account_id))
-        if calendar_id not in {
-            c.id for c in calendars
-        }:  # missing and another account's: one answer
+        known = {c.id for c in calendars}
+        if calendar_id not in known:  # missing or not theirs: one answer
             raise HTTPException(404, "unknown_calendar")
         await _stored(store.set_calendar_enabled(calendar_id, enabled=body.enabled, at=clock()))
         return EnabledResponse(id=calendar_id, enabled=body.enabled)
@@ -395,9 +394,7 @@ def build_calendar_router(
     @owner.post("/accounts/{account_id}/sync", response_model=SyncReport)
     async def sync_account(account_id: UUID, body: SyncBody) -> JSONResponse:
         await live_account(account_id)
-        if (
-            account_id in syncing
-        ):  # a double click, even with a fresh key: nothing runs, nothing audited
+        if account_id in syncing:  # a double click, even with a fresh key: nothing runs
             raise HTTPException(409, "sync_in_progress")
         syncing.add(account_id)
         try:
