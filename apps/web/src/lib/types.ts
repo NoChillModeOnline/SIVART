@@ -163,3 +163,97 @@ export interface WorkOrderDetail extends WorkOrderSummary {
     evidence: Record<string, string | number | boolean | null>;
   } | null;
 }
+
+// ---- Integrations (calendar accounts). Mirrors apps/api/integrations.py and calendar_routes.py.
+// Labels and calendar names come from outside: render them as text only, never as markup. ----
+
+export type AccountStatus =
+  | "disconnected"
+  | "connected"
+  | "syncing"
+  | "stale"
+  | "rate_limited"
+  | "expired"
+  | "consent_required"
+  | "error";
+
+export interface SyncSummary {
+  outcome: string;
+  fetched: number;
+  started_at: string;
+  finished_at: string;
+  retry_after_seconds: number | null;
+}
+
+export interface CalendarAccount {
+  id: string;
+  provider: "outlook" | "fake";
+  label: string;
+  tenant_kind: string;
+  status: AccountStatus;
+  demo: boolean;
+  last_sync: SyncSummary | null;
+  last_ok_sync: SyncSummary | null;
+}
+
+export interface CalendarAccounts {
+  accounts: CalendarAccount[];
+  demo_accounts_enabled: boolean;
+}
+
+export interface CalendarInfo {
+  id: string;
+  name: string;
+  enabled: boolean;
+  demo: boolean;
+}
+
+export interface CalendarList {
+  synced: boolean;
+  calendars: CalendarInfo[];
+}
+
+export type SyncOutcome =
+  | "ok"
+  | "rate_limited"
+  | "expired"
+  | "consent_required"
+  | "error"
+  | "inconclusive"
+  | "refused";
+
+export interface SyncReport {
+  outcome: SyncOutcome;
+  reason: string | null;
+  fetched: number;
+  calendars: number | null;
+  retry_after_seconds: number | null;
+  replayed: boolean;
+}
+
+export interface SignInAttempt {
+  attempt_id: string;
+  label: string;
+  kind: string;
+  status: "pending" | "connected" | "consent_required" | "abandoned" | "failed";
+  account_id: string | null;
+  started_at: string;
+}
+
+export interface OutlookStatus {
+  state: "disconnected" | "configured";
+  configured: boolean;
+  steps: string[];
+  listener: { running: boolean; reason: string };
+  cache_persisted: boolean | null;
+  accounts: { id: string; label: string; tenant_kind: string; status: AccountStatus }[];
+  attempts: SignInAttempt[];
+}
+
+export interface SignInStart {
+  authorization_url: string;
+  attempt_id: string;
+  expires_in_seconds: number;
+}
+
+export type SignInKind = "work" | "school";

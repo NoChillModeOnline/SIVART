@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { IntegrationsDialog } from "../components/IntegrationsDialog";
 import { ShortcutsDialog } from "../components/ShortcutsDialog";
 import { cyclePane, isTyping } from "../lib/panes";
 import { useNarrow } from "../lib/useNarrow";
@@ -208,6 +209,7 @@ export function Shell() {
       <ConnectDialog open={connectOpen} onOpenChange={setConnectOpen} />
       <RunDialog />
       <ShortcutsDialog />
+      <IntegrationsDialog />
       <ApprovalModal />
       <Toaster />
     </div>

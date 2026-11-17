@@ -203,6 +203,67 @@ async fn decide_approval(state: State<'_, AppState>, id: String, approve: bool) 
     state.api()?.decide(&id, approve).await
 }
 
+// --- Integrations: read and manage calendar accounts through the owner API. There is deliberately
+// no sign-in command here: adding a Microsoft account happens in the web app, so this process never
+// opens Microsoft's address or any other program. ---
+
+#[tauri::command]
+async fn integrations_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    state.api()?.integrations_status().await
+}
+
+#[tauri::command]
+async fn calendar_accounts(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    state.api()?.calendar_accounts().await
+}
+
+#[tauri::command]
+async fn calendar_list(state: State<'_, AppState>, account_id: String) -> Result<serde_json::Value, String> {
+    state.api()?.calendar_list(&account_id).await
+}
+
+#[tauri::command]
+async fn set_calendar_enabled(
+    state: State<'_, AppState>,
+    account_id: String,
+    calendar_id: String,
+    enabled: bool,
+) -> Result<serde_json::Value, String> {
+    state.api()?.set_calendar_enabled(&account_id, &calendar_id, enabled).await
+}
+
+#[tauri::command]
+async fn sync_calendar_account(
+    state: State<'_, AppState>,
+    account_id: String,
+    idempotency_key: String,
+) -> Result<serde_json::Value, String> {
+    state.api()?.sync_account(&account_id, &idempotency_key).await
+}
+
+#[tauri::command]
+async fn remove_calendar_account(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<serde_json::Value, String> {
+    state.api()?.remove_account(&account_id).await
+}
+
+#[tauri::command]
+async fn create_demo_account(
+    state: State<'_, AppState>,
+    label: String,
+    idempotency_key: String,
+) -> Result<serde_json::Value, String> {
+    state.api()?.create_demo_account(&label, &idempotency_key).await
+}
+
+/// The API address the desktop is connected to, so the UI can say where the web app lives.
+#[tauri::command]
+fn api_base_url(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.api()?.base().to_string())
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -274,7 +335,15 @@ pub fn run() {
             approved_roots,
             read_project_context,
             apply_file_patch,
-            decide_approval
+            decide_approval,
+            integrations_status,
+            calendar_accounts,
+            calendar_list,
+            set_calendar_enabled,
+            sync_calendar_account,
+            remove_calendar_account,
+            create_demo_account,
+            api_base_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running SIVART desktop");

@@ -123,6 +123,9 @@ class AccountView(BaseModel):
 
 class AccountsResponse(BaseModel):
     accounts: list[AccountView]
+    # Whether POST /demo-accounts is switched on, so the GUI shows its demo button from a fact and
+    # never from the 403 a refused request would give.
+    demo_accounts_enabled: bool
 
 
 class RemovedResponse(BaseModel):
@@ -292,7 +295,10 @@ def build_calendar_router(
     async def list_accounts() -> AccountsResponse:
         accounts = await _stored(store.list_accounts())
         shown = [a for a in accounts if a.status is not AccountStatus.DISCONNECTED]
-        return AccountsResponse(accounts=[await account_view(a) for a in shown])
+        return AccountsResponse(
+            accounts=[await account_view(a) for a in shown],
+            demo_accounts_enabled=demo_enabled,
+        )
 
     @run.delete("/accounts/{account_id}", response_model=RemovedResponse)
     async def remove_account(account_id: UUID) -> RemovedResponse:

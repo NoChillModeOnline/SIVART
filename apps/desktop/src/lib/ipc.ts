@@ -14,11 +14,15 @@ import {
 import {
   arrayOf,
   isAgentHandle,
+  isCalendarAccounts,
+  isCalendarEnabled,
+  isCalendarList,
   isContextManifest,
   isEnvStatus,
   isApprovalsState,
   isHealthEvent,
   isMcpStatus,
+  isOutlookStatus,
   isPendingApproval,
   isRunReport,
   isRunSummary,
@@ -26,11 +30,23 @@ import {
   isString,
   isStdoutEvent,
   isStringArray,
+  isSyncReport,
   isSystemStats,
   verified,
   type Guard,
 } from "./guards";
-import type { AgentHandle, AgentTask, ContextManifest, EnvStatus, RunReport } from "./types";
+import type {
+  AgentHandle,
+  AgentTask,
+  CalendarAccounts,
+  CalendarEnabled,
+  CalendarList,
+  ContextManifest,
+  EnvStatus,
+  OutlookStatus,
+  RunReport,
+  SyncReport,
+} from "./types";
 
 export const isTauri = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -98,6 +114,31 @@ const tauriIpc = {
   emergencyHalt: (): Promise<void> => callVoid("emergency_halt"),
 
   decideApproval: (id: string, approve: boolean): Promise<void> => callVoid("decide_approval", { id, approve }),
+
+  // ---- Integrations. There is deliberately no sign-in command: adding a Microsoft account happens
+  // in the web app, so this app never opens Microsoft's address or any other program. ----
+
+  /** Outlook setup state: setup steps, callback listener, token cache. No events, no tokens. */
+  integrationsStatus: (): Promise<OutlookStatus> => call(isOutlookStatus, "integrations_status"),
+
+  calendarAccounts: (): Promise<CalendarAccounts> => call(isCalendarAccounts, "calendar_accounts"),
+
+  calendarList: (accountId: string): Promise<CalendarList> => call(isCalendarList, "calendar_list", { accountId }),
+
+  setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> =>
+    call(isCalendarEnabled, "set_calendar_enabled", { accountId, calendarId, enabled }),
+
+  /** One sync request. The key is made fresh per button press so a retry of the same press is safe. */
+  syncCalendarAccount: (accountId: string, idempotencyKey: string): Promise<SyncReport> =>
+    call(isSyncReport, "sync_calendar_account", { accountId, idempotencyKey }),
+
+  removeCalendarAccount: (accountId: string): Promise<void> => callVoid("remove_calendar_account", { accountId }),
+
+  createDemoAccount: (label: string, idempotencyKey: string): Promise<void> =>
+    callVoid("create_demo_account", { label, idempotencyKey }),
+
+  /** The API address this app is connected to, to say where the web app lives. */
+  apiBaseUrl: (): Promise<string> => call(isString, "api_base_url"),
 };
 
 type Ipc = typeof tauriIpc;

@@ -1,5 +1,19 @@
 import { onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
-import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport } from "./types";
+import {
+  STAGES,
+  type AgentHandle,
+  type AgentTask,
+  type CalendarAccount,
+  type CalendarAccounts,
+  type CalendarEnabled,
+  type CalendarInfo,
+  type CalendarList,
+  type ContextManifest,
+  type EnvStatus,
+  type OutlookStatus,
+  type RunReport,
+  type SyncReport,
+} from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
@@ -101,6 +115,38 @@ export function startDemo(): () => void {
   };
 }
 
+// ---- Demo calendar accounts: in memory only, so the Integrations screen works outside Tauri. ----
+
+const DEMO_STAMP = "2026-11-17T09:00:00Z";
+const demoSync = { outcome: "ok", fetched: 12, started_at: DEMO_STAMP, finished_at: DEMO_STAMP, retry_after_seconds: null };
+
+interface DemoState {
+  accounts: CalendarAccount[];
+  calendars: Record<string, CalendarInfo[]>;
+}
+
+function freshDemoState(): DemoState {
+  const account = (id: string, label: string, synced: boolean): CalendarAccount => ({
+    id, provider: "fake", label, tenant_kind: "unknown", status: "connected", demo: true,
+    last_sync: synced ? demoSync : null, last_ok_sync: synced ? demoSync : null,
+  });
+  const calendar = (id: string, name: string, enabled: boolean): CalendarInfo => ({ id, name, enabled, demo: true });
+  return {
+    accounts: [account("a1000000-0000-4000-8000-000000000001", "Demo work", true), account("a2000000-0000-4000-8000-000000000002", "Demo personal", false)],
+    calendars: {
+      "a1000000-0000-4000-8000-000000000001": [calendar("c1000000-0000-4000-8000-000000000001", "Calendar", true), calendar("c1000000-0000-4000-8000-000000000002", "Birthdays", false)],
+      "a2000000-0000-4000-8000-000000000002": [],
+    },
+  };
+}
+
+let demoState = freshDemoState();
+
+/** Put the demo accounts back as they start. For tests. */
+export const resetDemoIntegrations = (): void => {
+  demoState = freshDemoState();
+};
+
 /** Harmless answers for every ipc command when running outside Tauri (plain `vite dev`, tests). */
 export const demoIpc = {
   connect: (_token: string): Promise<void> => Promise.resolve(),
@@ -146,4 +192,64 @@ export const demoIpc = {
   emergencyHalt: (): Promise<void> => Promise.resolve(),
 
   decideApproval: (_id: string, _approve: boolean): Promise<void> => Promise.resolve(),
+
+  integrationsStatus: (): Promise<OutlookStatus> =>
+    Promise.resolve({
+      state: "disconnected",
+      configured: false,
+      steps: [
+        "Register an app in the Microsoft Entra admin center (demo text).",
+        "Copy its Application (client) ID into .env as OUTLOOK_CLIENT_ID.",
+        "Restart SIVART, then add an account in the web app.",
+      ],
+      listener: { running: false, reason: "not_started" },
+      cache_persisted: null,
+      attempts: [],
+    }),
+
+  calendarAccounts: (): Promise<CalendarAccounts> =>
+    Promise.resolve({ accounts: structuredClone(demoState.accounts), demo_accounts_enabled: true }),
+
+  calendarList: (accountId: string): Promise<CalendarList> => {
+    const calendars = demoState.calendars[accountId];
+    const account = demoState.accounts.find((a) => a.id === accountId);
+    if (account === undefined || calendars === undefined) return Promise.reject("unknown_account");
+    return Promise.resolve({ synced: account.last_sync !== null, calendars: structuredClone(calendars) });
+  },
+
+  setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> => {
+    const found = demoState.calendars[accountId]?.find((c) => c.id === calendarId);
+    if (found === undefined) return Promise.reject("unknown_calendar");
+    found.enabled = enabled;
+    return Promise.resolve({ id: calendarId, enabled });
+  },
+
+  syncCalendarAccount: (accountId: string, _idempotencyKey: string): Promise<SyncReport> => {
+    const account = demoState.accounts.find((a) => a.id === accountId);
+    if (account === undefined) return Promise.reject("unknown_account");
+    account.last_sync = { ...demoSync, finished_at: new Date().toISOString() };
+    account.last_ok_sync = account.last_sync;
+    demoState.calendars[accountId] ??= [];
+    if (demoState.calendars[accountId].length === 0) {
+      demoState.calendars[accountId].push({ id: crypto.randomUUID(), name: "Calendar", enabled: true, demo: true });
+    }
+    return Promise.resolve({ outcome: "ok", reason: null, fetched: 12, calendars: demoState.calendars[accountId].length, retry_after_seconds: null, replayed: false });
+  },
+
+  removeCalendarAccount: (accountId: string): Promise<void> => {
+    if (!demoState.accounts.some((a) => a.id === accountId)) return Promise.reject("unknown_account");
+    demoState.accounts = demoState.accounts.filter((a) => a.id !== accountId);
+    return Promise.resolve();
+  },
+
+  createDemoAccount: (label: string, _idempotencyKey: string): Promise<void> => {
+    const id = crypto.randomUUID();
+    demoState.accounts.push({
+      id, provider: "fake", label, tenant_kind: "unknown", status: "connected", demo: true, last_sync: null, last_ok_sync: null,
+    });
+    demoState.calendars[id] = [];
+    return Promise.resolve();
+  },
+
+  apiBaseUrl: (): Promise<string> => Promise.resolve("http://127.0.0.1:8000"),
 };
