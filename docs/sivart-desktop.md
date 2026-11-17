@@ -36,7 +36,17 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
   without deciding; a new request brings it back.
 - Terminal: per-run filter, timestamps, pause (output keeps being recorded), copy as plain text, clear.
 - DAG: stages are inferred from run status, so the pane is labelled "derived" and counts that are not reported
-  show a dash instead of a misleading zero.
+  show a dash instead of a misleading zero. It shows **one run**: the one selected in the Runs tab, else the newest,
+  recomputed from that run's status each time, so a finished run's colours and a failed run's note never carry
+  over to the next. A run that is only `queued` shows Scanner as waiting (it is waiting for a worker, not working).
+  Skills do not report planning, so Planner reads "not reported" and is never drawn as done.
+- Worker banner: only a worker moves a run out of `queued`. When `GET /status` says none is running, a banner above
+  the DAG and in the Runs tab says "No worker running: runs will wait" and shows the documented command
+  (`uv run python -m apps.worker.main --serve`); the app never starts it. If the API cannot say, a quiet "worker status
+  unknown" shows instead, never the advice. The Rust side reads `/status` every 10 s (`worker://state`).
+- Run list failures: if refreshing the list fails (rate limit, expired session, an odd answer) the last rows stay
+  on screen with "Run list not refreshed: <reason>", and with no rows it says "Could not load the runs", never
+  "No runs yet" (`run://list-state`).
 - Layout: panel sizes and the context pane's open state are remembered. Below 1100 px wide the context pane
   folds away and the right column hides; the top bar drops lower-priority telemetry as it narrows.
 - Themes (Dark, Light, High contrast) from the rail or the palette; Monaco and the terminal follow. `?` lists
