@@ -29,6 +29,8 @@ BUDGET_BY_PREFIX = {
     "/approvals": Budget.OWNER,
     "/actions": Budget.OWNER,
     "/propose": Budget.PROPOSE,
+    # A sync is the same effect as POST /actions for calendar.sync, so it draws the same budget.
+    "/integrations/calendar/accounts/{account_id}/sync": Budget.OWNER,
 }
 PUBLIC_MOUNTS = frozenset({"gui"})  # the SPA static files, mounted last when a build exists
 
@@ -95,6 +97,8 @@ def _fill(path: str) -> str:
         .replace("{work_order_id}", str(uuid4()))
         .replace("{request_id}", str(uuid4()))
         .replace("{artifact_id}", str(uuid4()))
+        .replace("{account_id}", str(uuid4()))
+        .replace("{calendar_id}", str(uuid4()))
     )
 
 
@@ -104,14 +108,22 @@ def test_the_sweep_sees_every_budget_and_only_login_is_bearer_only() -> None:
     assert not [p for _, p, _, _ in ROUTES if "{" in _fill(p)]  # every path parameter is filled
 
 
-def test_the_outlook_routes_are_swept_and_spend_the_run_budget() -> None:
+def test_the_outlook_and_calendar_routes_are_swept_with_their_budgets() -> None:
     # The sign-in callback is deliberately not here: it is not an owner route. It lives on its own
     # loopback listener (apps/api/integrations.py), so the owner API has no public route for it.
-    outlook = {(m, p): budget for m, p, budget, _ in ROUTES if p.startswith("/integrations")}
+    found = {(m, p): budget for m, p, budget, _ in ROUTES if p.startswith("/integrations")}
+    calendar = "/integrations/calendar"
 
-    assert outlook == {
+    assert found == {
         ("GET", "/integrations/outlook"): Budget.RUN,
         ("POST", "/integrations/outlook/sign-in"): Budget.RUN,
+        ("GET", f"{calendar}/accounts"): Budget.RUN,
+        ("DELETE", f"{calendar}/accounts/{{account_id}}"): Budget.RUN,
+        ("GET", f"{calendar}/accounts/{{account_id}}/calendars"): Budget.RUN,
+        ("PATCH", f"{calendar}/accounts/{{account_id}}/calendars/{{calendar_id}}"): Budget.RUN,
+        ("GET", f"{calendar}/events"): Budget.RUN,
+        ("POST", f"{calendar}/demo-accounts"): Budget.RUN,
+        ("POST", f"{calendar}/accounts/{{account_id}}/sync"): Budget.OWNER,
     }
     assert not [p for _, p, _, _ in ROUTES if p.endswith("/callback")]
 
