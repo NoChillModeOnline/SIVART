@@ -599,4 +599,46 @@ mod tests {
             assert!(r.headers().get(header::AUTHORIZATION).is_none());
         }
     }
+
+    // --- the real request path: send() reads at most MAX_ERROR_BODY bytes of an error body ---
+
+    /// Serve each `(status, body)` once, in order, on a loopback port; return that port.
+    fn serve(responses: Vec<(u16, Vec<u8>)>) -> u16 {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for (status, body) in responses {
+                let Ok((mut conn, _)) = listener.accept() else { return };
+                let mut buf = [0u8; 4096];
+                let _ = conn.read(&mut buf);
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&body);
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn real_error_responses_give_a_listed_code_or_the_status_and_nothing_else() {
+        let long = format!(r#"{{"detail":"sync_in_progress","pad":"{}"}}"#, "a".repeat(100_000)).into_bytes();
+        let port = serve(vec![
+            (409, body("sync_in_progress")),
+            (409, body("rate limit exceeded")),
+            (401, body("sync_in_progress")),
+            (500, body("sync_in_progress")),
+            (409, long),
+        ]);
+        let api = Api::new(&format!("http://127.0.0.1:{port}")).unwrap();
+        let get = || tauri::async_runtime::block_on(api.calendar_accounts());
+        assert_eq!(get(), Err("sync_in_progress".to_string())); // a listed code passes
+        assert_eq!(get(), Err("http_409".to_string())); // free text does not
+        assert_eq!(get(), Err("unauthorized".to_string())); // a 401 never carries a code
+        assert_eq!(get(), Err("http_500".to_string())); // nor does a 500
+        assert_eq!(get(), Err("http_409".to_string())); // an oversized body is cut, so it is ignored
+    }
 }
