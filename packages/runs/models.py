@@ -117,6 +117,14 @@ class RunStore(Protocol):
         """
         ...
 
+    async def worker_lock_held(self) -> bool:
+        """Whether a worker holds the one-worker lock right now, i.e. one is running.
+
+        Read-only: it never takes the lock, not even for an instant, so a worker that is starting
+        cannot lose the lock to this check.
+        """
+        ...
+
     async def claim_next(self, now: datetime) -> RunRecord | None:
         """Oldest queued top-level run -> running, or None. Safe against concurrent workers.
 
