@@ -43,6 +43,16 @@ class CalendarStore(Protocol):
         """Oldest first."""
         ...
 
+    async def account_for_sign_in(
+        self, provider: str, msal_account_id: str
+    ) -> CalendarAccount | None:
+        """The account stored for this provider's sign-in identifier, or None.
+
+        A disconnected account is still found: signing in again revives it instead of failing on
+        the unique (provider, sign-in) key.
+        """
+        ...
+
     async def msal_account_id(self, account_id: UUID) -> str | None:
         """The sign-in identifier the token cache knows this account by; never a credential."""
         ...

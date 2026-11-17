@@ -79,6 +79,14 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   reads the effect back through a path separate from the adapter's return value. After a possible write with an
   unknown outcome, reconcile by read-back; never resend. `fake.tasks.create` is a demo adapter and stays out of the
   proposer registry. Responses and history carry reason codes, never arguments, keys or exception messages.
+- Calendar (`packages/integrations/outlook`, `docs/adr/0006-*`, `docs/phase-2-plan.md`): providers are read-only (no
+  write call exists) and return typed failures with a code, never provider text. Event text is `UntrustedText` and
+  never reaches an audit row, response, log, tool argument or approval card. `calendar.sync` is an `external_read`
+  tool: gate registry only (never proposable), named in `external_read_allowlist` in `apps/api/main.py`, run through
+  `request_sync`. Events are hidden only by `CalendarStore.apply_calendar_snapshot` after that calendar's fetch fully
+  succeeded; an error never hides anything. A store that cannot be read ends a sync `inconclusive`, never success.
+  An account with no provider is refused, never served fake data. The accounts of different people or mailboxes are
+  never merged: an event's key is (account, calendar, provider event id).
 - GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
   tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
   `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from

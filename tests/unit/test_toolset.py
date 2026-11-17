@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -5,6 +6,9 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from apps.api.toolset import ToolDeps, build_handlers, gate_registry, proposer_registry
+from packages.integrations.outlook.memory import InMemoryCalendarStore
+from packages.integrations.outlook.resolve import default_resolver
+from packages.integrations.outlook.sync import CALENDAR_SYNC
 from packages.tools.fake_tasks import FAKE_TASKS_CREATE, SqlFakeTaskAdapter
 from packages.tools.notes import NOTES_CREATE
 from packages.tools.obsidian import OBSIDIAN_WRITE
@@ -22,16 +26,24 @@ def test_proposer_tools_are_a_subset_of_gate_tools(vault: Path | None) -> None:
 
 def test_every_gate_tool_has_a_handler_and_no_extras(vault: Path | None) -> None:
     engine: AsyncEngine = create_async_engine("postgresql+asyncpg://u:p@localhost/db")
-    handlers = build_handlers(ToolDeps(engine, SqlFakeTaskAdapter(engine), vault))
+    deps = ToolDeps(
+        engine,
+        SqlFakeTaskAdapter(engine),
+        vault,
+        InMemoryCalendarStore(),
+        default_resolver(lambda: datetime.now(UTC)),
+    )
+    handlers = build_handlers(deps)
     assert sorted(handlers) == gate_registry(vault).names()
 
 
 def test_registry_contents_match_the_previous_wiring() -> None:
-    assert gate_registry(None).names() == sorted([NOTES_CREATE.name, FAKE_TASKS_CREATE.name])
+    gated = [NOTES_CREATE.name, FAKE_TASKS_CREATE.name, CALENDAR_SYNC.name]
+    assert gate_registry(None).names() == sorted(gated)
     assert proposer_registry(None).names() == [NOTES_CREATE.name]
     with_vault = gate_registry(Path("v")).names()
     obsidian = ["obsidian.read", "obsidian.search", "obsidian.write"]
-    assert with_vault == sorted([NOTES_CREATE.name, FAKE_TASKS_CREATE.name, *obsidian])
+    assert with_vault == sorted([*gated, *obsidian])
     assert proposer_registry(Path("v")).names() == sorted([NOTES_CREATE.name, *obsidian])
 
 
@@ -43,3 +55,9 @@ def test_demo_adapter_is_gated_but_never_proposable(vault: Path | None) -> None:
 def test_obsidian_write_stays_an_external_effect() -> None:
     assert OBSIDIAN_WRITE.risk_tier is RiskTier.EXTERNAL_EFFECT
     assert NOTES_CREATE.risk_tier is RiskTier.WRITE_INTERNAL  # the only allowlisted tool
+
+
+def test_calendar_sync_is_gated_but_a_model_can_never_propose_it(vault: Path | None) -> None:
+    assert CALENDAR_SYNC.name in gate_registry(vault).names()
+    assert CALENDAR_SYNC.name not in proposer_registry(vault).names()
+    assert CALENDAR_SYNC.risk_tier is RiskTier.EXTERNAL_READ

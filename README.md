@@ -169,7 +169,9 @@ description. The adversarial proposer tests (`tests/evals/test_proposer_adversar
 ## Current limitations
 
 - Nothing can act outside this machine. The tools are `notes.create` (an internal write), the opt-in `obsidian.*`
-  tools (which always need approval), and `fake.tasks.create`, the demo adapter.
+  tools (which always need approval), `fake.tasks.create`, the demo adapter, and `calendar.sync`, a read that
+  copies one calendar account into local tables (only the owner API starts it; a model cannot, and nothing calls it
+  yet from the GUI).
 - Work orders only handle one type, `create_task`, with one step. Stuck work orders aren't swept; you reconcile them
   by hand.
 - Run one API process and one worker. Rate limits, lockouts and single-use tracking live in memory.

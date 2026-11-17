@@ -25,6 +25,9 @@ from apps.api.workorders import build_workorders_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
+from packages.integrations.outlook.resolve import default_resolver
+from packages.integrations.outlook.sql import SqlCalendarStore
+from packages.integrations.outlook.sync import CALENDAR_SYNC
 from packages.models.ollama import OllamaProposer, build_ollama_client
 from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
@@ -109,6 +112,8 @@ def _mount_owner_api(
             # fake.tasks.create is mounted here only, never in the proposer's registry.
             gate_registry(vault),
             internal_write_allowlist=[NOTES_CREATE.name],
+            # An external read runs without approval only if named here, and is mounted here only.
+            external_read_allowlist=[CALENDAR_SYNC.name],
         ),
         approvals=store,
         audit=audit,
@@ -117,7 +122,15 @@ def _mount_owner_api(
         sealer=sealer,
     )
     tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
-    handlers = build_handlers(ToolDeps(database=database, tasks=tasks, vault=vault))
+    handlers = build_handlers(
+        ToolDeps(
+            database=database,
+            tasks=tasks,
+            vault=vault,
+            calendars=SqlCalendarStore(database),
+            calendar_providers=default_resolver(utc_now),
+        )
+    )
     executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
     owner_id = settings.owner_id
     app.include_router(

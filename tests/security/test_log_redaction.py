@@ -141,3 +141,103 @@ def test_exception_tracebacks_are_redacted_too() -> None:
         structlog.get_logger().error("boom", exc_info=True)
 
     assert "hunter2" not in stream.getvalue()
+
+
+# --- sign-in material (Phase 2, slice 6): tokens, codes, PKCE verifiers ---------------------------
+
+# Built from three pieces so the whole token never appears as one line in the source.
+JWT = ".".join(["eyJhbGciOiJSUzI1NiJ9", "eyJ0aWQiOiJhYmMxMjMifQ", "c2lnbmF0dXJlLWJ5dGVzLWhlcmU"])
+
+
+def test_prefixed_token_names_inside_a_string_are_scrubbed() -> None:
+    text = " ".join(
+        [
+            "msal said access_token=abc123secret",  # pragma: allowlist secret
+            "then refresh_token: 'r3fresh'",  # pragma: allowlist secret
+            '{"id_token": "idvalue123"}',  # pragma: allowlist secret
+            "code_verifier=verifier987",  # pragma: allowlist secret
+            "client_secret=s3cr3t",  # pragma: allowlist secret
+        ]
+    )
+
+    result = redact({"msg": text})["msg"]
+
+    for leaked in ("abc123secret", "r3fresh", "idvalue123", "verifier987", "s3cr3t"):
+        assert leaked not in result
+
+
+def test_a_callback_query_string_loses_the_code_and_state() -> None:
+    line = " ".join(
+        [
+            "GET /integrations/outlook/callback?code=0.AXYZ-authcode",  # pragma: allowlist secret
+            "&state=Sx9state&session_state=ss1&client_info=eyJ1aWQiOiJ4In0",
+            "HTTP/1.1",
+        ]
+    ).replace(" &", "&")
+
+    result = redact({"msg": line})["msg"]
+
+    for leaked in ("0.AXYZ-authcode", "Sx9state", "ss1", "eyJ1aWQiOiJ4In0"):
+        assert leaked not in result
+    assert (
+        "/integrations/outlook/callback" in result
+    )  # the path stays: it is what an operator needs
+
+
+def test_an_error_description_in_a_query_string_is_scrubbed() -> None:
+    result = redact({"msg": "/cb?error=access_denied&error_description=AADSTS65004+user+declined"})
+
+    assert "user+declined" not in result["msg"]
+    assert "error=access_denied" in result["msg"]
+
+
+def test_a_jwt_anywhere_in_text_is_scrubbed() -> None:
+    result = redact({"msg": f"token endpoint returned {JWT} for the user"})["msg"]
+
+    assert JWT not in result
+    assert "token endpoint returned" in result
+
+
+def test_sign_in_keys_are_redacted_but_ordinary_code_and_state_fields_are_not() -> None:
+    event = {
+        "code_verifier": "v",
+        "client_info": "ci",
+        "auth_code_flow": {"state": "s", "code_verifier": "v2"},
+        "verifier": "x",
+        "client_secret": "cs",  # pragma: allowlist secret
+        "status_code": 500,
+        "state": "running",
+        "code": 7,
+        "http_code": 404,
+    }
+
+    result = redact(event)
+
+    for key in ("code_verifier", "client_info", "auth_code_flow", "verifier", "client_secret"):
+        assert result[key] == REDACTED
+    # plain `code` and `state` are common field names and must stay readable
+    assert (result["status_code"], result["state"], result["code"], result["http_code"]) == (
+        500,
+        "running",
+        7,
+        404,
+    )
+
+
+def test_a_logged_msal_result_dictionary_shows_no_token_material() -> None:
+    result = redact(
+        {
+            "msal_result": {
+                "access_token": "at-value",  # pragma: allowlist secret
+                "refresh_token": "rt-value",  # pragma: allowlist secret
+                "id_token": JWT,
+                "id_token_claims": {"tid": "t", "preferred_username": "owner@example.test"},
+                "client_info": "ci-value",
+                "error_description": "AADSTS70008: the refresh token has expired",
+            }
+        }
+    )
+
+    text = json.dumps(result)
+    for leaked in ("at-value", "rt-value", JWT, "ci-value"):
+        assert leaked not in text

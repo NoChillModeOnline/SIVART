@@ -51,6 +51,14 @@ The classification of a tool or skill by the harm it could cause: read (local on
 provider, allowed only for tools on an explicit list), internal write, or external effect.
 _Avoid_: Permission level, severity
 
+**Calendar sync**:
+One run of the `calendar.sync` tool for one account: it reads the account's enabled calendars from the provider
+for the window from 7 days back to 30 days ahead (UTC midnight to UTC midnight) and stores them locally. It ends
+`ok`, `rate_limited`, `expired`, `consent_required` or `error` (each recorded in `calendar_syncs`), or
+**inconclusive** when the sync could not be read back or recorded, so nobody knows how it ended. An event is hidden
+only after a fully successful fetch shows it gone.
+_Avoid_: Refresh, import
+
 ### Runs
 
 **Model provider**:
