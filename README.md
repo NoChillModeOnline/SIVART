@@ -198,6 +198,11 @@ pushes to `main`. It covers lint, type checks, tests (including the Postgres `in
 the secret scan, `pip-audit`, `npm audit`, the desktop app's typecheck, tests, build, Rust tests and `cargo audit`,
 and Compose validation, and runs the whole non-integration test suite a second time on Windows (`test-windows`).
 
+`npm audit` has no way to ignore one advisory, so CI runs it twice per app: once on what the app ships
+(`--omit=dev`, any severity, no exceptions), and once on everything through `scripts/check_npm_audit.py`, which fails on
+any advisory not listed there with a reason (and on a report it cannot read). Today it lists one: a picomatch ReDoS in
+build tooling that has no fixed release yet. Remove the entry when one is published; the script says when it is gone.
+
 pytest prints the reason for every skipped test (`-rs`). A test that cannot set itself up (for example, it cannot
 create a symlink) fails in CI instead of skipping, because a skip there would look like a pass. The only tests that
 skip by design:
