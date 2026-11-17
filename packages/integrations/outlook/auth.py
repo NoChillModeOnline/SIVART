@@ -21,7 +21,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Protocol, cast
 from uuid import UUID, uuid4
 
@@ -121,7 +121,9 @@ def default_cache_dir(platform: str, env: Mapping[str, str], home: Path) -> Path
     if platform == "darwin":
         return home / "Library" / "Application Support" / "sivart"
     xdg = env.get("XDG_STATE_HOME")
-    if xdg and Path(xdg).is_absolute():
+    # XDG_STATE_HOME is a POSIX path whichever machine evaluates it: on a Windows host
+    # `Path("/home/o/state").is_absolute()` is False (no drive letter), so judge it as POSIX.
+    if xdg and PurePosixPath(xdg).is_absolute():
         return Path(xdg) / "sivart"
     return home / ".local" / "state" / "sivart"
 
