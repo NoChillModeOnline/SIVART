@@ -180,7 +180,17 @@ How it works, and what to expect:
 Pre-commit runs ruff, pyright and detect-secrets. CI (`.github/workflows/ci.yml`) runs on every pull request and on
 pushes to `main`. It covers lint, type checks, tests (including the Postgres `integration` job and browser `e2e`),
 the secret scan, `pip-audit`, `npm audit`, the desktop app's typecheck, tests, build, Rust tests and `cargo audit`,
-and Compose validation.
+and Compose validation, and runs the whole non-integration test suite a second time on Windows (`test-windows`).
+
+pytest prints the reason for every skipped test (`-rs`). A test that cannot set itself up (for example, it cannot
+create a symlink) fails in CI instead of skipping, because a skip there would look like a pass. The only tests that
+skip by design:
+
+| Test | Skips when | Where it does run |
+|---|---|---|
+| `test_denies_an_ntfs_junction_that_escapes` | not on Windows (junctions are an NTFS feature) | the `test-windows` CI job |
+| `test_the_local_model_picks_tools_sensibly` | `RUN_LIVE_EVALS` is not `1` (it needs a local model) | `make evals`, by hand; never in CI |
+| `tests/integration/*` | no database reachable locally (fails in CI) | the `integration` CI job |
 
 `make evals` needs Ollama running. It scores how often ordinary requests become a `notes.create` proposal, and how
 often questions or hostile prompts do by mistake. Rerun it when you change the model, the system prompt or a tool

@@ -1,4 +1,3 @@
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -6,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from packages.skills.paths import PathDeniedError, resolve_within
+from tests.skips import make_symlink, skip_or_fail_in_ci
 
 
 @pytest.fixture
@@ -63,10 +63,7 @@ def test_denies_a_missing_path(roots: tuple[Path, Path]) -> None:
 def test_denies_a_symlink_that_escapes(roots: tuple[Path, Path]) -> None:
     approved, outside = roots
     link = approved / "link"
-    try:
-        os.symlink(outside, link, target_is_directory=True)
-    except OSError:
-        pytest.skip("symlink creation needs privileges on this host")
+    make_symlink(link, outside, directory=True)
     with pytest.raises(PathDeniedError):
         resolve_within(link, [approved])
 
@@ -74,10 +71,7 @@ def test_denies_a_symlink_that_escapes(roots: tuple[Path, Path]) -> None:
 def test_denies_a_symlink_even_when_it_points_inside(roots: tuple[Path, Path]) -> None:
     approved, _ = roots
     link = approved / "alias"
-    try:
-        os.symlink(approved / "repo", link, target_is_directory=True)
-    except OSError:
-        pytest.skip("symlink creation needs privileges on this host")
+    make_symlink(link, approved / "repo", directory=True)
     with pytest.raises(PathDeniedError):
         resolve_within(link, [approved])
 
@@ -92,7 +86,7 @@ def test_denies_an_ntfs_junction_that_escapes(roots: tuple[Path, Path]) -> None:
         check=False,
     )
     if made.returncode != 0:
-        pytest.skip("could not create a junction on this host")
+        skip_or_fail_in_ci("could not create a junction on this host")
     with pytest.raises(PathDeniedError):
         resolve_within(junction, [approved])
 

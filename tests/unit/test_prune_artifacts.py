@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from scripts import prune_artifacts
+from tests.skips import make_symlink
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
@@ -69,10 +70,7 @@ def test_a_symlinked_folder_is_not_followed(tmp_path: Path) -> None:
     root = tmp_path / "artifacts"
     root.mkdir()
     link = root / str(uuid4())
-    try:
-        os.symlink(outside, link, target_is_directory=True)
-    except OSError:
-        pytest.skip("symlink creation needs privileges on this host")
+    make_symlink(link, outside, directory=True)
 
     pruned = prune_artifacts.prune(root, older_than=timedelta(days=1), now=NOW, apply=True)
 
