@@ -168,6 +168,8 @@ async def test_app_role_can_run_the_whole_approval_flow(
         "UPDATE calendar_syncs SET outcome = 'ok'",
         "UPDATE calendar_syncs SET fetched = 0",
         "UPDATE calendar_syncs SET account_id = gen_random_uuid()",
+        "UPDATE calendar_syncs SET idempotency_key = 'swapped'",
+        "UPDATE calendar_syncs SET idempotency_key = NULL",
     ],
 )
 async def test_app_role_is_denied(app: AsyncEngine, statement: str) -> None:

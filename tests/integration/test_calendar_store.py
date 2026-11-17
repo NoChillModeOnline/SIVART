@@ -1,5 +1,6 @@
 """The calendar store against real Postgres, as the least-privilege app role (Phase 2, slice 3)."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
@@ -20,6 +21,7 @@ from packages.integrations.outlook.models import (
     SyncResult,
 )
 from packages.integrations.outlook.sql import SqlCalendarStore
+from packages.integrations.outlook.store import AccountUnavailableError, DuplicateSyncKeyError
 from packages.integrations.outlook.untrusted import UntrustedText
 from packages.policy.db import APP_ROLE
 
@@ -28,6 +30,7 @@ pytestmark = pytest.mark.integration
 TenantKind = Literal["work", "school", "personal", "unknown"]
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
 LATER = NOW + timedelta(hours=1)
+START_OF_WINDOW = datetime(2026, 11, 16, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -366,3 +369,74 @@ async def test_the_database_refuses_a_malformed_event(
     with pytest.raises(DBAPIError, match="ck_calendar_events_shape"):
         async with app_engine.begin() as connection:
             await connection.execute(text(statement))
+
+
+async def test_a_snapshot_waits_for_a_disconnect_in_progress_and_then_refuses(
+    store: SqlCalendarStore, app_engine: AsyncEngine
+) -> None:
+    # The snapshot locks the account row. A disconnect that got the lock first must finish before
+    # the snapshot looks, so it sees "disconnected" and writes nothing (it cannot un-hide events).
+    account, calendar = await _connected(store)
+    event = _event(account, calendar, "late", starts_at=START_OF_WINDOW + timedelta(days=1))
+    lock = {"id": account}
+
+    async with app_engine.connect() as disconnecting:
+        await disconnecting.execute(
+            text("SELECT status FROM integration_accounts WHERE id = :id FOR UPDATE"), lock
+        )
+        snapshot = asyncio.create_task(
+            store.apply_calendar_snapshot(
+                account,
+                calendar,
+                [event],
+                start=START_OF_WINDOW,
+                end=START_OF_WINDOW + timedelta(days=10),
+            )
+        )
+        await asyncio.sleep(0.5)
+        assert not snapshot.done()  # blocked on the row lock, not racing past it
+        await disconnecting.execute(
+            text("UPDATE integration_accounts SET status = 'disconnected' WHERE id = :id"), lock
+        )
+        await disconnecting.commit()
+
+    with pytest.raises(AccountUnavailableError):
+        await snapshot
+    window = {"start": START_OF_WINDOW, "end": START_OF_WINDOW + timedelta(days=10)}
+    assert await store.list_events(account_ids=[account], include_removed=True, **window) == []
+
+
+async def test_many_finishes_racing_on_one_key_record_exactly_one_sync(
+    store: SqlCalendarStore, app_engine: AsyncEngine
+) -> None:
+    account, _ = await _connected(store)
+    key = uuid4().hex
+
+    def result(fetched: int) -> SyncResult:
+        return SyncResult(
+            account_id=account,
+            outcome=SyncOutcome.OK,
+            fetched=fetched,
+            started_at=NOW,
+            finished_at=NOW + timedelta(seconds=1),
+        )
+
+    outcomes = await asyncio.gather(
+        *[
+            store.finish_sync(result(n), AccountStatus.CONNECTED, idempotency_key=key, at=LATER)
+            for n in range(6)
+        ],
+        return_exceptions=True,
+    )
+
+    assert [o for o in outcomes if o is True] == [True]  # exactly one finish won
+    assert sum(isinstance(o, DuplicateSyncKeyError) for o in outcomes) == 5
+    async with app_engine.connect() as connection:
+        rows = (
+            await connection.execute(
+                text("SELECT count(*) FROM calendar_syncs WHERE idempotency_key = :key"),
+                {"key": key},
+            )
+        ).scalar_one()
+    assert rows == 1
+    assert await store.sync_by_key(key) is not None

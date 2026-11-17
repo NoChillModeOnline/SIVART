@@ -1,6 +1,6 @@
 """Calendar contracts and the fake provider: untrusted text stays inert, accounts stay apart."""
 
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -351,3 +351,70 @@ async def test_the_fake_provider_can_fail_the_way_a_real_one_does() -> None:
         await blocked.calendars(account)
     assert rate.value.retry_after_seconds == 30
     assert rate.value.code == "rate_limited"
+
+
+async def test_fake_events_respect_the_window() -> None:
+    provider = _provider()
+    account = uuid4()
+    calendar = (await provider.calendars(account))[0]
+
+    def ids(events: list[Any]) -> set[str]:
+        return {e.provider_event_id for e in events}
+
+    first_day = await provider.events(account, calendar.id, START, START + timedelta(days=1))
+    later = await provider.events(
+        account, calendar.id, START + timedelta(days=1), START + timedelta(days=4)
+    )
+    nothing = await provider.events(
+        account, calendar.id, START + timedelta(days=40), START + timedelta(days=50)
+    )
+
+    assert ids(first_day) == {"AAMk-standup-2026-11-16"}  # no offsite, no hostile outside it
+    assert "AAMk-offsite" in ids(later)
+    assert "AAMk-hostile" in ids(later)
+    assert "AAMk-standup-2026-11-16" not in ids(later)
+    assert ids(nothing).isdisjoint(
+        {"AAMk-offsite", "AAMk-hostile"}
+    )  # one-offs are not in that window
+    for event in first_day + later:  # every event really starts inside the window it came from
+        if event.starts_at is not None:
+            instant = event.starts_at
+        else:
+            assert event.start_date is not None
+            instant = datetime.combine(event.start_date, time(0), tzinfo=UTC)
+        assert START <= instant < START + timedelta(days=4)
+
+
+async def test_fake_events_do_not_move_when_the_window_does() -> None:
+    # A stable id and start for the same clock, so repeated syncs do not make events appear to flap.
+    provider = _provider()
+    account = uuid4()
+    calendar = (await provider.calendars(account))[0]
+
+    wide = await provider.events(
+        account, calendar.id, START - timedelta(days=7), START + timedelta(days=30)
+    )
+    narrow = await provider.events(account, calendar.id, START, START + timedelta(days=5))
+
+    pick = {e.provider_event_id: e for e in wide}
+    for event in narrow:
+        assert pick[event.provider_event_id].starts_at == event.starts_at
+        assert pick[event.provider_event_id].start_date == event.start_date
+
+
+async def test_fake_fails_only_the_named_calendar() -> None:
+    account = uuid4()
+    provider = FakeCalendarProvider(
+        clock=lambda: NOW, event_failures={"birthdays": RateLimitedError(30)}
+    )
+    primary, birthdays = await provider.calendars(account)  # listing still works
+
+    assert len(await provider.events(account, primary.id, START, END)) > 0
+    with pytest.raises(RateLimitedError):
+        await provider.events(account, birthdays.id, START, END)
+    broken = FakeCalendarProvider(
+        clock=lambda: NOW, event_failures={"primary": SignInExpiredError()}
+    )
+    with pytest.raises(SignInExpiredError):
+        await broken.events(account, primary.id, START, END)
+    assert await broken.events(account, birthdays.id, START, END) == []

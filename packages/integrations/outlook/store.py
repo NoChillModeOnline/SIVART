@@ -19,6 +19,17 @@ from packages.integrations.outlook.models import (
 )
 
 
+class AccountUnavailableError(Exception):
+    """The account does not exist or has been disconnected, so a sync may not write for it.
+
+    Carries no message: the caller reports the type only.
+    """
+
+
+class DuplicateSyncKeyError(Exception):
+    """A sync with this idempotency key is already recorded."""
+
+
 class CalendarStore(Protocol):
     async def add_account(
         self, account: CalendarAccount, *, msal_account_id: str | None, at: datetime
@@ -95,4 +106,44 @@ class CalendarStore(Protocol):
 
     async def last_ok_sync(self, account_id: UUID) -> SyncResult | None:
         """The newest sync row with outcome `ok`."""
+        ...
+
+    async def apply_calendar_snapshot(
+        self,
+        account_id: UUID,
+        calendar_id: UUID,
+        events: Sequence[CalendarEvent],
+        *,
+        start: datetime,
+        end: datetime,
+    ) -> int:
+        """Store a calendar's fetched events and hide the ones that vanished, in one transaction.
+
+        Upserts `events`, then marks removed every stored, visible event of this calendar that
+        starts in [start, end) and is not among them; returns how many it hid. Events that start
+        outside the window are never touched. Call it only after the fetch fully succeeded: an empty
+        list means the calendar really is empty. Raises AccountUnavailableError (writing nothing)
+        if the account is missing or disconnected, and ValueError (writing nothing) if an event
+        belongs to another account or calendar.
+        """
+        ...
+
+    async def finish_sync(
+        self,
+        result: SyncResult,
+        status: AccountStatus,
+        *,
+        idempotency_key: str,
+        at: datetime,
+    ) -> bool:
+        """Record the sync row under its key and set the account status, in one transaction.
+
+        The status is left alone, and False returned, if the account was disconnected meanwhile (the
+        sync is still recorded). Raises DuplicateSyncKeyError, changing nothing, if the key was
+        already recorded, and AccountUnavailableError if the account does not exist.
+        """
+        ...
+
+    async def sync_by_key(self, idempotency_key: str) -> SyncResult | None:
+        """The sync recorded under this key, or None."""
         ...
