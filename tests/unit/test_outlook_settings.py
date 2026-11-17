@@ -89,7 +89,6 @@ def test_any_other_authority_is_refused_and_sign_in_stays_off(authority: str) ->
     ("uri", "port"),
     [
         (REDIRECT, 8765),
-        (f"http://localhost:9000{OUTLOOK_CALLBACK_PATH}", 9000),
         (f"http://127.0.0.1:1{OUTLOOK_CALLBACK_PATH}", 1),
     ],
 )
@@ -107,6 +106,8 @@ def test_a_loopback_redirect_on_the_registered_path_is_accepted(uri: str, port: 
         f"https://127.0.0.1:8765{OUTLOOK_CALLBACK_PATH}",  # not plain http
         f"http://example.com:8765{OUTLOOK_CALLBACK_PATH}",  # not this machine
         f"http://0.0.0.0:8765{OUTLOOK_CALLBACK_PATH}",
+        # The listener binds IPv4 127.0.0.1 only; a browser may resolve `localhost` to ::1 first.
+        f"http://localhost:9000{OUTLOOK_CALLBACK_PATH}",
         f"http://[::1]:8765{OUTLOOK_CALLBACK_PATH}",  # Microsoft does not support ::1
         f"http://127.0.0.1{OUTLOOK_CALLBACK_PATH}",  # no port: nothing to listen on
         "http://127.0.0.1:8765/callback",  # wrong path: Microsoft matches the path exactly

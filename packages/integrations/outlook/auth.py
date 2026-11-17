@@ -17,6 +17,7 @@ import contextlib
 import json
 import os
 import re
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -223,6 +224,60 @@ def build_msal_client(
         instance_discovery=instance_discovery,
     )
     return cast("MsalClient", app)
+
+
+class LazyMsalClient:
+    """An `MsalClient` that builds the real one on first use.
+
+    `PublicClientApplication.__init__` asks Microsoft for the authority's configuration, so building
+    it while the API starts would make startup depend on the network. Every call here already runs
+    on a worker thread (`asyncio.to_thread`), so building under a lock blocks nothing important.
+    A failed build is not remembered: the next call tries again.
+    """
+
+    def __init__(self, factory: Callable[[], MsalClient]) -> None:
+        self._factory = factory
+        self._client: MsalClient | None = None
+        self._lock = threading.Lock()
+
+    def _real(self) -> MsalClient:
+        with self._lock:
+            if self._client is None:
+                self._client = self._factory()
+            return self._client
+
+    def initiate_auth_code_flow(
+        self,
+        scopes: list[str],
+        redirect_uri: str | None = None,
+        state: str | None = None,
+        prompt: str | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        return self._real().initiate_auth_code_flow(
+            scopes, redirect_uri=redirect_uri, state=state, prompt=prompt, **kwargs
+        )
+
+    def acquire_token_by_auth_code_flow(
+        self,
+        auth_code_flow: dict[str, Any],
+        auth_response: dict[str, Any],
+        scopes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        return self._real().acquire_token_by_auth_code_flow(
+            auth_code_flow, auth_response, scopes=scopes
+        )
+
+    def get_accounts(self, username: str | None = None) -> list[dict[str, Any]]:
+        return self._real().get_accounts(username)
+
+    def acquire_token_silent_with_error(
+        self, scopes: list[str], account: dict[str, Any] | None = None, **kwargs: Any
+    ) -> dict[str, Any] | None:
+        return self._real().acquire_token_silent_with_error(scopes, account=account, **kwargs)
+
+    def remove_account(self, account: dict[str, Any]) -> None:
+        self._real().remove_account(account)
 
 
 # --- sign-ins in flight ---------------------------------------------------------------------------

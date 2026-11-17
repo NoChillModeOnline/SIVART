@@ -1,7 +1,8 @@
 """Which provider serves which kind of account.
 
-Until sign-in exists (slice 6) only demo accounts have a provider. A real Outlook account has none,
-so a sync of one is refused: it never falls back to sample data, and nothing is written for it.
+Demo accounts have the demo provider. A real Outlook account has the Graph provider only once sign-in
+is configured; until then (and for any other kind of account) it has none, so a sync of it is refused:
+it never falls back to sample data, and nothing is written for it.
 """
 
 from collections.abc import Callable
@@ -13,10 +14,17 @@ from packages.integrations.outlook.provider import CalendarProvider
 from packages.integrations.outlook.sync import ProviderResolver
 
 
-def default_resolver(clock: Callable[[], datetime]) -> ProviderResolver:
+def default_resolver(
+    clock: Callable[[], datetime], outlook: CalendarProvider | None = None
+) -> ProviderResolver:
+    """`outlook` is the real provider, given only when Outlook sign-in is configured."""
     demo = FakeCalendarProvider(clock)
 
     def resolve(account: CalendarAccount) -> CalendarProvider | None:
-        return demo if account.provider == "fake" else None
+        if account.provider == "fake":
+            return demo
+        if account.provider == "outlook":
+            return outlook  # None when not configured: refused, never sample data
+        return None
 
     return resolve
