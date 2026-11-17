@@ -107,7 +107,7 @@ export function startDemo(): () => void {
       });
     }
   };
-  timers.push(window.setTimeout(step, 500));
+  timers.push(window.setTimeout(step, 4000)); // when the worker starts, not before
   return () => {
     timers.forEach((t) => window.clearTimeout(t));
     window.clearInterval(statsTimer);

@@ -242,6 +242,19 @@ describe("failed runs on the DAG", () => {
     expect(usePipelineStore.getState().nodes.find((n) => n.id === "worker")?.data.note).toBeNull();
   });
 
+  it("do not turn a run that is only waiting for a worker into a running sub-agent or worker thread", () => {
+    onStateTransition({ run_id: "waiting", skill_id: "project-status", stage: "SCANNER", status: "queued", at: "" });
+
+    expect(useAgentStore.getState().subAgents["waiting"]).toBeUndefined();
+    expect(runningCount(useAgentStore.getState())).toBe(0);
+    const worker = usePipelineStore.getState().nodes.find((n) => n.id === "worker");
+    expect(worker?.type === "worker" && worker.data.threads).toEqual([]);
+
+    // Once a worker takes it, it is tracked like any other run.
+    onStateTransition({ run_id: "waiting", skill_id: "project-status", stage: "WORKER", status: "running", at: "" });
+    expect(useAgentStore.getState().subAgents["waiting"]).toMatchObject({ status: "running" });
+  });
+
   it("lists running runs as worker threads", () => {
     onStateTransition({ run_id: "r1", skill_id: "a", stage: "WORKER", status: "running", at: "" });
     const worker = usePipelineStore.getState().nodes.find((n) => n.id === "worker");

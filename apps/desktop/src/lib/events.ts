@@ -41,6 +41,10 @@ export function onStateTransition(event: StateTransitionEvent): void {
     agent.pushCheckpoint(`${stage} started`);
   }
 
+  // A run that is only waiting for a worker is not running: it is no sub-agent card and no worker
+  // thread until a worker takes it (its next transition is `running`).
+  if (event.status === "queued") return;
+
   // Track the run as a sub-agent card, also when the UI first hears of it mid-flight.
   const known = agent.subAgents[event.run_id];
   const status = event.status === "completed" ? "completed" : event.status === "failed" ? "failed" : "running";
