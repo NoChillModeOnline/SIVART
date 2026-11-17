@@ -11,7 +11,7 @@ import logging
 import os
 import sys
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, cast
 from uuid import uuid4
 
@@ -111,6 +111,21 @@ def test_the_default_folder_is_per_user_on_each_platform(
     platform: str, env: Mapping[str, str], expected: Path
 ) -> None:
     assert default_cache_dir(platform, env, HOME) == expected
+
+
+def test_an_xdg_state_home_is_read_as_a_posix_path_whatever_the_host_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # On a Windows host `Path("/home/owner/state").is_absolute()` is False (no drive letter), which
+    # made the linux branch ignore XDG_STATE_HOME there. The value is a POSIX path whichever machine
+    # runs this, so its absoluteness must not depend on the host. PureWindowsPath stands in for it.
+    monkeypatch.setattr("packages.integrations.outlook.auth.Path", PureWindowsPath)
+
+    chosen = default_cache_dir("linux", {"XDG_STATE_HOME": "/home/owner/state"}, HOME)
+
+    assert chosen == PureWindowsPath("/home/owner/state/sivart")
+    relative = default_cache_dir("linux", {"XDG_STATE_HOME": "relative/dir"}, HOME)
+    assert relative == HOME / ".local" / "state" / "sivart"  # still refused: not absolute
 
 
 def test_a_configured_folder_outside_every_protected_root_is_accepted(tmp_path: Path) -> None:
