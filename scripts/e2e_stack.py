@@ -158,6 +158,8 @@ def main() -> int:
             "REPO_ROOTS": str(approved),
             "ARTIFACT_ROOT": str(base / "artifacts"),
             "WEB_DIST": str(ROOT / "apps" / "web" / "dist"),
+            # The throwaway stack may create labelled demo calendar accounts (off everywhere else).
+            "DEMO_CALENDAR_ENABLED": "true",
         }
         migrate_env = {**env, "PYTHONPATH": str(ROOT), "MIGRATION_DATABASE_URL": owner_db_url}
         subprocess.run(

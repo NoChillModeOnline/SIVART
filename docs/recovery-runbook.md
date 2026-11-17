@@ -200,6 +200,15 @@ make logs                   # follow container logs
   the app: an admin must approve it, or use an account in your own tenant.
 - A restart drops a sign-in that was in progress (it lives in the process): start it again.
 - Never paste the redirect address from the browser into a ticket or chat: it holds a one-time sign-in code.
+- **Removing an account** (`DELETE /integrations/calendar/accounts/{id}`) forgets the tokens first, then marks the
+  account disconnected. `sign_out_failed` (503): the tokens could not be removed, so the account stays connected;
+  try again. `store_unavailable` (503) after tokens went: the account still shows connected with no token and its next
+  sync ends `expired`; repeat the removal once the database is back, it is safe. `outlook_not_configured` (503): the
+  token cache cannot be reached while `OUTLOOK_CLIENT_ID` is unset, so set it and restart before removing an Outlook
+  account. Events are hidden, never erased.
+- **`sync_in_progress` (409)**: a sync of that account is already running (another click or tab). Wait for it; it
+  needs no action. **`sync_inconclusive` (503)**: the sync may have changed events but could not be recorded; sync
+  again with the same key to read the answer back or a new key to run it again.
 
 ## When none of this fits
 

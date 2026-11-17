@@ -81,7 +81,11 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   proposer registry. Responses and history carry reason codes, never arguments, keys or exception messages.
 - Calendar (`packages/integrations/outlook`, `docs/adr/0006-*`, `docs/phase-2-plan.md`): providers are read-only (no
   write call exists) and return typed failures with a code, never provider text. Event text is `UntrustedText` and
-  never reaches an audit row, response, log, tool argument or approval card. `calendar.sync` is an `external_read`
+  never reaches an audit row, log, error body, tool argument, approval card, sync report or any response except the
+  two owner-only GETs `GET /integrations/calendar/events` and `.../accounts/{id}/calendars`, which show subject,
+  location and calendar name (at most 500 characters each; never organizer, attendees or body) through the view
+  functions in `apps/api/calendar_routes.py`, the only callers of `reveal()` (threat model T24). A sync is requested
+  only by `POST /integrations/calendar/accounts/{id}/sync` or `POST /actions`, through `ActionGate` and `Executor`. `calendar.sync` is an `external_read`
   tool: gate registry only (never proposable), named in `external_read_allowlist` in `apps/api/main.py`, run through
   `request_sync`. Events are hidden only by `CalendarStore.apply_calendar_snapshot` after that calendar's fetch fully
   succeeded; an error never hides anything. A store that cannot be read ends a sync `inconclusive`, never success.

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
 from apps.api.auth import Limits, OwnerAccess
+from apps.api.calendar_routes import build_calendar_router
 from apps.api.integrations import OutlookFactories, OutlookRuntime, build_outlook_router
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
@@ -177,6 +178,18 @@ def _mount_owner_api(
     )
     app.include_router(build_workorders_router(access=access, service=service))
     app.include_router(build_outlook_router(access=access, runtime=outlook))
+    app.include_router(
+        build_calendar_router(
+            access=access,
+            store=calendars,
+            runtime=outlook,
+            gate=gate,
+            executor=executor,
+            owner_id=owner_id,
+            clock=utc_now,
+            demo_enabled=settings.demo_calendar_enabled,
+        )
+    )
     return database, store
 
 

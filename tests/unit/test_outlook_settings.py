@@ -139,3 +139,8 @@ def test_the_env_template_leaves_the_outlook_settings_blank() -> None:
     ):
         line = next(line for line in template.splitlines() if line.startswith(f"{key}="))
         assert line == f"{key}="  # left blank: the code supplies the defaults
+
+
+def test_the_demo_calendar_route_is_off_unless_the_owner_turns_it_on() -> None:
+    assert make().demo_calendar_enabled is False
+    assert make(demo_calendar_enabled="true").demo_calendar_enabled is True

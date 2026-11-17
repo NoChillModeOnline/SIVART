@@ -129,6 +129,9 @@ class Settings(BaseSettings):
     outlook_authority: str = "https://login.microsoftonline.com/common"
     outlook_redirect_uri: str = f"http://127.0.0.1:8765{OUTLOOK_CALLBACK_PATH}"
     outlook_token_cache_dir: str = ""
+    # Lets the owner API create labelled demo calendar accounts (fake provider, sample events).
+    # Off by default: sample data never appears beside real accounts unless it is switched on.
+    demo_calendar_enabled: bool = False
 
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""
