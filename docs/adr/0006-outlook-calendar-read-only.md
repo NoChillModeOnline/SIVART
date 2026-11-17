@@ -75,7 +75,8 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
   handler directly. The tool is mounted in the owner API's registry only, never in the proposer's registry. The
   tool's only argument is the account id, so the audit fingerprint (a hash of the tool name and arguments)
   identifies the account, and the `calendar_syncs` row carries the account id and the request's idempotency key.
-  No audit row, response or log carries a token or event text. (The audit log has no account field; adding one
+  No audit row, log, error body or sync report carries a token or event text, and no response does except the two
+  owner-only GETs described under "Untrusted content". (The audit log has no account field; adding one
   would be a policy-layer change, and the owner chose the fingerprint link instead for Phase 2.)
 - New risk tier `external_read` (approved in principle). It is allowed only for tools on an explicit allowlist and
   never needs approval. Today's `read` tier means local reads (`PolicyEngine.evaluate` allows it without a list), so
@@ -139,6 +140,13 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
   builders and tool-argument models do not accept it. A test builds a hostile event (instructions in every field) and
   asserts it cannot reach a tool call, an approval card or a policy decision.
 - The GUI renders these fields as text nodes only. Account labels are owner-typed and rendered the same way.
+- **Amendment (slice 7, approved by the owner):** the owner needs to see subjects, so exactly two owner-only GET
+  responses carry event and calendar text: `GET /integrations/calendar/events` (subject and location) and
+  `GET /integrations/calendar/accounts/{id}/calendars` (calendar name), each cut to 500 characters. Organizer,
+  attendees and body are never returned. Text is revealed only by two view functions in
+  `apps/api/calendar_routes.py`, onto plain `str` fields of response models used by those GETs and no others. It
+  never appears in a log, an audit row, an error body, a non-GET response, a sync report, a tool argument or an
+  approval card, and the responses carry `Cache-Control: no-store`. Threat model T24.
 
 ### Meeting-prep brief (deterministic)
 

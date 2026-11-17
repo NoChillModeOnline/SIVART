@@ -165,6 +165,22 @@ How it works, and what to expect:
   browser, and a real account end to end. They need your own sign-in test (see `docs/phase-2-plan.md`).
 - `calendar.sync` refuses an Outlook account until sign-in is configured. It never shows sample data for a real account.
 
+The owner routes for the calendar (all owner-only; a cookie write needs the CSRF header; `GET`s and small writes share the
+run budget, a sync uses the owner budget like `POST /actions`):
+
+| Route | What it does |
+|---|---|
+| `GET /integrations/calendar/accounts` | Accounts that are not removed, each with a `demo` flag, when it last synced and when it last succeeded |
+| `DELETE /integrations/calendar/accounts/{id}` | Remove an account: tokens are forgotten first, then it is hidden. Nothing is deleted; safe to repeat |
+| `GET /integrations/calendar/accounts/{id}/calendars` | The account's calendars and whether each is on. Empty (`synced: false`) until the first sync |
+| `PATCH /integrations/calendar/accounts/{id}/calendars/{calendar_id}` | `{"enabled": true or false}`. A calendar that is off shows no events |
+| `GET /integrations/calendar/events?start=&end=` | Events in a UTC window of at most 45 days, at most 500 (`truncated` says if more), optional `account_id` filters |
+| `POST /integrations/calendar/accounts/{id}/sync` | `{"idempotency_key": "..."}` (one per button press; repeating it replays the answer). Through the same gate and executor as every tool |
+| `POST /integrations/calendar/demo-accounts` | Only when `DEMO_CALENDAR_ENABLED=true`: a clearly labelled demo account with sample events, to try the app without Microsoft |
+
+Subjects, locations and calendar names are shown to you by the events and calendars `GET`s and by nothing else: never in a
+log, an audit row, an error or a sync report (threat model T24). Organizers, attendees and message bodies are never returned.
+
 ## Checks
 
 | Command | What it does |

@@ -59,6 +59,17 @@ for the window from 7 days back to 30 days ahead (UTC midnight to UTC midnight) 
 only after a fully successful fetch shows it gone.
 _Avoid_: Refresh, import
 
+**Demo account**:
+A calendar account that uses the fake provider and sample events, created only when `DEMO_CALENDAR_ENABLED` is on.
+It is flagged `demo` everywhere (decided by the provider, never the label) so it can never be mistaken for real
+data.
+_Avoid_: Test account, sandbox
+
+**Removed account**:
+An account the owner removed. Nothing is deleted: it is marked disconnected, its events are hidden, and for an
+Outlook account its sign-in tokens are forgotten first. Signing in again with the same Microsoft account brings it back.
+_Avoid_: Deleted account
+
 **Callback listener**:
 The small server on `127.0.0.1` (port 8765 by default) that Microsoft sends the browser back to at the end of an
 Outlook sign-in. It serves one page, answers two fixed strings and reflects nothing; it is separate from the owner API,
