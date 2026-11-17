@@ -1,4 +1,5 @@
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -9,6 +10,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_OWNER_TOKEN_LENGTH = 32
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+# Outlook sign-in (docs/adr/0006). Microsoft matches the redirect URI's path exactly (the port is
+# ignored for loopback), so this path is registered once in the Entra app and never changed.
+OUTLOOK_CALLBACK_PATH = "/integrations/outlook/callback"
+_GUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+_AUTHORITY_HOST = "login.microsoftonline.com"
+_AUTHORITY_TENANTS = frozenset({"common", "organizations", "consumers"})
 
 
 class MissingSecretError(RuntimeError):
@@ -29,6 +37,44 @@ def loopback_http_url(value: str) -> str | None:
     except ValueError:
         return None
     return raw.rstrip("/") if ok else None
+
+
+def outlook_authority_url(value: str) -> str | None:
+    """The authority without a trailing slash if it is Microsoft's sign-in host with a tenant."""
+    raw = value.strip()
+    try:
+        parts = urlsplit(raw)
+        tenant = parts.path.strip("/")
+        ok = (
+            parts.scheme == "https"
+            and parts.hostname == _AUTHORITY_HOST
+            and parts.port is None
+            and parts.username is None
+            and not parts.query
+            and not parts.fragment
+            and parts.path == f"/{tenant}" + ("/" if parts.path.endswith("/") else "")
+            and (tenant in _AUTHORITY_TENANTS or _GUID.fullmatch(tenant) is not None)
+        )
+    except ValueError:
+        return None
+    return raw.rstrip("/") if ok else None
+
+
+def outlook_redirect_url(value: str) -> str | None:
+    """The redirect URI if it is loopback http with a port and exactly the callback path."""
+    raw = value.strip()
+    checked = loopback_http_url(raw)
+    if checked is None:
+        return None
+    parts = urlsplit(checked)
+    ok = (
+        parts.hostname in {"127.0.0.1", "localhost"}  # not ::1: Microsoft does not support it
+        and parts.path == OUTLOOK_CALLBACK_PATH
+        and not parts.query
+        and not parts.fragment
+        and raw == checked  # no trailing slash, no stray whitespace
+    )
+    return checked if ok else None
 
 
 class Settings(BaseSettings):
@@ -73,6 +119,15 @@ class Settings(BaseSettings):
     voice_tts_url: str = ""
     voice_tts_voice: str = Field(default="alloy", pattern=r"^[A-Za-z0-9_-]{1,40}$")
 
+    # Outlook calendar sign-in (docs/adr/0006). The client id of the owner's Entra app registration
+    # is not a secret (there is no client secret: this is a public client). Empty = sign-in is off
+    # and accounts show as disconnected with setup steps. The cache dir defaults to a per-user
+    # folder outside the repo.
+    outlook_client_id: str = ""
+    outlook_authority: str = "https://login.microsoftonline.com/common"
+    outlook_redirect_uri: str = f"http://127.0.0.1:8765{OUTLOOK_CALLBACK_PATH}"
+    outlook_token_cache_dir: str = ""
+
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""
     # An Obsidian vault folder. Empty = the obsidian.* tools are off. Not a secret.
@@ -111,6 +166,35 @@ class Settings(BaseSettings):
     def voice_tts_base_url(self) -> str | None:
         """The speech server address if it is plain http to this machine; otherwise None (off)."""
         return loopback_http_url(self.voice_tts_url)
+
+    @property
+    def outlook_client_id_checked(self) -> str | None:
+        """The Entra application id if it is a well-formed GUID; otherwise None (sign-in off)."""
+        value = self.outlook_client_id.strip()
+        return value if _GUID.fullmatch(value) else None
+
+    @property
+    def outlook_authority_checked(self) -> str | None:
+        return outlook_authority_url(self.outlook_authority)
+
+    @property
+    def outlook_redirect_uri_checked(self) -> str | None:
+        return outlook_redirect_url(self.outlook_redirect_uri)
+
+    @property
+    def outlook_callback_port(self) -> int | None:
+        """The port the sign-in callback listens on: the redirect URI's port, if it is valid."""
+        checked = self.outlook_redirect_uri_checked
+        return None if checked is None else urlsplit(checked).port
+
+    @property
+    def outlook_configured(self) -> bool:
+        """True only when the client id, authority and redirect URI are all valid."""
+        return (
+            self.outlook_client_id_checked is not None
+            and self.outlook_authority_checked is not None
+            and self.outlook_redirect_uri_checked is not None
+        )
 
     @property
     def ollama_base_url_checked(self) -> str | None:

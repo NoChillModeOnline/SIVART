@@ -11,7 +11,10 @@ REDACTED = "[REDACTED]"
 
 _SENSITIVE_KEY = re.compile(
     r"pass(word|wd|phrase)?\b|secret|token|api[_-]?key|authorization|cookie|credential"
-    r"|private[_-]?key|signing|encryption|database_url|redis_url|dsn",
+    r"|private[_-]?key|signing|encryption|database_url|redis_url|dsn"
+    # Sign-in material (Outlook, ADR 0006). Plain `code` and `state` are deliberately NOT keys: they
+    # are common field names (status_code, state=running) and redacting them would blind the logs.
+    r"|verifier|client_info|auth_code_flow",
     re.IGNORECASE,
 )
 # Plural "tokens" names counters (max_tokens, total_tokens), not credentials.
@@ -22,21 +25,32 @@ _PLAIN_SCALARS = (int, float, bool, type(None))
 # Greedy to the LAST "@" in the token, so passwords containing "@" or "/" are fully covered.
 _URL_CREDENTIALS = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@:]*:\S*@")
 # Value is quoted ("..." or '...') or a bare word; the key may itself be quoted (JSON style).
+# An optional lowercase prefix (access_, refresh_, id_, client_, code_) catches access_token=...,
+# client_secret=... and code_verifier=...; a plain \b would stop at the underscore and miss them.
 _KEY_VALUE_SECRET = re.compile(
-    r"""(?P<key>\b(?:password|passwd|pwd|secret|token|api[_-]?key)\b["']?\s*[=:]\s*)"""
+    r"""(?P<key>(?<![A-Za-z0-9])(?:[a-z]+[_-])?"""
+    r"""(?:password|passwd|pwd|secret|token|api[_-]?key|verifier)(?![A-Za-z0-9])["']?\s*[=:]\s*)"""
     r"""(?:"[^"]*"|'[^']*'|\S+)""",
+    re.IGNORECASE,
+)
+# The query string of an OAuth redirect: the authorization code and state must never reach a log.
+_QUERY_SECRET = re.compile(
+    r"(?P<key>[?&](?:code|state|client_info|id_token|access_token|refresh_token|code_verifier"
+    r"|session_state|error_description)=)[^&\s]*",
     re.IGNORECASE,
 )
 _TOKEN_SHAPES = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
     re.compile(r"\b[\w-]{24}\.[\w-]{6}\.[\w-]{27,}\b"),  # Discord bot token shape
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),  # a JWT
 )
 
 
 def _scrub(text: str) -> str:
     text = _URL_CREDENTIALS.sub(lambda m: f"{m['scheme']}{REDACTED}@", text)
     text = _KEY_VALUE_SECRET.sub(lambda m: f"{m['key']}{REDACTED}", text)
+    text = _QUERY_SECRET.sub(lambda m: f"{m['key']}{REDACTED}", text)
     for pattern in _TOKEN_SHAPES:
         text = pattern.sub(REDACTED, text)
     return text

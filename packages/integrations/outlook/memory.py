@@ -80,6 +80,19 @@ class InMemoryCalendarStore:
         await self._enter("list_accounts")
         return list(self._accounts.values())
 
+    async def account_for_sign_in(
+        self, provider: str, msal_account_id: str
+    ) -> CalendarAccount | None:
+        await self._enter("account_for_sign_in")
+        return next(
+            (
+                account
+                for account in self._accounts.values()
+                if account.provider == provider and self._msal.get(account.id) == msal_account_id
+            ),
+            None,
+        )
+
     async def msal_account_id(self, account_id: UUID) -> str | None:
         await self._enter("msal_account_id")
         return self._msal.get(account_id)

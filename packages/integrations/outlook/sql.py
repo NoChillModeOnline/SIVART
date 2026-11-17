@@ -200,6 +200,24 @@ class SqlCalendarStore:
             )
         return [_account(row) for row in rows]
 
+    async def account_for_sign_in(
+        self, provider: str, msal_account_id: str
+    ) -> CalendarAccount | None:
+        async with self._engine.connect() as connection:
+            row = (
+                (
+                    await connection.execute(
+                        select(integration_accounts_table).where(
+                            _ACCOUNT.provider == provider,
+                            _ACCOUNT.msal_account_id == msal_account_id,
+                        )
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        return None if row is None else _account(row)
+
     async def msal_account_id(self, account_id: UUID) -> str | None:
         async with self._engine.connect() as connection:
             value = (

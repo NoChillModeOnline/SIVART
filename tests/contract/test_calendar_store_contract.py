@@ -460,3 +460,64 @@ async def test_keyless_sync_rows_still_record_and_the_last_ok_skips_failures(
     assert await store.last_sync(account) == failed
     assert await store.last_ok_sync(account) == ok
     assert await store.sync_by_key(_key()) is None
+
+
+# --- looking an account up by its sign-in (a repeat sign-in refreshes instead of failing) --------
+
+
+async def _signed_in(
+    store: CalendarStore, msal_id: str, provider: Literal["outlook", "fake"] = "outlook"
+) -> UUID:
+    account = CalendarAccount(
+        id=uuid4(),
+        provider=provider,
+        label=f"Account {msal_id}",
+        tenant_kind="work",
+        status=AccountStatus.CONNECTED,
+    )
+    await store.add_account(account, msal_account_id=msal_id, at=NOW)
+    return account.id
+
+
+async def test_an_account_is_found_by_its_provider_and_sign_in_identifier(
+    store: CalendarStore,
+) -> None:
+    work = await _signed_in(store, "uid-1.tenant-a")
+    personal = await _signed_in(store, "uid-2.9188040d")
+
+    found = await store.account_for_sign_in("outlook", "uid-1.tenant-a")
+    other = await store.account_for_sign_in("outlook", "uid-2.9188040d")
+
+    assert found is not None
+    assert other is not None
+    assert (found.id, other.id) == (work, personal)
+    assert found.provider == "outlook"
+
+
+async def test_a_sign_in_is_never_matched_across_providers_or_when_unknown(
+    store: CalendarStore,
+) -> None:
+    await _signed_in(store, "shared-id", provider="fake")
+
+    assert await store.account_for_sign_in("outlook", "shared-id") is None  # other provider
+    assert await store.account_for_sign_in("outlook", "never-seen") is None
+    assert await store.account_for_sign_in("fake", "shared-id") is not None
+
+
+async def test_a_disconnected_account_is_still_found_so_signing_in_again_can_revive_it(
+    store: CalendarStore,
+) -> None:
+    account = await _signed_in(store, "uid-3.tenant-b")
+    await store.disconnect_account(account, at=LATER)
+
+    found = await store.account_for_sign_in("outlook", "uid-3.tenant-b")
+
+    assert found is not None
+    assert (found.id, found.status) == (account, AccountStatus.DISCONNECTED)
+
+
+async def test_accounts_added_without_a_sign_in_never_match_a_lookup(store: CalendarStore) -> None:
+    await _account(store, "No sign-in")  # msal_account_id is None
+
+    assert await store.account_for_sign_in("fake", "None") is None
+    assert await store.account_for_sign_in("fake", "") is None
