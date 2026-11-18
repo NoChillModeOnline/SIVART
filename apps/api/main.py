@@ -16,6 +16,7 @@ from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
 from apps.api.auth import Limits, OwnerAccess
 from apps.api.calendar_routes import build_calendar_router
+from apps.api.google_calendar import GoogleRuntime, build_google_router
 from apps.api.integrations import OutlookFactories, OutlookRuntime, build_outlook_router
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
@@ -27,6 +28,10 @@ from apps.api.workorders import build_workorders_router
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
+from packages.integrations.outlook.icloud import configured_icloud
+from packages.integrations.outlook.models import CalendarAccount
+from packages.integrations.outlook.provider import CalendarProvider
+from packages.integrations.outlook.refresh import AutoRefresher
 from packages.integrations.outlook.resolve import default_resolver
 from packages.integrations.outlook.sql import SqlCalendarStore
 from packages.integrations.outlook.sync import CALENDAR_SYNC
@@ -133,6 +138,14 @@ def _mount_owner_api(
     )
     tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
     calendars = SqlCalendarStore(database)
+    icloud = configured_icloud(settings.icloud_outlook_store_id, calendars, starters)
+    google = GoogleRuntime(settings, calendars)
+
+    async def start_google() -> Closer:
+        await google.start()
+        return google.stop
+
+    starters.append(start_google)
     # Built even when Outlook is not configured, so the routes can say what is missing. It touches
     # neither the network nor the disk until sign-in is used, and gives the Graph provider to the
     # sync only once configured (an Outlook account is otherwise refused, never sample data).
@@ -144,17 +157,31 @@ def _mount_owner_api(
     )
     starters.append(outlook.start)
     closers.append(outlook.aclose)
+    outlook_resolve = default_resolver(utc_now, outlook=outlook.provider, icloud=icloud)
+
+    def calendar_resolve(account: CalendarAccount) -> CalendarProvider | None:
+        return google.provider if account.provider == "google" else outlook_resolve(account)
+
     handlers = build_handlers(
         ToolDeps(
             database=database,
             tasks=tasks,
             vault=vault,
             calendars=calendars,
-            calendar_providers=default_resolver(utc_now, outlook=outlook.provider),
+            calendar_providers=calendar_resolve,
         )
     )
     executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
     owner_id = settings.owner_id
+    if settings.calendar_auto_refresh_minutes > 0:
+        refresher = AutoRefresher(
+            store=calendars,
+            gate=gate,
+            executor=executor,
+            owner_id=owner_id,
+            interval_seconds=settings.calendar_auto_refresh_minutes * 60,
+        )
+        starters.append(refresher.start())
     app.include_router(
         build_approvals_router(access=access, gate=gate, store=store, owner_id=owner_id)
     )
@@ -178,11 +205,13 @@ def _mount_owner_api(
     )
     app.include_router(build_workorders_router(access=access, service=service))
     app.include_router(build_outlook_router(access=access, runtime=outlook))
+    app.include_router(build_google_router(access, google))
     app.include_router(
         build_calendar_router(
             access=access,
             store=calendars,
             runtime=outlook,
+            google=google,
             gate=gate,
             executor=executor,
             owner_id=owner_id,

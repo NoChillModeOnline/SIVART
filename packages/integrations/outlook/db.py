@@ -44,7 +44,10 @@ integration_accounts_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("provider", "msal_account_id", name="uq_integration_accounts_sign_in"),
-    CheckConstraint("provider IN ('outlook', 'fake')", name="ck_integration_accounts_provider"),
+    CheckConstraint(
+        "provider IN ('outlook', 'fake', 'icloud', 'google')",
+        name="ck_integration_accounts_provider",
+    ),
     CheckConstraint(
         "tenant_kind IN ('work', 'school', 'personal', 'unknown')",
         name="ck_integration_accounts_tenant_kind",

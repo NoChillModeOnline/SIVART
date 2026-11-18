@@ -121,6 +121,12 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
   permission for `calendarView` for work, school and personal accounts, needs no admin consent, and leaves out
   properties "such as body, attachments, and extensions". The permissions page was read through a summary, so
   confirm the exact wording in the Entra portal at registration time.
+- **Shared calendars (opt-in).** Exchange Online calendars shared with the owner are read through
+  `GET /users/{mailbox}/calendars` and `/users/{mailbox}/calendars/{id}/calendarView`, which need delegated
+  `Calendars.Read.Shared` (there is no ReadBasic variant). It is requested only when `OUTLOOK_SHARED_MAILBOXES`
+  names mailboxes; the default scope is unchanged. The owner picks mailboxes in settings, not through a request, and
+  each is validated to a plain SMTP address. Shared calendars arrive disabled, named `Name (mailbox)`. Work and
+  school accounts only. Unverified against a real tenant; see `docs/threat-model.md` T25.
 - A work or school tenant can still restrict which apps users may consent to. That account ends as
   `consent_required` with guidance to ask the tenant admin; it does not block the other accounts.
 - Event bodies are the main prompt-injection surface, so they stay out unless the owner chooses `Calendars.Read`.
@@ -153,7 +159,7 @@ Facts below marked (MS) were read on learn.microsoft.com on 2026-11-13. Anything
 - A read-only `meeting-prep` skill in `packages/skills`, registered with a `SkillManifest` and run by the worker like
   `project-status`. It reads only the local tables and takes an account and calendar filter.
 - Sections: purpose, participants, agenda, commitments, open questions, follow-up. Every line cites its source
-  (account, calendar, event id and source link); a section with no source says so instead of guessing. With
+  (account, calendar and a digest of the provider event ID); a section with no source says so instead of guessing. With
   `Calendars.ReadBasic` there is no agenda text, so that section says "no agenda text is available at this
   permission level".
 - No model text. The brief is built by code from stored events. A future decision to add a model summary would need

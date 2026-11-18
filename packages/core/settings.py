@@ -25,7 +25,7 @@ class MissingSecretError(RuntimeError):
 
 def loopback_http_url(value: str) -> str | None:
     """The address without a trailing slash if it is plain http to this machine; else None."""
-    raw = value.strip()
+    raw = value.strip(" ")
     try:
         parts = urlsplit(raw)
         ok = (
@@ -39,9 +39,21 @@ def loopback_http_url(value: str) -> str | None:
     return raw.rstrip("/") if ok else None
 
 
+MAX_SHARED_MAILBOXES = 10
+# A plain SMTP address. Narrower than the RFC on purpose: it becomes one Graph path segment, so no
+# `/ ? # % \ : ;`, quotes, spaces or unicode can get through, and nothing needs escaping.
+_MAILBOX = re.compile(r"[A-Za-z0-9._-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")
+
+
+def outlook_mailbox(value: str) -> str | None:
+    """A shared mailbox address, lowercased, if it is a plain SMTP address; otherwise None."""
+    raw = value.strip(" ")
+    return raw.lower() if len(raw) <= 254 and _MAILBOX.fullmatch(raw) else None
+
+
 def outlook_authority_url(value: str) -> str | None:
     """The authority without a trailing slash if it is Microsoft's sign-in host with a tenant."""
-    raw = value.strip()
+    raw = value.strip(" ")
     try:
         parts = urlsplit(raw)
         tenant = parts.path.strip("/")
@@ -62,7 +74,7 @@ def outlook_authority_url(value: str) -> str | None:
 
 def outlook_redirect_url(value: str) -> str | None:
     """The redirect URI if it is loopback http with a port and exactly the callback path."""
-    raw = value.strip()
+    raw = value.strip(" ")
     checked = loopback_http_url(raw)
     if checked is None:
         return None
@@ -129,9 +141,19 @@ class Settings(BaseSettings):
     outlook_authority: str = "https://login.microsoftonline.com/common"
     outlook_redirect_uri: str = f"http://127.0.0.1:8765{OUTLOOK_CALLBACK_PATH}"
     outlook_token_cache_dir: str = ""
+    # Exchange Online shared calendars (ADR 0006). Off unless this lists mailboxes the owner
+    # has been granted access to (comma-separated SMTP addresses, work or school accounts only). Any
+    # invalid entry, or more than MAX_SHARED_MAILBOXES, turns the feature off rather than guessing.
+    outlook_shared_mailboxes: str = ""
+    icloud_outlook_store_id: str = ""
+    google_calendar_client_id: str = ""
+    google_calendar_client_secret: SecretStr | None = None
     # Lets the owner API create labelled demo calendar accounts (fake provider, sample events).
     # Off by default: sample data never appears beside real accounts unless it is switched on.
     demo_calendar_enabled: bool = False
+    # Minutes between automatic refreshes of live calendar accounts. 0 = off (the default); a
+    # positive value is raised to 5. Refreshes run through the gate and executor like a manual sync.
+    calendar_auto_refresh_minutes: int = Field(default=0, ge=0, le=1440)
 
     # SIVART OS. Skills may read only under repo_roots (separated like PATH); empty = none.
     repo_roots: str = ""
@@ -191,6 +213,15 @@ class Settings(BaseSettings):
         """The port the sign-in callback listens on: the redirect URI's port, if it is valid."""
         checked = self.outlook_redirect_uri_checked
         return None if checked is None else urlsplit(checked).port
+
+    @property
+    def outlook_shared_mailbox_list(self) -> tuple[str, ...]:
+        """The checked shared mailboxes, de-duplicated; empty (feature off) if any entry is bad."""
+        parts = [p for p in self.outlook_shared_mailboxes.split(",") if p.strip()]
+        checked = [outlook_mailbox(p) for p in parts]
+        if len(checked) > MAX_SHARED_MAILBOXES or any(m is None for m in checked):
+            return ()
+        return tuple(dict.fromkeys(m for m in checked if m is not None))
 
     @property
     def outlook_configured(self) -> bool:

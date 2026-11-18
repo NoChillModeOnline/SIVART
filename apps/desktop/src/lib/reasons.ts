@@ -11,6 +11,13 @@ const REASONS: Record<string, string> = {
   bad_response: "the API sent something unexpected",
   rate_limited: "too many requests; it retries by itself",
   server_error: "the API reported an error",
+  model_not_used: "this skill runs without a model",
+  sync_in_progress: "a sync for this account is already running",
+  unknown_account: "this account no longer exists",
+  provider_unavailable: "the calendar provider is not available",
+  sync_inconclusive: "the sync could not be confirmed",
+  idempotency_key_conflict: "this request key was already used",
+  sign_out_failed: "sign-out failed and nothing was changed",
   worker_unknown: "the API could not tell",
 };
 

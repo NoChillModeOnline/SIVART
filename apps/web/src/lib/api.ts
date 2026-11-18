@@ -3,6 +3,7 @@ import type {
   ApprovalStatus,
   CalendarAccounts,
   CalendarList,
+  CalendarEvents,
   Health,
   OutlookStatus,
   ProviderStatus,
@@ -92,7 +93,15 @@ export const api = {
   /** Starts a Microsoft sign-in; the answer carries the address to open in a browser. */
   startSignIn: (label: string, kind: SignInKind) =>
     json<SignInStart>("/integrations/outlook/sign-in", { method: "POST", body: JSON.stringify({ label, kind }) }),
+  googleCalendarStatus: () => json<{ configured: boolean; sign_in_available: boolean }>("/integrations/google"),
+  startGoogleCalendarSignIn: (label: string) => json<{ authorization_url: string }>(
+    "/integrations/google/sign-in", { method: "POST", body: JSON.stringify({ label }) },
+  ),
   calendarAccounts: () => json<CalendarAccounts>("/integrations/calendar/accounts"),
+  calendarEvents: (start: string, end: string, accountId: string) => {
+    const query = new URLSearchParams({ start, end, account_id: accountId });
+    return json<CalendarEvents>(`/integrations/calendar/events?${query}`);
+  },
   calendarList: (accountId: string) =>
     json<CalendarList>(`/integrations/calendar/accounts/${accountId}/calendars`),
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean) =>

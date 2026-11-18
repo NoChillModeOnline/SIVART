@@ -31,6 +31,7 @@ export const NAV: NavItem[] = [
   { label: "Skills", to: "/skills", icon: Zap },
   { label: "Runs", to: "/runs", icon: Activity },
   { label: "Approvals", to: "/approvals", icon: ShieldCheck },
+  { label: "Calendar", to: "/calendar", icon: CalendarClock },
   { label: "Integrations", to: "/integrations", icon: Plug },
   { label: "Automations", to: "/automations", icon: CalendarClock, deferred: true },
   { label: "Memory", to: "/memory", icon: Brain, deferred: true },

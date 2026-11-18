@@ -142,7 +142,8 @@ you register an app with Microsoft; nothing here is needed to run anything else.
    `http://127.0.0.1:8765/integrations/outlook/callback` (the portal's text box refuses `http://127.0.0.1`, so add it in
    the app **manifest**; the path must be exactly that, Microsoft matches on it). API permission: delegated
    **Calendars.ReadBasic** only. There is no client secret. Try "Allow public client flows" **off** first, and turn it
-   on only if sign-in asks for it.
+   on only if sign-in asks for it. For Exchange shared calendars (optional, work or school only) also add delegated
+   **Calendars.Read.Shared**, list the mailboxes in `OUTLOOK_SHARED_MAILBOXES`, and sign in again.
 2. Put the app's Application (client) ID in `.env` as `OUTLOOK_CLIENT_ID`. It is an id, not a secret. Leave
    `OUTLOOK_AUTHORITY`, `OUTLOOK_REDIRECT_URI` and `OUTLOOK_TOKEN_CACHE_DIR` blank unless you need to change them.
 3. Restart the API. `GET /integrations/outlook` (owner only) shows what is missing, or the accounts and how sign-in
@@ -260,3 +261,5 @@ Run the slice against a live desktop. After that: memory search over an approved
 creates runs through the same `RunService`. A real connector to replace the fake adapter needs its own design review
 (ADR 0005). The Claude Agent SDK adapter waits for an `ANTHROPIC_API_KEY`, and the SDK must not be used with a
 claude.ai login. Any skill with an external effect gets a design review before it's built.
+
+For Google Calendar, shared Exchange calendars, local iCloud, and scheduled refresh, see [Calendar staging](docs/calendar-staging.md).

@@ -189,7 +189,7 @@ export interface SyncSummary {
 
 export interface CalendarAccount {
   id: string;
-  provider: "outlook" | "fake";
+  provider: "outlook" | "fake" | "icloud" | "google";
   label: string;
   tenant_kind: string;
   status: AccountStatus;
@@ -259,3 +259,23 @@ export interface SignInStart {
 }
 
 export type SignInKind = "work" | "school";
+
+export interface CalendarEvents {
+  truncated: boolean;
+  events: {
+    account_id: string;
+    calendar_id: string;
+    provider_event_id: string;
+    series_id: string | null;
+    subject: string;
+    location: string | null;
+    all_day: boolean;
+    starts_at: string | null;
+    ends_at: string | null;
+    start_date: string | null;
+    end_date: string | null;
+    time_zone: string | null;
+    source_link: string | null;
+    demo: boolean;
+  }[];
+}

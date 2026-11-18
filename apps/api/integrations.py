@@ -55,6 +55,7 @@ from packages.integrations.outlook.auth import (
     outlook_setup,
     platform_persistence,
     resolve_cache_dir,
+    scopes_for,
 )
 from packages.integrations.outlook.graph import GraphCalendarProvider, build_graph_client
 from packages.integrations.outlook.models import AccountStatus
@@ -135,7 +136,11 @@ def _query(scope: Scope) -> dict[str, str] | None:
 
 
 def build_callback_app(
-    sign_in: SignInCompleter, allowed_hosts: Collection[str], limiter: SlidingWindowLimiter
+    sign_in: SignInCompleter,
+    allowed_hosts: Collection[str],
+    limiter: SlidingWindowLimiter,
+    *,
+    path: str = OUTLOOK_CALLBACK_PATH,
 ) -> ASGIApp:
     """The callback as a plain ASGI app: GET on one path, nothing reflected, failures limited.
 
@@ -148,7 +153,7 @@ def build_callback_app(
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return
-        if scope.get("path") != OUTLOOK_CALLBACK_PATH:
+        if scope.get("path") != path:
             await _reply(send, 404, NOT_FOUND_PAGE)
             return
         if scope.get("method") != "GET":
@@ -379,10 +384,15 @@ class OutlookRuntime:
             attempts=self.attempts,
             redirect_uri=redirect,
             clock=self.clock,
+            scopes=scopes_for(self.settings),
         )
         self._http = self.factories.graph_http()
         self.provider = GraphCalendarProvider(
-            self._http, MsalTokenSource(client, self.store), clock=self.clock
+            self._http,
+            MsalTokenSource(client, self.store, scopes_for(self.settings)),
+            clock=self.clock,
+            shared_mailboxes=self.settings.outlook_shared_mailbox_list,
+            get_account=self.store.get_account,
         )
 
     @property

@@ -86,6 +86,7 @@ const ROUTING: Record<string, string> = {
   ollama_available: "Local model (Ollama)",
   ollama_unavailable: "No model: Ollama is configured but not reachable",
   no_model_configured: "No model configured",
+  model_not_used: "No model used (this skill is deterministic)",
 };
 
 export function routingText(reason: string | null | undefined): string {

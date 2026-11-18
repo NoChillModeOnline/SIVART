@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { reasonText } from "../lib/reasons";
 import { readStored, writeStored } from "../lib/storage";
@@ -96,7 +96,7 @@ export function Skills() {
   if (skills.loading) return <p className="text-muted">Loading skills…</p>;
   const list = skills.data ?? [];
   if (list.length === 0) return <p className="text-muted">No skills are registered.</p>;
-  const active = list.find((s) => s.id === selected) ?? list[0];
+  const active = list.find((s) => s.id === selected) ?? list.find((s) => s.id === "project-status") ?? list[0];
 
   return (
     <div className="flex flex-col gap-4">
@@ -132,7 +132,11 @@ export function Skills() {
               <dt>Time limit</dt>
               <dd>{active.timeout_seconds}s</dd>
             </dl>
-            <SkillForm key={active.id} skill={active} />
+            {active.id === "meeting-prep" ? (
+              <Link className="underline" to="/calendar">Prepare from Calendar</Link>
+            ) : (
+              <SkillForm key={active.id} skill={active} />
+            )}
           </Card>
         )}
       </div>

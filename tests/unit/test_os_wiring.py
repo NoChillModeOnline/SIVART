@@ -21,7 +21,7 @@ async def test_the_runtime_registers_project_status_and_honours_settings(tmp_pat
     engine = create_async_engine(URL)
     runtime = build_run_runtime(settings, engine)
     try:
-        assert [s.manifest.id for s in runtime.registry.all()] == ["project-status"]
+        assert [s.manifest.id for s in runtime.registry.all()] == ["meeting-prep", "project-status"]
         selection = await runtime.select_provider()
         assert selection.provider.is_model is False  # no OLLAMA_MODEL configured
         assert selection.reason == "no_model_configured"

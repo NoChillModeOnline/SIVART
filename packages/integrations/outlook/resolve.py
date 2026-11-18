@@ -15,7 +15,11 @@ from packages.integrations.outlook.sync import ProviderResolver
 
 
 def default_resolver(
-    clock: Callable[[], datetime], outlook: CalendarProvider | None = None
+    clock: Callable[[], datetime],
+    outlook: CalendarProvider | None = None,
+    *,
+    icloud: CalendarProvider | None = None,
+    google: CalendarProvider | None = None,
 ) -> ProviderResolver:
     """`outlook` is the real provider, given only when Outlook sign-in is configured."""
     demo = FakeCalendarProvider(clock)
@@ -25,6 +29,10 @@ def default_resolver(
             return demo
         if account.provider == "outlook":
             return outlook  # None when not configured: refused, never sample data
+        if account.provider == "icloud":
+            return icloud
+        if account.provider == "google":
+            return google
         return None
 
     return resolve

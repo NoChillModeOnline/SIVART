@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from apps.api.auth import Budget, OwnerAccess
+from apps.api.google_calendar import GoogleRuntime
 from apps.api.integrations import OutlookRuntime
 from apps.api.responses import respond
 from packages.core.clock import utc_now
@@ -112,7 +113,7 @@ class SyncSummary(BaseModel):
 
 class AccountView(BaseModel):
     id: UUID
-    provider: Literal["outlook", "fake"]
+    provider: Literal["outlook", "fake", "icloud", "google"]
     label: str
     tenant_kind: str
     status: AccountStatus
@@ -258,6 +259,7 @@ def build_calendar_router(
     access: OwnerAccess,
     store: CalendarStore,
     runtime: OutlookRuntime,
+    google: GoogleRuntime | None = None,
     gate: ActionGate,
     executor: Executor,
     owner_id: str,
@@ -308,8 +310,16 @@ def build_calendar_router(
         done = RemovedResponse(account_id=account_id, status="removed")
         if account.status is AccountStatus.DISCONNECTED:
             return done  # repeating a removal is safe
-        if _is_demo(account):
+        if account.provider in {"fake", "icloud"}:
             await _stored(store.disconnect_account(account_id, at=clock()))
+            return done
+        if account.provider == "google":
+            if google is None or google.sign_in is None:
+                raise HTTPException(503, "google_sign_in_unavailable")
+            try:
+                await google.sign_in.disconnect(account_id)
+            except Exception:
+                raise HTTPException(503, "sign_out_failed") from None
             return done
         sign_in = runtime.sign_in
         if sign_in is None:  # the tokens could not be reached, so none may be left behind

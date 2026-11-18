@@ -53,7 +53,8 @@ export function RunDialog() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const skill = skills.find((t) => t.name === (chosen ?? skills[0]?.name));
+  const skill = skills.find((t) => t.name === chosen) ??
+    skills.find((t) => t.name === "project-status") ?? skills[0];
   const fields = useMemo(() => fieldsFor(skill?.schema), [skill]);
 
   const valueOf = (f: FieldSpec): string | boolean =>

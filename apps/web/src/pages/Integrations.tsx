@@ -1,3 +1,4 @@
+import { GoogleCalendarSetup } from "./GoogleCalendarSetup";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -53,6 +54,7 @@ export function Integrations() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold">Integrations</h1>
+      <GoogleCalendarSetup />
       <p className="text-muted">Calendar accounts SIVART can read. Read-only: SIVART never changes a calendar.</p>
       {error && !stale && <Notice tone="bad">{reasonText(error.detail)}</Notice>}
       {stale && error && (
