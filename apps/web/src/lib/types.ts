@@ -73,6 +73,8 @@ export interface ProviderStatus {
   provider: string;
   is_model: boolean;
   reason: string;
+  /** Whether a worker is running. Only a worker moves a run out of `queued`; `unknown` = the API could not tell. */
+  worker: "running" | "absent" | "unknown";
 }
 
 export type EventKind = "status" | "commentary" | "artifact" | "error";

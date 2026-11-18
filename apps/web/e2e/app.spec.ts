@@ -69,6 +69,21 @@ test.describe("running a skill", () => {
   });
 });
 
+test.describe("the worker", () => {
+  test("the top bar says a worker is running, and the status shows it", async ({ page }) => {
+    // The throwaway stack starts a worker, so the chip must read running (the case where it reads
+    // "not running" is proved against real Postgres in the Python integration tests).
+    await signedIn(page);
+    await expect(page.getByText("Worker: running")).toBeVisible();
+    await expect(page.getByText("Worker: not running")).toHaveCount(0);
+
+    const status = await page.request.get(`${stack.baseUrl()}/status`, {
+      headers: { Authorization: `Bearer ${stack.token()}` },
+    });
+    expect((await status.json()).worker).toBe("running");
+  });
+});
+
 test.describe("controls", () => {
   test("emergency stop needs a second click and reports what it did", async ({ page }) => {
     await signedIn(page);
@@ -86,7 +101,9 @@ test.describe("controls", () => {
     await palette.getByLabel("Command").fill("runs");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#\/runs$/);
-    await expect(page.getByRole("heading", { name: "Runs" })).toBeVisible();
+    // `exact`: Overview has headings like "Active runs", and the page may still be Overview for a
+    // moment after the URL changes; a substring match then throws instead of waiting.
+    await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
   });
 
   test("unbuilt modules are marked deferred and cannot be opened", async ({ page }) => {

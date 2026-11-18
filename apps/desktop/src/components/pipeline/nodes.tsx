@@ -77,7 +77,8 @@ function Shell({
       className={cn(
         "tilt w-60 overflow-hidden rounded-lg border-2 bg-pane/95 text-xs",
         status === "failed" ? "border-fault" : t.ring,
-        status === "idle" && "opacity-70",
+        (status === "idle" || status === "not_reported") && "opacity-70",
+        status === "queued" && "opacity-85",
         status === "running" && "node-live",
       )}
       data-testid={`node-${tone}`}
@@ -95,6 +96,11 @@ function Shell({
       </div>
       <div className="px-3 py-2">
         {children}
+        {status === "not_reported" && (
+          <p className="mt-1.5 text-[11px] text-zinc-500" title="Skills do not report planning, so this stage is not drawn as done.">
+            – not reported
+          </p>
+        )}
         {note !== null && (
           <p role="alert" className="mt-1.5 break-all font-mono text-[11px] text-fault">
             {note}

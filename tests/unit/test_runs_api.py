@@ -240,7 +240,13 @@ async def test_artifacts_are_served_inert_and_hash_checked(env: Env) -> None:
 
 async def test_status_reports_the_active_provider(env: Env) -> None:
     body = (await env.client.get("/status", headers=AUTH)).json()
-    assert body == {"provider": "fake", "is_model": True, "reason": "test_selection"}
+    # `worker` is absent here: this app has a store but no worker process holding the lock.
+    assert body == {
+        "provider": "fake",
+        "is_model": True,
+        "reason": "test_selection",
+        "worker": "absent",
+    }
 
 
 async def test_an_artifact_whose_file_was_pruned_is_a_404(env: Env) -> None:

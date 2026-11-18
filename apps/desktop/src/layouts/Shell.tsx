@@ -21,6 +21,7 @@ import { TerminalView } from "../components/center/TerminalView";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { LeftPane } from "../components/left/LeftPane";
 import { DagViewSwitch } from "../components/pipeline/DagViewSwitch";
+import { WorkerBanner } from "../components/WorkerBanner";
 import { PipelineCanvas } from "../components/pipeline/PipelineCanvas";
 import { EmptyState } from "../components/ui/empty-state";
 import { Box } from "lucide-react";
@@ -178,19 +179,24 @@ export function Shell() {
                   actions={
                     <div className="flex items-center gap-2">
                       <DagViewSwitch />
-                      <Badge title="Stages are inferred from each run's status and counts are not reported yet, so unknown values show a dash.">
+                      <Badge title="Stages are inferred from one run's status (the selected run, else the newest). Skills do not report planning, so Planner shows not reported, and counts that are not reported show a dash.">
                         derived
                       </Badge>
                     </div>
                   }
                 >
-                  {dagView === "3d" ? (
-                    <Suspense fallback={<EmptyState icon={Box}>Loading the 3D view...</EmptyState>}>
-                      <Pipeline3D />
-                    </Suspense>
-                  ) : (
-                    <PipelineCanvas />
-                  )}
+                  <div className="flex h-full flex-col">
+                    <WorkerBanner />
+                    <div className="min-h-0 flex-1">
+                      {dagView === "3d" ? (
+                        <Suspense fallback={<EmptyState icon={Box}>Loading the 3D view...</EmptyState>}>
+                          <Pipeline3D />
+                        </Suspense>
+                      ) : (
+                        <PipelineCanvas />
+                      )}
+                    </div>
+                  </div>
                 </Frame>
               </Panel>
               <VGutter />

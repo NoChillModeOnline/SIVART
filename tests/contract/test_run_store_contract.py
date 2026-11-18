@@ -307,3 +307,36 @@ async def test_only_one_worker_can_hold_the_lock_at_a_time(store: RunStore) -> N
     release_again = await store.acquire_worker_lock()
     assert release_again is not None
     await release_again()
+
+
+async def test_the_worker_lock_reads_free_when_no_worker_holds_it(store: RunStore) -> None:
+    assert await store.worker_lock_held() is False
+
+
+async def test_the_worker_lock_reads_held_while_a_worker_has_it_and_free_after(
+    store: RunStore,
+) -> None:
+    release = await store.acquire_worker_lock()
+    assert release is not None
+
+    held = await store.worker_lock_held()
+    await release()
+    free = await store.worker_lock_held()
+
+    assert (held, free) == (True, False)
+
+
+async def test_looking_at_the_worker_lock_never_takes_it_or_lets_it_go(store: RunStore) -> None:
+    # A probe that took the lock and gave it back would let a starting worker lose the race and
+    # exit; a probe that released a held lock would let a second worker in. Neither may happen.
+    for _ in range(3):
+        assert await store.worker_lock_held() is False
+    release = await store.acquire_worker_lock()
+    assert release is not None  # still free to take after the probes
+
+    for _ in range(3):
+        assert await store.worker_lock_held() is True
+    assert await store.acquire_worker_lock() is None  # and still held after them
+
+    await release()
+    assert await store.worker_lock_held() is False

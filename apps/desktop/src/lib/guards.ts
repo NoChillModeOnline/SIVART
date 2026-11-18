@@ -13,6 +13,7 @@ import type {
   NodeStatus,
   OutlookStatus,
   PendingApproval,
+  RunListStateEvent,
   RunReport,
   RunSummary,
   StateTransitionEvent,
@@ -20,6 +21,7 @@ import type {
   SyncReport,
   SyncSummary,
   SystemStatsEvent,
+  WorkerStateEvent,
 } from "./types";
 
 /**
@@ -45,7 +47,17 @@ export const arrayOf =
   (x): x is T[] =>
     Array.isArray(x) && x.every(guard);
 
-const NODE_STATUSES: readonly NodeStatus[] = ["idle", "running", "blocked_for_approval", "completed", "failed"];
+// Every status a transition event may carry. `queued` is sent by the Rust side for a run waiting for a
+// worker; a status missing here would make the guard drop the event silently.
+const NODE_STATUSES: readonly NodeStatus[] = [
+  "idle",
+  "queued",
+  "running",
+  "blocked_for_approval",
+  "completed",
+  "failed",
+  "not_reported",
+];
 
 export const isStdoutEvent: Guard<StdoutEvent> = (x): x is StdoutEvent =>
   isRecord(x) && isString(x.run_id) && (x.stream === "stdout" || x.stream === "stderr") && isString(x.text);
@@ -94,6 +106,14 @@ export const isHealthEvent: Guard<{ state: string }> = (x): x is { state: string
   isRecord(x) && isString(x.state);
 
 export const isApprovalsState: Guard<{ reason: string | null }> = (x): x is { reason: string | null } =>
+  isRecord(x) && isStringOrNull(x.reason);
+
+const WORKER_STATES: readonly string[] = ["running", "absent", "unknown"];
+
+export const isWorkerState: Guard<WorkerStateEvent> = (x): x is WorkerStateEvent =>
+  isRecord(x) && isString(x.state) && WORKER_STATES.includes(x.state) && isStringOrNull(x.reason);
+
+export const isRunListState: Guard<RunListStateEvent> = (x): x is RunListStateEvent =>
   isRecord(x) && isStringOrNull(x.reason);
 
 export const isEnvStatus: Guard<EnvStatus> = (x): x is EnvStatus =>

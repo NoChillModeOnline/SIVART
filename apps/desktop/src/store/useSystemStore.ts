@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { SystemStatsEvent } from "../lib/types";
+import type { SystemStatsEvent, WorkerState } from "../lib/types";
 
 const HISTORY = 30;
 const push = (list: number[], v: number): number[] => [...list, v].slice(-HISTORY);
@@ -14,6 +14,9 @@ interface SystemState {
   cpuHistory: number[];
   memHistory: number[];
   netHistory: number[];
+  /** Whether a worker is running. Null until the first answer; `unknown` carries a reason code. */
+  worker: { state: WorkerState; reason: string | null } | null;
+  setWorker: (state: WorkerState, reason: string | null) => void;
   pushStats: (e: SystemStatsEvent) => void;
   setFps: (fps: number) => void;
   setTps: (tps: number) => void;
@@ -29,6 +32,8 @@ export const useSystemStore = create<SystemState>((set) => ({
   cpuHistory: [],
   memHistory: [],
   netHistory: [],
+  worker: null,
+  setWorker: (state, reason) => set({ worker: { state, reason } }),
   pushStats: (e) =>
     set((s) => ({
       cpu: e.cpu_pct,

@@ -8,7 +8,10 @@ interface RunsState {
   unseenFailed: string[];
   /** False until the first list arrives: that one is history and raises no alerts. */
   loaded: boolean;
+  /** Reason code when the last refresh failed (the list shown is then the last good one); null = fine. */
+  listError: string | null;
   setRuns: (runs: RunSummary[]) => void;
+  setListError: (reason: string | null) => void;
   select: (id: string | null) => void;
   markFailuresSeen: () => void;
   addUnseenFailure: (id: string) => void;
@@ -19,7 +22,9 @@ export const useRunsStore = create<RunsState>((set) => ({
   selectedId: null,
   unseenFailed: [],
   loaded: false,
+  listError: null,
   setRuns: (runs) => set({ runs, loaded: true }),
+  setListError: (listError) => set({ listError }),
   select: (selectedId) => set({ selectedId }),
   markFailuresSeen: () => set({ unseenFailed: [] }),
   addUnseenFailure: (id) =>

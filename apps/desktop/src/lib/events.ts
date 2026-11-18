@@ -6,18 +6,21 @@ import { STAGES } from "./types";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { useConnectionStore } from "../store/useConnectionStore";
 import { useRunsStore } from "../store/useRunsStore";
+import { useSystemStore } from "../store/useSystemStore";
 import { ipc } from "./ipc";
 import { refreshProject } from "./project";
 import { signInFromEnv } from "./session";
 import { useToastStore } from "../store/useToastStore";
 import { useUiStore } from "../store/useUiStore";
 import { reasonText } from "./reasons";
+import "./stages"; // draws the pipeline from the run list as soon as events can arrive
 import type {
   McpServerStatusEvent,
   PendingApproval,
   RunSummary,
   StateTransitionEvent,
   StdoutEvent,
+  WorkerState,
 } from "./types";
 
 /** Pure reducers from IPC payloads into stores. Shared by the Tauri listeners and the demo feed. */
@@ -30,19 +33,17 @@ export function onStateTransition(event: StateTransitionEvent): void {
   const agent = useAgentStore.getState();
   const pipeline = usePipelineStore.getState();
   const stage = event.stage;
-  if (stage !== null && STAGES.includes(stage)) {
-    // Whatever the new state, every earlier stage has already finished.
-    for (const earlier of STAGES.slice(0, STAGES.indexOf(stage))) {
-      pipeline.setStatus(earlier, "completed");
-    }
-    if (event.status === "running") {
-      agent.setStage(stage);
-      agent.pushCheckpoint(`${stage} started`);
-    }
-    pipeline.setStatus(stage, event.status);
-    // Show why a node failed (a reason code or exception type), clear it otherwise.
-    pipeline.patchNode(stage, { note: event.status === "failed" ? (event.detail ?? "failed") : null });
+  // The pipeline's stage colours are drawn from the run list (`applyDag`), one run at a time, so a
+  // transition no longer paints stages itself: that accumulated colour across runs and made a
+  // finished run's stages show on the next one.
+  if (stage !== null && STAGES.includes(stage) && event.status === "running") {
+    agent.setStage(stage);
+    agent.pushCheckpoint(`${stage} started`);
   }
+
+  // A run that is only waiting for a worker is not running: it is no sub-agent card and no worker
+  // thread until a worker takes it (its next transition is `running`).
+  if (event.status === "queued") return;
 
   // Track the run as a sub-agent card, also when the UI first hears of it mid-flight.
   const known = agent.subAgents[event.run_id];
@@ -159,4 +160,17 @@ export function onApprovalsPending(list: PendingApproval[]): void {
 
 export function onMcpStatus(event: McpServerStatusEvent): void {
   useToolStore.getState().setServer(event);
+}
+
+/**
+ * Whether a worker is running. Only a worker moves a run out of `queued`, so with none a run waits
+ * for ever. `unknown` carries the reason code; it is shown quietly and is never treated as "absent".
+ */
+export function onWorkerState(state: WorkerState, reason: string | null): void {
+  useSystemStore.getState().setWorker(state, reason);
+}
+
+/** The run-list poll failed (reason code) or recovered (null). The last good list stays on screen. */
+export function onRunListState(reason: string | null): void {
+  useRunsStore.getState().setListError(reason);
 }

@@ -36,6 +36,13 @@ hashed. Nothing here can act outside this machine.
 5. `GET /runs/{id}/events` streams events as SSE. A reconnect resumes after `Last-Event-ID`.
    `GET /artifacts/{id}` re-checks the hash before serving and returns `409` if the file changed.
 
+**Is a worker running?** Only the worker moves a run out of `queued`, so with none started a run waits for ever.
+`GET /status` therefore carries `worker`: `running`, `absent` or `unknown`. It is a read-only look at the Postgres
+advisory lock the one worker holds (`RunStore.worker_lock_held`, a `pg_locks` query that never takes the lock, so a
+worker that is starting cannot lose it to the check), reused for 5 seconds so a polling GUI stays cheap. A check
+that fails (no database, an error) is `unknown`, never `absent`: "absent" tells the owner to start a worker, which
+is wrong advice when the truth is only "unsure". The desktop and web apps show a banner or chip from it.
+
 ## Sub-agents
 
 A skill can hand work to specialist skills (`ctx.spawn(skill_id, input)`). Each becomes a **child run** with its own

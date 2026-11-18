@@ -59,6 +59,9 @@ class InMemoryRunStore:
 
         return release
 
+    async def worker_lock_held(self) -> bool:
+        return self._worker_locked
+
     async def list_started(self) -> list[RunRecord]:
         return [r for r in self._runs.values() if r.status in STARTED]
 
