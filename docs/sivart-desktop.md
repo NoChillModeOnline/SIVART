@@ -218,7 +218,7 @@ fails, the last data stays on screen and is marked as possibly out of date.
 
 - **Adding a Microsoft account is done in the web app** (`<API address>/#/integrations`), because it needs your browser.
   The desktop shows that address as text with a Copy button; it is deliberately not a link, and the desktop has no
-  sign-in command, no opener plugin and no new capability. Rust still never spawns a process.
+  calendar sign-in command or general browser-opening capability.
 - **Demo accounts** (sample data, clearly badged) can be added here only when the API reports
   `demo_accounts_enabled` (`DEMO_CALENDAR_ENABLED=true`); the button is never guessed from a refused request.
 - **Sync now** sends a fresh idempotency key on every press. A provider rate limit pauses the button for the time
@@ -276,3 +276,11 @@ Not done:
   applied by reqwest at send time, so it is not visible without a mock server; that was not added.
 - The desktop only calls approve and deny; it has no "execute" call. Whether execute is needed was not examined.
 - Nothing was verified against a live API or in the running desktop window; no e2e was run.
+
+## Coding Agents terminal
+
+In the desktop app, open **Coding Agents** beside Terminal and Runs. Select Claude Code, Codex, or Gemini and
+click **Start** with an approved project selected. Gemini uses Google's Antigravity CLI (`agy`). Install the
+chosen CLI on PATH first. **Perplexity — web research** opens the official site in your browser. **Stop** ends
+the terminal session. Switching tabs keeps the session open. The clients use their own sign-in,
+permissions and usage limits. The desktop launch excludes inherited provider API keys for Anthropic, OpenAI, Google, and Perplexity.

@@ -1,8 +1,8 @@
 //! SIVART OS desktop shell. A thin client of the local SIVART API: every start, cancel and
-//! approval goes through the API's policy layer. This crate never spawns a process, runs a shell
-//! or writes project files.
+//! approval goes through the API's policy layer. The user can start a fixed coding client in a PTY.
 
 mod api;
+mod coding_agent;
 mod context;
 mod envfile;
 mod model;
@@ -303,6 +303,12 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .manage(coding_agent::CodingAgent::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                window.state::<coding_agent::CodingAgent>().stop();
+            }
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -343,6 +349,11 @@ pub fn run() {
             sync_calendar_account,
             remove_calendar_account,
             create_demo_account,
+            coding_agent::start_coding_agent,
+            coding_agent::write_coding_agent,
+            coding_agent::resize_coding_agent,
+            coding_agent::stop_coding_agent,
+            coding_agent::open_perplexity,
             api_base_url
         ])
         .run(tauri::generate_context!())
