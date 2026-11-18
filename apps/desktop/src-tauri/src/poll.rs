@@ -3,7 +3,8 @@
 
 use crate::api::Api;
 use crate::model::{
-    ApprovalsStateEvent, HealthEvent, McpServerStatusEvent, McpTool, PendingApproval, RunSummary, StateTransitionEvent, StdoutEvent,
+    ApprovalsStateEvent, HealthEvent, McpServerStatusEvent, McpTool, PendingApproval, RunListStateEvent,
+    RunSummary, StateTransitionEvent, StdoutEvent, WorkerStateEvent,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -14,10 +15,11 @@ use tauri::{AppHandle, Emitter};
 const MAX_LINE: usize = 2_000;
 
 /// Map an API run status onto a UI pipeline node. Skills do not report SPWA stages yet, so this is
-/// an approximation: queued ~ SCANNER, running/awaiting ~ WORKER, succeeded ~ AUDITOR done.
+/// an approximation: queued ~ SCANNER waiting, running/awaiting ~ WORKER, succeeded ~ AUDITOR done.
 pub fn map_status(status: &str) -> Option<(&'static str, &'static str)> {
     match status {
-        "queued" => Some(("SCANNER", "running")),
+        // Waiting, not working: only a worker moves a run out of `queued`.
+        "queued" => Some(("SCANNER", "queued")),
         "running" | "cancelling" => Some(("WORKER", "running")),
         "awaiting_approval" => Some(("WORKER", "blocked_for_approval")),
         "succeeded" => Some(("AUDITOR", "completed")),
@@ -86,8 +88,48 @@ pub fn spawn_all(app: AppHandle, api: Arc<Api>) -> Vec<tauri::async_runtime::Joi
     vec![
         tauri::async_runtime::spawn(poll_runs(app.clone(), api.clone())),
         tauri::async_runtime::spawn(poll_approvals(app.clone(), api.clone())),
+        tauri::async_runtime::spawn(poll_worker(app.clone(), api.clone())),
         tauri::async_runtime::spawn(poll_status(app, api)),
     ]
+}
+
+/// Whether a worker is running, from `GET /status`. Anything that is not a clear answer is
+/// `unknown` with a reason code: "absent" tells the owner to start a worker, so it is never a guess.
+pub fn worker_state(result: &Result<Value, String>) -> (&'static str, Option<String>) {
+    match result {
+        Ok(body) => match body.get("worker").and_then(Value::as_str) {
+            Some("running") => ("running", None),
+            Some("absent") => ("absent", None),
+            Some("unknown") => ("unknown", Some("worker_unknown".into())),
+            _ => ("unknown", Some("bad_response".into())),
+        },
+        Err(reason) => ("unknown", Some(reason.clone())),
+    }
+}
+
+/// Emits `worker://state` whenever the answer changes. Every 10 s is 6 requests a minute, far below
+/// the API's budget, and the API itself reuses its answer for a few seconds.
+async fn poll_worker(app: AppHandle, api: Arc<Api>) {
+    let mut last: Option<WorkerStateEvent> = None;
+    loop {
+        let (state, reason) = worker_state(&api.get_json("/status").await);
+        let event = WorkerStateEvent { state, reason };
+        if last.as_ref() != Some(&event) {
+            let _ = app.emit("worker://state", event.clone());
+            last = Some(event);
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
+/// The run list, or the reason code it could not be read. An error or a non-array answer must never
+/// look like "no runs".
+pub fn runs_result(result: &Result<Value, String>) -> Result<Vec<Value>, String> {
+    match result {
+        Ok(Value::Array(runs)) => Ok(runs.clone()),
+        Ok(_) => Err("bad_response".into()),
+        Err(reason) => Err(reason.clone()),
+    }
 }
 
 /// Read the fields an approver needs from one API approval. Anything malformed is skipped.
@@ -192,6 +234,7 @@ pub fn summary_from(run: &Value) -> Option<RunSummary> {
 async fn poll_runs(app: AppHandle, api: Arc<Api>) {
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut last_list: Vec<RunSummary> = Vec::new();
+    let mut last_reason: Option<Option<String>> = None;
     let mut streamed: HashSet<String> = HashSet::new();
     let mut streams = Streams(Vec::new());
     let mut first_poll = true;
@@ -212,7 +255,14 @@ async fn poll_runs(app: AppHandle, api: Arc<Api>) {
                 resume.clone(),
             )));
         }
-        if let Ok(Value::Array(runs)) = api.get_json("/runs?limit=20").await {
+        let fetched = runs_result(&api.get_json("/runs?limit=20").await);
+        let reason = fetched.as_ref().err().cloned();
+        if last_reason.as_ref() != Some(&reason) {
+            // Tell the UI when the poll starts or stops working. The last good list stays on screen.
+            let _ = app.emit("run://list-state", RunListStateEvent { reason: reason.clone() });
+            last_reason = Some(reason);
+        }
+        if let Ok(runs) = fetched {
             let list: Vec<RunSummary> = runs.iter().filter_map(summary_from).collect();
             if list != last_list {
                 let _ = app.emit("run://list", list.clone());
@@ -487,6 +537,73 @@ mod tests {
         assert_eq!(map_status("awaiting_approval"), Some(("WORKER", "blocked_for_approval")));
         assert_eq!(map_status("cancelled"), Some(("WORKER", "failed")));
         assert_eq!(map_status("mystery"), None);
+    }
+
+    #[test]
+    fn a_queued_run_is_waiting_not_running() {
+        // Only a worker moves a run out of `queued`. Showing it as "running" made the pipeline look
+        // stuck at Scanner for ever whenever no worker was started.
+        assert_eq!(map_status("queued"), Some(("SCANNER", "queued")));
+        assert_eq!(map_status("running"), Some(("WORKER", "running")));
+    }
+
+    #[test]
+    fn the_worker_state_comes_from_the_status_answer() {
+        let answer = |w: &str| Ok(json!({"provider": "p", "is_model": true, "reason": "r", "worker": w}));
+        assert_eq!(worker_state(&answer("running")), ("running", None));
+        assert_eq!(worker_state(&answer("absent")), ("absent", None));
+        assert_eq!(worker_state(&answer("unknown")), ("unknown", Some("worker_unknown".to_string())));
+    }
+
+    #[test]
+    fn a_status_that_cannot_be_read_is_never_reported_as_no_worker() {
+        // "absent" tells the owner to start a worker. A failed, forbidden or odd answer is only
+        // "unsure", so it must never become "absent".
+        let cases: Vec<Result<Value, String>> = vec![
+            Err("unreachable".into()),
+            Err("unauthorized".into()),
+            Err("server_error".into()),
+            Err("rate_limited".into()),
+            Ok(json!({"detail": "store_unavailable"})), // an error body is not a status
+            Ok(json!([])),
+            Ok(Value::Null),
+            Ok(json!({"provider": "p"})), // an older API with no `worker` field
+            Ok(json!({"worker": "banana"})),
+            Ok(json!({"worker": 1})),
+            Ok(json!({"worker": null})),
+        ];
+        for case in cases {
+            let (state, reason) = worker_state(&case);
+            assert_eq!(state, "unknown", "{case:?}");
+            assert!(reason.is_some(), "{case:?} carries a reason code");
+        }
+    }
+
+    #[test]
+    fn a_failed_status_passes_its_reason_code_on_and_a_odd_body_is_bad_response() {
+        assert_eq!(
+            worker_state(&Err("unauthorized".to_string())),
+            ("unknown", Some("unauthorized".to_string()))
+        );
+        assert_eq!(
+            worker_state(&Ok(json!({"worker": "banana"}))),
+            ("unknown", Some("bad_response".to_string()))
+        );
+    }
+
+    #[test]
+    fn the_run_list_is_an_array_or_a_reason_never_silently_empty() {
+        let list = json!([{"id": "a", "status": "queued"}]);
+        assert_eq!(runs_result(&Ok(list)).map(|r| r.len()), Ok(1));
+        assert_eq!(runs_result(&Ok(json!([]))).map(|r| r.len()), Ok(0)); // empty is a real answer
+
+        // None of these may look like "no runs".
+        assert_eq!(runs_result(&Ok(json!({"detail": "rate limit exceeded"}))), Err("bad_response".into()));
+        assert_eq!(runs_result(&Ok(json!("nope"))), Err("bad_response".into()));
+        assert_eq!(runs_result(&Ok(Value::Null)), Err("bad_response".into()));
+        assert_eq!(runs_result(&Err("rate_limited".into())), Err("rate_limited".into()));
+        assert_eq!(runs_result(&Err("unauthorized".into())), Err("unauthorized".into()));
+        assert_eq!(runs_result(&Err("unreachable".into())), Err("unreachable".into()));
     }
 
     #[test]

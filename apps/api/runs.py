@@ -22,11 +22,12 @@ from apps.api.session import small_int
 from packages.core.clock import utc_now
 from packages.runs.models import TERMINAL, ArtifactRecord, RunEvent, RunRecord, RunStore
 from packages.runs.service import InvalidRunInputError, RunService, UnknownSkillError
-from packages.runtime.router import Selection
+from packages.runtime.router import Selection, WorkerState, cache_worker_probe
 from packages.skills.paths import PathDeniedError, resolve_within
 from packages.skills.registry import SkillRegistry
 
 DEFAULT_LIMIT = 50
+WORKER_PROBE_SECONDS = 5.0  # how long a worker-running answer is reused
 MAX_LIMIT = 100
 HEARTBEAT_SECONDS = 15.0
 
@@ -59,6 +60,7 @@ class ProviderStatus(BaseModel):
     provider: str
     is_model: bool
     reason: str
+    worker: WorkerState  # only a worker moves a run out of `queued`; "unknown" when it cannot tell
 
 
 def _frame(event: RunEvent) -> str:
@@ -83,8 +85,12 @@ def build_runs_router(
     repo_roots: Sequence[Path] = (),
     clock: Callable[[], datetime] = utc_now,
     poll_seconds: float = 0.5,
+    worker_state: Callable[[], Awaitable[WorkerState]] | None = None,
 ) -> APIRouter:
     guard = access.guard(Budget.RUN)
+    state_of_worker = worker_state or cache_worker_probe(
+        store.worker_lock_held, ttl_seconds=WORKER_PROBE_SECONDS
+    )
     router = APIRouter(tags=["runs"], dependencies=[Depends(guard)])
 
     async def require_run(run_id: UUID) -> RunRecord:
@@ -121,10 +127,15 @@ def build_runs_router(
     @router.get("/status")
     async def provider_status() -> ProviderStatus:
         selection = await select_provider()
+        try:
+            worker = await state_of_worker()
+        except Exception:  # an injected check that raises: say "unknown", never fail the status
+            worker = "unknown"
         return ProviderStatus(
             provider=selection.provider.name,
             is_model=selection.provider.is_model,
             reason=selection.reason,
+            worker=worker,
         )
 
     @router.post("/runs", status_code=202)

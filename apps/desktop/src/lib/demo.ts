@@ -1,4 +1,4 @@
-import { onMcpStatus, onRunList, onStateTransition, onStdout } from "./events";
+import { onMcpStatus, onRunList, onStateTransition, onStdout, onWorkerState } from "./events";
 import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
@@ -65,13 +65,26 @@ export function startDemo(): () => void {
     id, skill_id: "project-status", status, error_type: error, input: { root: "/workspace/demo" },
     created_at: at(), started_at: at(), finished_at: status === "running" ? null : at(),
   });
+  // A run that starts with no worker running (the banner shows, the pipeline says "queued"), then a
+  // worker appears and the run goes on. This is what an owner sees when they forget to start one.
   onRunList([]);
-  timers.push(window.setTimeout(() => onRunList([run("demo-ok-0001", "succeeded", null)]), 2500));
+  onWorkerState("absent", null);
+  timers.push(window.setTimeout(() => onRunList([run("demo-run", "queued", null)]), 500));
   timers.push(
     window.setTimeout(
-      () => onRunList([run("demo-bad-0002", "failed", "path_denied"), run("demo-ok-0001", "succeeded", null)]),
-      4000,
+      () => onRunList([run("demo-run", "queued", null), run("demo-ok-0001", "succeeded", null)]),
+      2500,
     ),
+  );
+  timers.push(
+    window.setTimeout(() => {
+      onWorkerState("running", null);
+      onRunList([
+        run("demo-run", "running", null),
+        run("demo-bad-0002", "failed", "path_denied"),
+        run("demo-ok-0001", "succeeded", null),
+      ]);
+    }, 4000),
   );
 
   let i = 0;
@@ -94,7 +107,7 @@ export function startDemo(): () => void {
       });
     }
   };
-  timers.push(window.setTimeout(step, 500));
+  timers.push(window.setTimeout(step, 4000)); // when the worker starts, not before
   return () => {
     timers.forEach((t) => window.clearTimeout(t));
     window.clearInterval(statsTimer);

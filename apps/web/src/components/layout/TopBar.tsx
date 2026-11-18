@@ -5,6 +5,7 @@ import { routingText } from "../../lib/reasons";
 import { usePoll } from "../../lib/usePoll";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { WorkerChip } from "../WorkerStatus";
 
 interface Props {
   collapsed: boolean;
@@ -96,6 +97,7 @@ export function TopBar({
       </Button>
       <div className="ml-auto flex flex-wrap items-center gap-3">
         <ProviderChip />
+        <WorkerChip />
         <EmergencyStop />
         <Button
           variant="ghost"

@@ -22,8 +22,22 @@ from packages.runs.models import (
     RunStatus,
 )
 
-_TRY_LOCK = "SELECT pg_try_advisory_lock(hashtext('sivart-worker'))"
-_UNLOCK = "SELECT pg_advisory_unlock(hashtext('sivart-worker'))"
+# The one-worker lock's key, written once. A key is a bigint that Postgres shows in `pg_locks` as
+# two 32-bit halves (classid is the high half, objid the low half, objsubid 1 for a bigint key).
+_WORKER_KEY = "hashtext('sivart-worker')"
+_TRY_LOCK = f"SELECT pg_try_advisory_lock({_WORKER_KEY})"
+_UNLOCK = f"SELECT pg_advisory_unlock({_WORKER_KEY})"
+# Read-only: it looks at the lock table and never takes the lock, so a worker that is starting
+# cannot lose the lock to this check (a try-lock then unlock probe could make it exit).
+_LOCK_HELD = f"""
+SELECT EXISTS (
+    SELECT 1 FROM pg_locks
+    WHERE locktype = 'advisory' AND granted AND objsubid = 1
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND classid::bigint = (({_WORKER_KEY}::bigint >> 32) & 4294967295)
+      AND objid::bigint = ({_WORKER_KEY}::bigint & 4294967295)
+)
+"""  # noqa: S608 - a constant, no input
 
 
 def _cancel_values(target: RunStatus, now: datetime) -> dict[str, Any]:
@@ -90,6 +104,10 @@ class SqlRunStore:
                 await connection.close()
 
         return release
+
+    async def worker_lock_held(self) -> bool:
+        async with self._engine.connect() as connection:
+            return bool((await connection.execute(text(_LOCK_HELD))).scalar_one())
 
     async def list_started(self) -> list[RunRecord]:
         statement = select(runs_table).where(runs_table.c.status.in_(STARTED))

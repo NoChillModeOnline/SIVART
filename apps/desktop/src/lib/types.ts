@@ -11,7 +11,33 @@ export const AUTONOMY_LABEL: Record<Autonomy, string> = {
 export type Stage = "SCANNER" | "PLANNER" | "WORKER" | "AUDITOR";
 export const STAGES: readonly Stage[] = ["SCANNER", "PLANNER", "WORKER", "AUDITOR"];
 
-export type NodeStatus = "idle" | "running" | "blocked_for_approval" | "completed" | "failed";
+/**
+ * `queued` is a run waiting for a worker (nothing is running yet). `not_reported` is a stage the run
+ * status cannot tell us about (skills do not report planning), shown honestly instead of invented.
+ */
+export type NodeStatus =
+  | "idle"
+  | "queued"
+  | "running"
+  | "blocked_for_approval"
+  | "completed"
+  | "failed"
+  | "not_reported";
+
+/** Whether a worker process is running. `unknown` means the API could not say, never "absent". */
+export type WorkerState = "running" | "absent" | "unknown";
+
+/** `GET /status` as the desktop reads it through Rust: the worker check and why it may be unknown. */
+export interface WorkerStateEvent {
+  state: WorkerState;
+  /** Reason code when `unknown`; never a body. */
+  reason: string | null;
+}
+
+/** Whether the run-list poll is working. `reason` null = fine; the last good list stays on screen. */
+export interface RunListStateEvent {
+  reason: string | null;
+}
 
 export type RiskGrade = "low" | "medium" | "critical";
 

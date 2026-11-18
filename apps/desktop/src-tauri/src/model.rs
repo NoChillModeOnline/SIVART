@@ -88,6 +88,21 @@ pub struct ApprovalsStateEvent {
     pub reason: Option<String>,
 }
 
+/// Whether a worker is running (only a worker moves a run out of `queued`). `state` is `running`,
+/// `absent` or `unknown`; `reason` is a reason code (never a body) and is set only for `unknown`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct WorkerStateEvent {
+    pub state: &'static str,
+    pub reason: Option<String>,
+}
+
+/// Whether the run-list poll works. `reason` is a reason code only; null = fine. The last good list
+/// is kept, so a failure shows as "not refreshed", never as "no runs".
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct RunListStateEvent {
+    pub reason: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct HealthEvent {
     pub state: &'static str,

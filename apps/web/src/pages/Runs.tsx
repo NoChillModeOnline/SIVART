@@ -9,6 +9,7 @@ import { useFocus } from "../state/focus";
 import { StatusBadge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardTitle, Notice } from "../components/ui/card";
+import { WorkerNotice } from "../components/WorkerStatus";
 
 function usageText(run: Run): string {
   const usage = run.usage;
@@ -143,6 +144,7 @@ export function Runs() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold">Runs</h1>
+      {(runs.data ?? []).some((run) => run.status === "queued") && <WorkerNotice />}
       <div className="grid gap-4 xl:grid-cols-[minmax(16rem,22rem)_1fr]">
         <div>
           {runs.loading ? (

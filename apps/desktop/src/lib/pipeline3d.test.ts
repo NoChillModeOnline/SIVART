@@ -21,7 +21,7 @@ describe("stagePositions", () => {
 });
 
 describe("statusLook", () => {
-  const all: NodeStatus[] = ["idle", "running", "blocked_for_approval", "completed", "failed"];
+  const all: NodeStatus[] = ["idle", "queued", "running", "blocked_for_approval", "completed", "failed", "not_reported"];
 
   it("has a look for every status, with sane ranges", () => {
     for (const s of all) {
@@ -39,6 +39,14 @@ describe("statusLook", () => {
     expect(statusLook("failed").tone).toBe("fault");
     expect(statusLook("blocked_for_approval").tone).toBe("planner");
     expect(statusLook("running").tone).toBe("stage");
+  });
+
+  it("makes a queued stage dimmer than a running one and a not-reported one as dim as idle", () => {
+    // Waiting for a worker must never look like work, and a stage nobody reports must never look done.
+    expect(statusLook("queued").emissive).toBeLessThan(statusLook("completed").emissive);
+    expect(statusLook("queued").emissive).toBeGreaterThan(statusLook("idle").emissive);
+    expect(statusLook("not_reported").emissive).toBeLessThanOrEqual(statusLook("idle").emissive);
+    expect(statusLook("not_reported").pulseHz).toBe(0);
   });
 
   it("pulses only the states that are live", () => {
@@ -62,7 +70,7 @@ describe("pulseScale", () => {
 describe("edges and packets", () => {
   it("data flows only out of a running stage", () => {
     expect(edgeActive("running")).toBe(true);
-    for (const s of ["idle", "completed", "failed", "blocked_for_approval"] as const) expect(edgeActive(s)).toBe(false);
+    for (const s of ["idle", "queued", "not_reported", "completed", "failed", "blocked_for_approval"] as const) expect(edgeActive(s)).toBe(false);
   });
 
   it("spaces packets evenly around the loop and wraps", () => {

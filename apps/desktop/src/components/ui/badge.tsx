@@ -16,6 +16,8 @@ export function Badge({ className, ...props }: HTMLAttributes<HTMLSpanElement>) 
 
 const STATUS_STYLE: Record<NodeStatus, string> = {
   idle: "text-zinc-400",
+  queued: "text-zinc-300 border-zinc-500/60",
+  not_reported: "text-zinc-500",
   running: "text-worker border-worker/50",
   blocked_for_approval: "text-planner border-planner/50",
   completed: "text-auditor border-auditor/50",

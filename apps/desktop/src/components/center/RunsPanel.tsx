@@ -9,6 +9,7 @@ import { useRunsStore } from "../../store/useRunsStore";
 import { useToastStore } from "../../store/useToastStore";
 import { speakNatural, speechSupported, stopSpeaking, useVoiceStore } from "../../lib/speech";
 import { Button } from "../ui/button";
+import { WorkerBanner } from "../WorkerBanner";
 
 const STATUS_TONE: Record<string, string> = {
   succeeded: "text-auditor",
@@ -33,6 +34,7 @@ export function RunsPanel() {
   const selectedId = useRunsStore((s) => s.selectedId);
   const select = useRunsStore((s) => s.select);
   const markSeen = useRunsStore((s) => s.markFailuresSeen);
+  const listError = useRunsStore((s) => s.listError);
   const push = useToastStore((s) => s.push);
   const [report, setReport] = useState<RunReport | null>(null);
   const [reportError, setReportError] = useState(false);
@@ -74,14 +76,32 @@ export function RunsPanel() {
     }
   };
 
+  // A failed refresh keeps the last list on screen and says so; it is never shown as "no runs".
+  const notice =
+    listError === null ? null : runs.length === 0 ? (
+      <p role="status" className="px-3 py-1.5 text-xs text-fault">
+        Could not load the runs: {reasonText(listError)}. It retries by itself.
+      </p>
+    ) : (
+      <p role="status" className="border-b border-line px-3 py-1 text-[11px] text-planner">
+        Run list not refreshed: {reasonText(listError)}. Showing the last list.
+      </p>
+    );
+
   if (runs.length === 0) {
     return (
-      <EmptyState icon={ListChecks}>No runs yet. Use Run in the top bar to start one.</EmptyState>
+      <div className="flex h-full flex-col">
+        <WorkerBanner />
+        {notice ?? <EmptyState icon={ListChecks}>No runs yet. Use Run in the top bar to start one.</EmptyState>}
+      </div>
     );
   }
 
   return (
-    <div className="grid h-full grid-cols-[minmax(16rem,2fr)_3fr]">
+    <div className="flex h-full flex-col">
+      <WorkerBanner />
+      {notice}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(16rem,2fr)_3fr]">
       <ul className="overflow-auto border-r border-line" aria-label="Runs">
         {runs.map((r) => (
           <li key={r.id}>
@@ -143,6 +163,7 @@ export function RunsPanel() {
             )}
           </>
         )}
+      </div>
       </div>
     </div>
   );

@@ -54,7 +54,11 @@ uv run python -m apps.worker.main --serve
 1. Open the Runs page (`/#/runs`) or `GET /runs`. A run `running` with no live worker is an orphan.
 2. Start the worker once. Startup recovery marks it `failed` / `worker_restarted`. Do not edit rows by hand; the
    app role cannot, and the owner role bypasses safety triggers.
-3. A run stuck `queued`: no worker is running. Start one.
+3. A run stuck `queued`: no worker is running. Start one (`uv run python -m apps.worker.main --serve`). The desktop
+   banner ("No worker running: runs will wait"), the web top bar chip ("Worker: not running") and `GET /status`
+   (`worker: absent`) say the same. If they say `unknown`, the API could not check (database down?): see "Docker or
+   Postgres down". The DAG pane in the desktop is derived from the newest or selected run's status, so a queued
+   run shows Scanner as waiting, not as running.
 4. A run that will not stop: `POST /runs/<id>/cancel`; to stop everything, `POST /runs/stop-all`
    (`apps/api/runs.py:156,165`). A `git` command already started may finish (20 s limit).
 5. Re-run by starting a new run. Do not reuse the failed one.

@@ -15,6 +15,7 @@ import { onApprovalsPending, onStateTransition } from "./events";
 import { ipc } from "./ipc";
 import { runningCount, useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
+import { useRunsStore } from "../store/useRunsStore";
 import { initialEdges, initialNodes, usePipelineStore } from "../store/usePipelineStore";
 import { drainChunks, pushChunk, resetTerminalQueue } from "../store/useTerminalStore";
 
@@ -28,6 +29,7 @@ vi.mock("./monaco", () => ({}));
 beforeEach(() => {
   useAgentStore.setState(useAgentStore.getInitialState(), true);
   usePipelineStore.setState({ nodes: initialNodes(), edges: initialEdges() });
+  useRunsStore.setState({ runs: [], selectedId: null, unseenFailed: [], loaded: false, listError: null });
   useApprovalStore.setState({ queue: [], unavailable: null });
   resetTerminalQueue();
 });
@@ -200,31 +202,57 @@ describe("checkpoints", () => {
 });
 
 describe("state transitions", () => {
-  it("completes earlier stages and flows data out of the running node", () => {
+  it("track the stage and the run, and leave the pipeline's colours to the run list", () => {
     onStateTransition({ run_id: "r", stage: "WORKER", status: "running", at: "" });
-    const { nodes, edges } = usePipelineStore.getState();
-    expect(nodes.find((n) => n.id === "scanner")?.data.status).toBe("completed");
-    expect(nodes.find((n) => n.id === "worker")?.data.status).toBe("running");
-    expect(edges.find((e) => e.source === "worker")?.data?.flowing).toBe(true);
-    expect(edges.find((e) => e.source === "scanner")?.data?.flowing).toBe(false);
+
     expect(useAgentStore.getState().stage).toBe("WORKER");
+    expect(useAgentStore.getState().subAgents["r"]).toMatchObject({ status: "running" });
+    // The old behaviour painted stages from each event, so colour built up across runs. Now only
+    // the run list draws them (see stages.test.ts), so an event alone changes none of them.
+    const statuses = usePipelineStore.getState().nodes.map((n) => n.data.status);
+    expect(statuses).toEqual(["idle", "idle", "idle", "idle"]);
   });
 });
 
 describe("failed runs on the DAG", () => {
-  it("shows the failure reason on the node, finishes earlier stages and tracks the run", () => {
-    onStateTransition({ run_id: "r9", skill_id: "project-status", detail: "TimeoutError", stage: "WORKER", status: "failed", at: "" });
+  const failed = {
+    id: "r9", skill_id: "project-status", status: "failed", error_type: "TimeoutError", input: {},
+    created_at: "", started_at: null, finished_at: null,
+  };
+
+  it("shows the failure reason on the node and finishes the earlier stages, from the run list", () => {
+    useRunsStore.getState().setRuns([failed]);
+
     const nodes = usePipelineStore.getState().nodes;
     expect(nodes.find((n) => n.id === "scanner")?.data.status).toBe("completed");
     expect(nodes.find((n) => n.id === "worker")?.data.status).toBe("failed");
     expect(nodes.find((n) => n.id === "worker")?.data.note).toBe("TimeoutError");
+  });
+
+  it("tracks the failed run as a sub-agent card", () => {
+    onStateTransition({ run_id: "r9", skill_id: "project-status", detail: "TimeoutError", stage: "WORKER", status: "failed", at: "" });
+
     expect(useAgentStore.getState().subAgents["r9"]).toMatchObject({ task: "project-status", status: "failed" });
   });
 
-  it("clears the note when the node recovers", () => {
-    onStateTransition({ run_id: "r", stage: "WORKER", status: "failed", detail: "X", at: "" });
-    onStateTransition({ run_id: "r", stage: "WORKER", status: "running", at: "" });
+  it("clears the note when the next run is shown", () => {
+    useRunsStore.getState().setRuns([failed]);
+    useRunsStore.getState().setRuns([{ ...failed, id: "next", status: "running", error_type: null }, failed]);
+
     expect(usePipelineStore.getState().nodes.find((n) => n.id === "worker")?.data.note).toBeNull();
+  });
+
+  it("do not turn a run that is only waiting for a worker into a running sub-agent or worker thread", () => {
+    onStateTransition({ run_id: "waiting", skill_id: "project-status", stage: "SCANNER", status: "queued", at: "" });
+
+    expect(useAgentStore.getState().subAgents["waiting"]).toBeUndefined();
+    expect(runningCount(useAgentStore.getState())).toBe(0);
+    const worker = usePipelineStore.getState().nodes.find((n) => n.id === "worker");
+    expect(worker?.type === "worker" && worker.data.threads).toEqual([]);
+
+    // Once a worker takes it, it is tracked like any other run.
+    onStateTransition({ run_id: "waiting", skill_id: "project-status", stage: "WORKER", status: "running", at: "" });
+    expect(useAgentStore.getState().subAgents["waiting"]).toMatchObject({ status: "running" });
   });
 
   it("lists running runs as worker threads", () => {

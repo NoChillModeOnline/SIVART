@@ -9,6 +9,9 @@ const REASONS: Record<string, string> = {
   unauthorized: "the session is not accepted",
   unreachable: "the API is not answering",
   bad_response: "the API sent something unexpected",
+  rate_limited: "too many requests; it retries by itself",
+  server_error: "the API reported an error",
+  worker_unknown: "the API could not tell",
 };
 
 export function reasonText(code: string | null): string {

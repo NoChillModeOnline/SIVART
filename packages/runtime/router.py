@@ -1,12 +1,20 @@
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
+import structlog
 
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.ollama import OllamaProvider
 from packages.runtime.provider import ModelProvider
+
+log = structlog.get_logger(__name__)
+
+# Whether a worker is running. "unknown" means the check itself failed, and it is never "absent":
+# "absent" tells the owner to start a worker, which is wrong advice when the truth is only "unsure".
+WorkerState = Literal["running", "absent", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -61,3 +69,32 @@ def cache_selection(
         return selection
 
     return select_cached
+
+
+def cache_worker_probe(
+    held: Callable[[], Awaitable[bool]],
+    *,
+    ttl_seconds: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[], Awaitable[WorkerState]]:
+    """Whether a worker is running, reusing an answer for `ttl_seconds` so a polling GUI is cheap.
+
+    `held` reports whether the one-worker lock is taken. A check that raises is `unknown` (the
+    exception type is logged, never its message) and is not cached, so the next call asks again.
+    """
+    cached: tuple[float, WorkerState] | None = None
+
+    async def state() -> WorkerState:
+        nonlocal cached
+        now = clock()
+        if cached is not None and now - cached[0] < ttl_seconds:
+            return cached[1]
+        try:
+            answer: WorkerState = "running" if await held() else "absent"
+        except Exception as error:
+            log.warning("worker.probe_failed", error_type=type(error).__name__)
+            return "unknown"
+        cached = (now, answer)
+        return answer
+
+    return state
