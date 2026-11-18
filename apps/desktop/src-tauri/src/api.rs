@@ -42,6 +42,75 @@ pub fn status_reason(status: u16) -> String {
     }
 }
 
+/// Reason codes the API's calendar and sign-in routes put in an error body as `{"detail": "<code>"}`.
+/// Only these exact strings ever pass through; nothing else from a body is read or forwarded.
+pub const DETAIL_CODES: &[&str] = &[
+    "store_unavailable",
+    "unknown_account",
+    "unknown_calendar",
+    "outlook_not_configured",
+    "sign_in_unavailable",
+    "sign_in_start_failed",
+    "sign_out_failed",
+    "sync_in_progress",
+    "sync_inconclusive",
+    "account_not_syncable",
+    "provider_unavailable",
+    "idempotency_key_conflict",
+    "demo_accounts_disabled",
+    "invalid_window",
+];
+
+/// The most of an error body that is read. A longer body is cut, fails to parse and is ignored.
+pub const MAX_ERROR_BODY: usize = 512;
+
+/// Statuses whose body may carry a listed code. A 401 never does: it always means "sign in again".
+fn status_carries_code(status: u16) -> bool {
+    matches!(status, 403 | 404 | 409 | 422 | 503)
+}
+
+/// The reason for a failed request: a listed server code on a status that carries one, else the
+/// status alone. Free text in a body is never forwarded.
+pub fn reason_for(status: u16, body: &[u8]) -> String {
+    if status_carries_code(status) {
+        let code = serde_json::from_slice::<Value>(body)
+            .ok()
+            .and_then(|v| v.get("detail").and_then(Value::as_str).map(str::to_string))
+            .filter(|d| DETAIL_CODES.contains(&d.as_str()));
+        if let Some(code) = code {
+            return code;
+        }
+    }
+    status_reason(status)
+}
+
+/// The longest label the API accepts (`MAX_LABEL_LENGTH`).
+pub const MAX_LABEL_LENGTH: usize = 80;
+/// The longest idempotency key the API accepts.
+pub const MAX_KEY_LENGTH: usize = 128;
+
+fn printable(text: &str) -> bool {
+    text.chars().all(|c| !c.is_control())
+}
+
+/// A label for a demo account: trimmed, printable, 1 to `MAX_LABEL_LENGTH` characters.
+pub fn demo_label(raw: &str) -> Result<String, String> {
+    let label = raw.trim();
+    if label.is_empty() || label.chars().count() > MAX_LABEL_LENGTH || !printable(label) {
+        return Err("invalid_input".into());
+    }
+    Ok(label.to_string())
+}
+
+/// An idempotency key: trimmed, printable, 1 to `MAX_KEY_LENGTH` characters.
+pub fn sync_key(raw: &str) -> Result<String, String> {
+    let key = raw.trim();
+    if key.is_empty() || key.chars().count() > MAX_KEY_LENGTH || !printable(key) {
+        return Err("invalid_input".into());
+    }
+    Ok(key.to_string())
+}
+
 /// The largest recording sent for transcription; the API enforces the same cap.
 pub const MAX_AUDIO_BYTES: usize = 2_000_000;
 
@@ -104,10 +173,26 @@ impl Api {
         };
         let resp = rb.send().await.map_err(|_| "unreachable".to_string())?;
         if resp.status().is_success() {
-            Ok(resp)
-        } else {
-            Err(status_reason(resp.status().as_u16()))
+            return Ok(resp);
         }
+        let status = resp.status().as_u16();
+        Err(reason_for(status, &Self::error_body(resp, status).await))
+    }
+
+    /// At most `MAX_ERROR_BODY` bytes of an error body, and only for statuses that can carry a code.
+    async fn error_body(mut resp: Response, status: u16) -> Vec<u8> {
+        let mut buf: Vec<u8> = Vec::new();
+        if !status_carries_code(status) {
+            return buf;
+        }
+        while let Ok(Some(chunk)) = resp.chunk().await {
+            buf.extend_from_slice(&chunk);
+            if buf.len() >= MAX_ERROR_BODY {
+                buf.truncate(MAX_ERROR_BODY);
+                break;
+            }
+        }
+        buf
     }
 
     const SHORT: Option<Duration> = Some(Duration::from_secs(10));
@@ -143,6 +228,74 @@ impl Api {
             }
         }
         Ok((String::from_utf8_lossy(&buf).into_owned(), false))
+    }
+
+    /// One call to the API with an optional JSON body; the answer must be a JSON document.
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+        let mut rb = self.req(method, path);
+        if let Some(b) = body {
+            rb = rb.json(&b);
+        }
+        let resp = Self::send(rb, Self::SHORT).await?;
+        resp.json().await.map_err(|_| "bad_response".to_string())
+    }
+
+    /// The API's base address, for showing the owner where to open the web app.
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    pub async fn integrations_status(&self) -> Result<Value, String> {
+        self.get_json("/integrations/outlook").await
+    }
+
+    pub async fn calendar_accounts(&self) -> Result<Value, String> {
+        self.get_json("/integrations/calendar/accounts").await
+    }
+
+    pub async fn calendar_list(&self, account_id: &str) -> Result<Value, String> {
+        if !is_id(account_id) {
+            return Err("invalid_id".into());
+        }
+        self.get_json(&format!("/integrations/calendar/accounts/{account_id}/calendars")).await
+    }
+
+    pub async fn set_calendar_enabled(
+        &self,
+        account_id: &str,
+        calendar_id: &str,
+        enabled: bool,
+    ) -> Result<Value, String> {
+        if !is_id(account_id) || !is_id(calendar_id) {
+            return Err("invalid_id".into());
+        }
+        let path = format!("/integrations/calendar/accounts/{account_id}/calendars/{calendar_id}");
+        self.call(Method::PATCH, &path, Some(json!({ "enabled": enabled }))).await
+    }
+
+    /// Ask the API to sync one account. The key is the caller's, one per button press.
+    pub async fn sync_account(&self, account_id: &str, key: &str) -> Result<Value, String> {
+        if !is_id(account_id) {
+            return Err("invalid_id".into());
+        }
+        let key = sync_key(key)?;
+        let path = format!("/integrations/calendar/accounts/{account_id}/sync");
+        self.call(Method::POST, &path, Some(json!({ "idempotency_key": key }))).await
+    }
+
+    pub async fn remove_account(&self, account_id: &str) -> Result<Value, String> {
+        if !is_id(account_id) {
+            return Err("invalid_id".into());
+        }
+        let path = format!("/integrations/calendar/accounts/{account_id}");
+        self.call(Method::DELETE, &path, None).await
+    }
+
+    pub async fn create_demo_account(&self, label: &str, key: &str) -> Result<Value, String> {
+        let label = demo_label(label)?;
+        let key = sync_key(key)?;
+        let body = json!({ "label": label, "idempotency_key": key });
+        self.call(Method::POST, "/integrations/calendar/demo-accounts", Some(body)).await
     }
 
     pub async fn create_run(&self, skill_id: &str, input: &Value) -> Result<Value, String> {
@@ -333,5 +486,159 @@ mod tests {
         assert_eq!(status_reason(401), "unauthorized");
         assert_eq!(status_reason(429), "rate_limited");
         assert_eq!(status_reason(500), "http_500");
+    }
+
+    // --- reason_for: a server `detail` passes only from a fixed list, only on some statuses ---
+
+    fn body(detail: &str) -> Vec<u8> {
+        format!(r#"{{"detail":"{detail}"}}"#).into_bytes()
+    }
+
+    #[test]
+    fn a_listed_code_passes_on_the_statuses_that_carry_one() {
+        for status in [403u16, 404, 409, 422, 503] {
+            assert_eq!(reason_for(status, &body("sync_in_progress")), "sync_in_progress", "{status}");
+        }
+        for code in DETAIL_CODES {
+            assert_eq!(reason_for(409, &body(code)), *code);
+        }
+    }
+
+    #[test]
+    fn free_text_never_becomes_a_reason() {
+        for text in ["rate limit exceeded", "boom: Traceback", "x\r\ny", "", "Sync_In_Progress", "sync_in_progress "] {
+            assert_eq!(reason_for(409, &body(text)), "http_409", "{text:?}");
+        }
+        assert_eq!(reason_for(404, &body("who_knows")), "not_found"); // code-shaped but unlisted
+        assert_eq!(reason_for(503, &body("something_else")), "http_503");
+        assert_eq!(reason_for(422, &body("nope")), "invalid_input");
+    }
+
+    #[test]
+    fn a_prefix_or_extension_of_a_listed_code_does_not_match() {
+        for text in ["sync_in_progress_now", "sync_in", "unknown_account2", "xunknown_account"] {
+            assert_eq!(reason_for(404, &body(text)), "not_found", "{text}");
+        }
+    }
+
+    #[test]
+    fn a_401_is_always_unauthorized_whatever_the_body_says() {
+        for code in DETAIL_CODES {
+            assert_eq!(reason_for(401, &body(code)), "unauthorized");
+        }
+    }
+
+    #[test]
+    fn statuses_that_carry_no_code_ignore_the_body() {
+        for status in [200u16, 400, 429, 500, 502] {
+            assert_eq!(reason_for(status, &body("sync_in_progress")), status_reason(status));
+        }
+        assert_eq!(reason_for(429, &body("rate limit exceeded")), "rate_limited");
+    }
+
+    #[test]
+    fn odd_bodies_fall_back_to_the_status() {
+        let huge = format!(r#"{{"detail":"sync_in_progress","pad":"{}"}}"#, "a".repeat(2000));
+        let cut = &huge.as_bytes()[..MAX_ERROR_BODY]; // what send() reads: truncated, not valid JSON
+        for odd in [&b""[..], b"not json", b"[]", b"null", b"{}", br#"{"detail":["sync_in_progress"]}"#, br#"{"detail":{"x":1}}"#, br#"{"detail":null}"#, cut] {
+            assert_eq!(reason_for(409, odd), "http_409", "{:?}", String::from_utf8_lossy(odd));
+        }
+    }
+
+    #[test]
+    fn the_allowlist_holds_only_code_shaped_names() {
+        for code in DETAIL_CODES {
+            assert!(!code.is_empty() && code.len() <= 40, "{code}");
+            assert!(code.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{code}");
+        }
+    }
+
+    // --- inputs are checked before any request ---
+
+    #[test]
+    fn labels_are_trimmed_printable_and_short() {
+        assert_eq!(demo_label("  Work  ").as_deref(), Ok("Work"));
+        assert_eq!(demo_label(&"a".repeat(MAX_LABEL_LENGTH)).map(|l| l.len()), Ok(MAX_LABEL_LENGTH));
+        for bad in ["", "   ", "a\nb", "a\tb", "\u{7}", &"a".repeat(MAX_LABEL_LENGTH + 1)] {
+            assert_eq!(demo_label(bad), Err("invalid_input".to_string()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn idempotency_keys_are_one_to_128_printable_characters() {
+        assert!(sync_key("3f2a9c1e-0000-4000-8000-123456789abc").is_ok());
+        assert!(sync_key(&"k".repeat(128)).is_ok());
+        for bad in ["", "   ", "a\nb", &"k".repeat(129)] {
+            assert_eq!(sync_key(bad), Err("invalid_input".to_string()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn bad_calendar_inputs_are_refused_before_any_request() {
+        let api = Api::new("http://127.0.0.1:9").unwrap(); // a sent request would say "unreachable"
+        let run = |f: std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + '_>>| tauri::async_runtime::block_on(f);
+        let bad = "../x";
+        assert_eq!(run(Box::pin(api.calendar_list(bad))), Err("invalid_id".to_string()));
+        assert_eq!(run(Box::pin(api.set_calendar_enabled(bad, "3f2a", true))), Err("invalid_id".to_string()));
+        assert_eq!(run(Box::pin(api.set_calendar_enabled("3f2a", bad, true))), Err("invalid_id".to_string()));
+        assert_eq!(run(Box::pin(api.sync_account(bad, "key"))), Err("invalid_id".to_string()));
+        assert_eq!(run(Box::pin(api.sync_account("3f2a", ""))), Err("invalid_input".to_string()));
+        assert_eq!(run(Box::pin(api.remove_account(bad))), Err("invalid_id".to_string()));
+        assert_eq!(run(Box::pin(api.create_demo_account("", "key"))), Err("invalid_input".to_string()));
+        assert_eq!(run(Box::pin(api.create_demo_account("Work", " "))), Err("invalid_input".to_string()));
+        // valid input does reach the network
+        assert_eq!(run(Box::pin(api.sync_account("3f2a", "key"))), Err("unreachable".to_string()));
+    }
+
+    #[test]
+    fn changes_carry_csrf_and_never_the_bearer() {
+        let api = Api::new("http://127.0.0.1:9").unwrap();
+        for (method, path) in [(Method::POST, "/integrations/calendar/accounts/3f2a/sync"), (Method::PATCH, "/x"), (Method::DELETE, "/y")] {
+            let r = api.req(method, path).build().unwrap();
+            assert_eq!(r.headers().get(CSRF_HEADER).unwrap(), "1");
+            assert!(r.headers().get(header::AUTHORIZATION).is_none());
+        }
+    }
+
+    // --- the real request path: send() reads at most MAX_ERROR_BODY bytes of an error body ---
+
+    /// Serve each `(status, body)` once, in order, on a loopback port; return that port.
+    fn serve(responses: Vec<(u16, Vec<u8>)>) -> u16 {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for (status, body) in responses {
+                let Ok((mut conn, _)) = listener.accept() else { return };
+                let mut buf = [0u8; 4096];
+                let _ = conn.read(&mut buf);
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&body);
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn real_error_responses_give_a_listed_code_or_the_status_and_nothing_else() {
+        let long = format!(r#"{{"detail":"sync_in_progress","pad":"{}"}}"#, "a".repeat(100_000)).into_bytes();
+        let port = serve(vec![
+            (409, body("sync_in_progress")),
+            (409, body("rate limit exceeded")),
+            (401, body("sync_in_progress")),
+            (500, body("sync_in_progress")),
+            (409, long),
+        ]);
+        let api = Api::new(&format!("http://127.0.0.1:{port}")).unwrap();
+        let get = || tauri::async_runtime::block_on(api.calendar_accounts());
+        assert_eq!(get(), Err("sync_in_progress".to_string())); // a listed code passes
+        assert_eq!(get(), Err("http_409".to_string())); // free text does not
+        assert_eq!(get(), Err("unauthorized".to_string())); // a 401 never carries a code
+        assert_eq!(get(), Err("http_500".to_string())); // nor does a 500
+        assert_eq!(get(), Err("http_409".to_string())); // an oversized body is cut, so it is ignored
     }
 }

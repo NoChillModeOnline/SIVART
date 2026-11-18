@@ -170,7 +170,7 @@ run budget, a sync uses the owner budget like `POST /actions`):
 
 | Route | What it does |
 |---|---|
-| `GET /integrations/calendar/accounts` | Accounts that are not removed, each with a `demo` flag, when it last synced and when it last succeeded |
+| `GET /integrations/calendar/accounts` | Accounts that are not removed, each with a `demo` flag, when it last synced and when it last succeeded, plus `demo_accounts_enabled` so a GUI never guesses from a refused request |
 | `DELETE /integrations/calendar/accounts/{id}` | Remove an account: tokens are forgotten first, then it is hidden. Nothing is deleted; safe to repeat |
 | `GET /integrations/calendar/accounts/{id}/calendars` | The account's calendars and whether each is on. Empty (`synced: false`) until the first sync |
 | `PATCH /integrations/calendar/accounts/{id}/calendars/{calendar_id}` | `{"enabled": true or false}`. A calendar that is off shows no events |

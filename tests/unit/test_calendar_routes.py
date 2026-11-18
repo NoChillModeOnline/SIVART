@@ -303,6 +303,16 @@ async def test_accounts_list_with_a_demo_flag_decided_by_the_provider_never_the_
     assert by_id[str(real)]["provider"] == "outlook"
 
 
+async def test_the_accounts_answer_says_whether_demo_accounts_can_be_added() -> None:
+    # The GUI shows its demo button from this field; it must never guess from a 403.
+    for enabled in (True, False):
+        harness = build(demo_enabled=enabled)
+        async with harness.client:
+            body = (await harness.client.get("/integrations/calendar/accounts")).json()
+        assert body["demo_accounts_enabled"] is enabled
+        assert set(body) == {"accounts", "demo_accounts_enabled"}
+
+
 async def test_an_accounts_entry_has_exactly_these_fields_and_no_sign_in_identifier(
     h: Harness,
 ) -> None:

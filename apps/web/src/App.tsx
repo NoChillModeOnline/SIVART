@@ -5,6 +5,7 @@ import { Notice } from "./components/ui/card";
 import { reasonText } from "./lib/reasons";
 import { Approvals } from "./pages/Approvals";
 import { Command } from "./pages/Command";
+import { Integrations } from "./pages/Integrations";
 import { Login } from "./pages/Login";
 import { Workflows } from "./pages/Workflows";
 import { Overview } from "./pages/Overview";
@@ -35,6 +36,7 @@ function Gate() {
           <Route path="workflows" element={<Workflows />} />
           <Route path="workflows/:id" element={<Workflows />} />
           <Route path="approvals" element={<Approvals />} />
+          <Route path="integrations" element={<Integrations />} />
           <Route path="runs/:id" element={<Runs />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

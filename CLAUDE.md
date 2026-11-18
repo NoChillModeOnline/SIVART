@@ -106,7 +106,9 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   `scripts/e2e_stack.py`; never point it at dev data). Add a spec for each new screen or security behavior.
 - Desktop (`apps/desktop`, see `docs/sivart-desktop.md`): the Rust side is a thin client of the owner API. It never
   spawns processes, runs a shell or writes project files; `apply_file_patch` stays refused. Keep error strings as
-  reason codes, never response bodies. The Rust side may read `OWNER_API_TOKEN` from `.env` to sign in (the token never
+  reason codes, never response bodies; the one exception is a server `detail` on a 403, 404, 409, 422 or 503, which
+  passes only if it is an exact entry of the fixed `DETAIL_CODES` list in `api.rs` (a 401 never does). The desktop has
+  no sign-in command and no opener: adding a Microsoft account happens in the web app. The Rust side may read `OWNER_API_TOKEN` from `.env` to sign in (the token never
   reaches the web view, a log or a return value) plus the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS`,
   `REPO_ROOTS` and `SIVART_CONTEXT_FILES`; no other `.env` key is read, and the last non-empty value of a key wins
   (as in the API). Check with `npm run typecheck`, `npm test`, `cargo test`.

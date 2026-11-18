@@ -26,6 +26,8 @@ called done: `make lint && make typecheck && make test && make secrets`. Web cha
 | 9 | Web: Integrations (account list, Add account) and Calendar (account badge, account filter) pages, demo label | Disconnected state shows setup steps and no events; events of two accounts render separately and every event has its account badge; event text containing markup renders as text; stale state is labelled; one failing account does not hide the others | `apps/web/src/pages/{Integrations,Calendar}.tsx`, `src/lib/{types,api,reasons}.ts` and `nav.ts` (changed), vitest files, `apps/web/e2e/calendar.spec.ts` |
 | 10 | Docs | Doc paths and symbols exist (grep) | `docs/implementation-status.md`, `docs/threat-model.md` (new rows T20 onward), `docs/recovery-runbook.md`, `docs/workflow-states.md` if touched |
 
+**Integrations page (built, own PR, 2026-11-17):** `apps/web/src/pages/Integrations.tsx` (`#/integrations`: add an account through Microsoft's sign-in in a new tab, only for `https://login.microsoftonline.com/`; list, sync, remove, calendar switches, demo accounts) with `apps/web/e2e/integrations.spec.ts`, and the same screen in the desktop app (`apps/desktop/src/components/IntegrationsDialog.tsx`, which cannot add a Microsoft account: it shows the web address to copy). `GET /integrations/calendar/accounts` gained `demo_accounts_enabled`. The Calendar half of slice 9 (events) is still to build.
+
 **Order change (owner, 2026-11-17):** after slice 7 the Integrations page (account list, Add account, remove, sync status, demo label; the account half of slice 9) is built before slice 8, then slice 8, then the Calendar page, then slice 10.
 
 Slices 1 to 5 need no credentials and no network. The real-account smoke test (slice 6 and 9 against a real Outlook

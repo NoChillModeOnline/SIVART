@@ -207,6 +207,35 @@ Setup, once:
 New dependency: `faster-whisper` (MIT; brings CTranslate2, PyAV, onnxruntime, Hugging Face Hub). It is the only
 free, local, CPU-friendly speech-to-text engine that needs no key. `make audit` is clean.
 
+## Integrations (calendar accounts)
+
+The rail's calendar button (or the command palette, "Open integrations") opens the Integrations screen: Outlook setup
+state (the API's setup steps while sign-in is not configured; the sign-in return address and token cache once it is),
+every calendar account with its kind, status, a **Demo** badge for sample accounts, last sync and last good sync (or
+"Never synced"), **Sync now**, per-account calendar switches (loaded when you expand them) and **Remove** (asks first).
+It asks the API for two small reads when opened and then every 10 seconds, and not at all while closed. If a refresh
+fails, the last data stays on screen and is marked as possibly out of date.
+
+- **Adding a Microsoft account is done in the web app** (`<API address>/#/integrations`), because it needs your browser.
+  The desktop shows that address as text with a Copy button; it is deliberately not a link, and the desktop has no
+  sign-in command, no opener plugin and no new capability. Rust still never spawns a process.
+- **Demo accounts** (sample data, clearly badged) can be added here only when the API reports
+  `demo_accounts_enabled` (`DEMO_CALENDAR_ENABLED=true`); the button is never guessed from a refused request.
+- **Sync now** sends a fresh idempotency key on every press. A provider rate limit pauses the button for the time
+  Microsoft asked for (at most an hour); the API's own 429 pauses it 60 seconds (Rust does not pass headers on).
+- Labels and calendar names come from outside and are rendered as text only.
+- **Error codes.** Rust normally reports only the HTTP status as a reason code. For these screens it also forwards the
+  API's `{"detail": "<code>"}` when the status is 403, 404, 409, 422 or 503 **and** the code is an exact entry of the
+  fixed list `DETAIL_CODES` in `src-tauri/src/api.rs` (read from at most 512 bytes of the body). Free text, unlisted
+  codes and anything on a 401 are never forwarded. Known limit: an unlisted `detail` on a 403 (a gate refusal with an
+  unusual reason) still reads as "unauthorized".
+- Commands: `integrations_status`, `calendar_accounts`, `calendar_list`, `set_calendar_enabled`,
+  `sync_calendar_account`, `remove_calendar_account`, `create_demo_account`, `api_base_url`. Ids are checked before any
+  request; labels are trimmed, printable and at most 80 characters.
+
+Verified here: vitest (screen, store, guards, demo answers), `cargo test` (allowlist and input checks), and a demo-mode
+screenshot in a real browser. Not verified here: the Tauri window against a live API on Windows.
+
 ## Approvals sign-in fix and honesty pass (2026-11-10)
 
 Found by reading the code (not by running the desktop against a live API):

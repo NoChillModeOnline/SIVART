@@ -1,11 +1,17 @@
 import type {
   ApprovalRequest,
   ApprovalStatus,
+  CalendarAccounts,
+  CalendarList,
   Health,
+  OutlookStatus,
   ProviderStatus,
   Run,
   RunDetail,
+  SignInKind,
+  SignInStart,
   Skill,
+  SyncReport,
   WorkOrderDetail,
   WorkOrderSummary,
 } from "./types";
@@ -82,6 +88,33 @@ export const api = {
   cancelWorkOrder: (id: string) => json<WorkOrderDetail>(`/workorders/${id}/cancel`, { method: "POST" }),
   reconcileWorkOrder: (id: string) =>
     json<WorkOrderDetail>(`/workorders/${id}/reconcile`, { method: "POST" }),
+  outlookStatus: () => json<OutlookStatus>("/integrations/outlook"),
+  /** Starts a Microsoft sign-in; the answer carries the address to open in a browser. */
+  startSignIn: (label: string, kind: SignInKind) =>
+    json<SignInStart>("/integrations/outlook/sign-in", { method: "POST", body: JSON.stringify({ label, kind }) }),
+  calendarAccounts: () => json<CalendarAccounts>("/integrations/calendar/accounts"),
+  calendarList: (accountId: string) =>
+    json<CalendarList>(`/integrations/calendar/accounts/${accountId}/calendars`),
+  setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean) =>
+    json<{ id: string; enabled: boolean }>(
+      `/integrations/calendar/accounts/${accountId}/calendars/${calendarId}`,
+      { method: "PATCH", body: JSON.stringify({ enabled }) },
+    ),
+  /** The caller makes the key, one per button press, so a retried press is safe. */
+  syncAccount: (accountId: string, idempotencyKey: string) =>
+    json<SyncReport>(`/integrations/calendar/accounts/${accountId}/sync`, {
+      method: "POST",
+      body: JSON.stringify({ idempotency_key: idempotencyKey }),
+    }),
+  removeAccount: (accountId: string) =>
+    json<{ account_id: string; status: "removed" }>(`/integrations/calendar/accounts/${accountId}`, {
+      method: "DELETE",
+    }),
+  createDemoAccount: (label: string, idempotencyKey: string) =>
+    json<{ id?: string }>("/integrations/calendar/demo-accounts", {
+      method: "POST",
+      body: JSON.stringify({ label, idempotency_key: idempotencyKey }),
+    }),
   artifactText: async (id: string) => (await send(`/artifacts/${id}`)).text(),
   /** Unauthenticated; reports dependency checks. 503 still carries a body worth showing. */
   health: async (): Promise<Health> => {

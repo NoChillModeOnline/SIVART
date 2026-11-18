@@ -5,6 +5,7 @@ import { haltAll } from "../lib/halt";
 import { EFFECTS, usePerfStore } from "../lib/perf";
 import { speechSupported, useVoiceStore } from "../lib/speech";
 import { useAgentStore } from "../store/useAgentStore";
+import { useIntegrationsStore } from "../store/useIntegrationsStore";
 import { THEMES, THEME_LABEL, useThemeStore } from "../store/useThemeStore";
 import { useUiStore } from "../store/useUiStore";
 
@@ -31,6 +32,7 @@ export function CommandPalette({
   const setAutoRead = useVoiceStore((s) => s.setAutoRead);
   const setEffects = usePerfStore((s) => s.setEffects);
   const setPerfOpen = usePerfStore((s) => s.setDialogOpen);
+  const setIntegrationsOpen = useIntegrationsStore((s) => s.setOpen);
 
   const commands = useMemo<Command[]>(() => {
     const level = (a: Autonomy, label: string): Command => ({
@@ -41,6 +43,7 @@ export function CommandPalette({
     return [
       { id: "run", label: "Start a run", run: () => setRunOpen(true) },
       { id: "left", label: "Toggle context pane", run: toggleLeft },
+      { id: "integrations", label: "Open integrations", run: () => setIntegrationsOpen(true) },
       { id: "keys", label: "Show keyboard shortcuts", run: () => setShortcutsOpen(true) },
       ...(speechSupported()
         ? [{ id: "read-aloud", label: `Read reports aloud: ${autoRead ? "turn off" : "turn on"}`, run: () => setAutoRead(!autoRead) }]
@@ -53,7 +56,7 @@ export function CommandPalette({
       level("full", "Full"),
       { id: "halt", label: "Halt all agents", run: () => void haltAll() },
     ];
-  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme, setEffects, setPerfOpen, autoRead, setAutoRead]);
+  }, [setAutonomy, setRunOpen, toggleLeft, setShortcutsOpen, setTheme, setEffects, setPerfOpen, setIntegrationsOpen, autoRead, setAutoRead]);
 
   const shown = commands.filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 

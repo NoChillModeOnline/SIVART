@@ -1,7 +1,8 @@
 import { usePerfStore } from "../lib/perf";
-import { Contrast, Gauge, Keyboard, Moon, PanelLeft, Plug, Search, Sun } from "lucide-react";
+import { CalendarDays, Contrast, Gauge, Keyboard, Moon, PanelLeft, Plug, Search, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
+import { useIntegrationsStore } from "../store/useIntegrationsStore";
 import { THEME_LABEL, useThemeStore } from "../store/useThemeStore";
 import { useUiStore } from "../store/useUiStore";
 
@@ -56,6 +57,7 @@ export function IconRail({
   const cycleTheme = useThemeStore((s) => s.cycle);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const setPerfOpen = usePerfStore((s) => s.setDialogOpen);
+  const setIntegrationsOpen = useIntegrationsStore((s) => s.setOpen);
   const ThemeIcon = THEME_ICON[theme];
   return (
     <nav aria-label="Tools" className="flex w-11 shrink-0 flex-col items-center gap-1 py-1">
@@ -69,6 +71,9 @@ export function IconRail({
       </RailButton>
       <RailButton label="Command palette (Ctrl+K)" onClick={onPalette}>
         <Search size={18} />
+      </RailButton>
+      <RailButton label="Integrations" onClick={() => setIntegrationsOpen(true)}>
+        <CalendarDays size={18} />
       </RailButton>
       <div className="mt-auto flex flex-col items-center gap-1">
         <RailButton label="Performance settings" onClick={() => setPerfOpen(true)}>
