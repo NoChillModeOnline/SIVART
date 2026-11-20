@@ -37,6 +37,7 @@ import { TopBar } from "./TopBar";
 const DOUBLE_ESC_MS = 400;
 
 // three.js is large, so the 3D scene is its own chunk, fetched only when the 3D view is chosen.
+const CodingAgentView = lazy(() => import("../components/center/CodingAgentView"));
 const Pipeline3D = lazy(() => import("../components/pipeline/Pipeline3D"));
 
 // Thin gutters between cards; the whole 8px strip is the drag target.
@@ -62,6 +63,10 @@ export function Shell() {
   const surfaceLayout = useDefaultLayout({ id: "sivart-surface", panelIds: ["canvas", "diff"] });
   const rightLayout = useDefaultLayout({ id: "sivart-right", panelIds: ["dag", "agents"] });
   const bottomTab = useUiStore((s) => s.bottomTab);
+  const [codingOpened, setCodingOpened] = useState(false);
+  useEffect(() => {
+    if (bottomTab === "coding") setCodingOpened(true);
+  }, [bottomTab]);
   const setBottomTab = useUiStore((s) => s.setBottomTab);
   const connectOpen = useConnectionStore((s) => s.dialogOpen);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
@@ -135,12 +140,12 @@ export function Shell() {
               <VGutter />
               <Panel id="terminal" minSize="12%">
                 <Frame
-                  title={bottomTab === "runs" ? "Runs" : "Embedded terminal"}
+                  title={{ terminal: "Embedded terminal", runs: "Runs", coding: "Coding Agents" }[bottomTab]}
                   accent="auditor"
                   order={4}
                   actions={
                     <div role="tablist" aria-label="Bottom pane" className="flex gap-1 text-[11px]">
-                      {(["terminal", "runs"] as const).map((t) => (
+                      {(["terminal", "runs", "coding"] as const).map((t) => (
                         <button
                           key={t}
                           role="tab"
@@ -151,7 +156,7 @@ export function Shell() {
                             bottomTab === t ? "bg-zinc-800 text-zinc-100" : "text-zinc-400 hover:text-zinc-100",
                           )}
                         >
-                          {t}
+                          {t === "coding" ? "Coding Agents" : t}
                         </button>
                       ))}
                     </div>
@@ -162,6 +167,11 @@ export function Shell() {
                     <TerminalView />
                   </div>
                   {bottomTab === "runs" && <RunsPanel />}
+                  {(codingOpened || bottomTab === "coding") && (
+                    <Suspense fallback={<p className="p-2 text-xs">Loading coding terminal…</p>}>
+                      <CodingAgentView active={bottomTab === "coding"} />
+                    </Suspense>
+                  )}
                 </Frame>
               </Panel>
             </Group>

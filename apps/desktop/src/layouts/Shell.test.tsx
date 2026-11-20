@@ -132,3 +132,17 @@ describe("global hotkeys", () => {
     expect(halted).not.toHaveBeenCalled();
   });
 });
+
+it("shows the coding and research clients without starting them in browser mode", async () => {
+  useUiStore.setState({ bottomTab: "terminal" });
+  render(<Shell />);
+  fireEvent.click(screen.getByRole("tab", { name: "Coding Agents" }));
+  const panel = await screen.findByRole("tabpanel", { name: "Coding agents" });
+  expect(panel).toBeVisible();
+  expect(screen.getByRole("option", { name: /Claude Code/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /Codex/ })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /Gemini/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Perplexity/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("tab", { name: "terminal" }));
+});

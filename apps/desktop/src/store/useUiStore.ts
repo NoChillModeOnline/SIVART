@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type BottomTab = "terminal" | "runs";
+export type BottomTab = "terminal" | "runs" | "coding";
 export type DagView = "2d" | "3d";
 
 const LEFT_KEY = "sivart.leftOpen";
