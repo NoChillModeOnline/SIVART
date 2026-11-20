@@ -22,6 +22,9 @@ export default function CodingAgentView({ active }: { active: boolean }) {
   const [agent, setAgent] = useState("claude");
   const [status, setStatus] = useState<"idle" | "starting" | "running" | "stopping">("idle");
   const [error, setError] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const [sessionPath, setSessionPath] = useState("");
+  const endedId = useRef(0);
   const native = isTauri();
 
   /** Output from the native session, for the run `id`; an empty chunk means the session ended. */
@@ -31,7 +34,9 @@ export default function CodingAgentView({ active }: { active: boolean }) {
       const term = terminal.current;
       if (id !== generation.current || term === null) return;
       if (bytes.length === 0) {
+        endedId.current = id;
         running.current = false;
+        setSessionPath("");
         setStatus("idle");
         term.writeln("\r\nSession ended.");
       } else {
@@ -74,15 +79,20 @@ export default function CodingAgentView({ active }: { active: boolean }) {
     resize();
     // A reloaded page finds the session still running in the native side and takes it back.
     const id = ++generation.current;
+    setAttaching(true);
     invoke<{ agent: string; path: string }>("attach_coding_agent", { output: listen(id) })
       .then((session) => {
-        if (id !== generation.current) return;
+        if (id !== generation.current || endedId.current === id) return;
         running.current = true;
         setAgent(session.agent);
+        setSessionPath(session.path);
         setStatus("running");
         resize();
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (id === generation.current) setAttaching(false);
+      });
     // No stop here: unmounting the view must not end a session the owner is using. Stop and closing the window end it.
     return () => {
       generation.current += 1;
@@ -122,6 +132,7 @@ export default function CodingAgentView({ active }: { active: boolean }) {
   async function stop() {
     ++generation.current;
     running.current = false;
+    setSessionPath("");
     setStatus("stopping");
     try {
       await invoke("stop_coding_agent");
@@ -143,9 +154,9 @@ export default function CodingAgentView({ active }: { active: boolean }) {
             <option value="gemini">Gemini (Antigravity CLI) — architecture and design</option>
           </select>
         </label>
-        <button className="rounded border border-line px-2 py-1" disabled={!native || !path || status !== "idle"} onClick={() => void start()}>Start</button>
+        <button className="rounded border border-line px-2 py-1" disabled={!native || !path || attaching || status !== "idle"} onClick={() => void start()}>Start</button>
         <button className="rounded border border-line px-2 py-1" disabled={status !== "running"} onClick={() => void stop()}>Stop</button>
-        <span className="truncate text-zinc-400" title={path}>{path || "Select an approved project folder"}</span>
+        <span className="truncate text-zinc-400" title={sessionPath || path}>{sessionPath || path || "Select an approved project folder"}</span>
         <button className="rounded border border-line px-2 py-1" disabled={!native} onClick={() => {
           setError("");
           void invoke("open_perplexity").catch(() => setError("Could not open Perplexity in your browser."));

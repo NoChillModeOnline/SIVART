@@ -42,9 +42,11 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
+import { useAgentStore } from "../../store/useAgentStore";
 import CodingAgentView from "./CodingAgentView";
 
 beforeEach(() => {
+  useAgentStore.setState({ projectPath: "" });
   state.attach = undefined;
   state.calls = [];
   state.channels = [];
@@ -68,6 +70,34 @@ describe("CodingAgentView after a page reload", () => {
     render(<CodingAgentView active />);
     await waitFor(() => expect(state.calls).toContain("attach_coding_agent"));
     expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
+  });
+
+  it("shows the folder the running session is in, not the selected project", async () => {
+    state.attach = () => Promise.resolve({ agent: "codex", path: "C:\\work\\other" });
+    render(<CodingAgentView active />);
+    await waitFor(() => expect(screen.getByText("C:\\work\\other")).toBeInTheDocument());
+  });
+
+  it("stays idle when the session ended before the attach answered", async () => {
+    let answer: (value: unknown) => void = () => {};
+    state.attach = () => new Promise((resolve) => { answer = resolve; });
+    render(<CodingAgentView active />);
+    await waitFor(() => expect(state.channels.length).toBe(1));
+    state.channels[0]!.onmessage?.([]);
+    answer({ agent: "claude", path: "C:\\work\\repo" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled());
+    expect(screen.getByRole("combobox")).toBeEnabled();
+  });
+
+  it("keeps Start disabled until the attach answers", async () => {
+    let answer: (value: unknown) => void = () => {};
+    state.attach = () => new Promise((resolve) => { answer = resolve; });
+    useAgentStore.setState({ projectPath: "C:\\work\\repo" });
+    render(<CodingAgentView active />);
+    await waitFor(() => expect(state.calls).toContain("attach_coding_agent"));
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    answer({ agent: "claude", path: "C:\\work\\repo" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled());
   });
 
   it("does not end the session when the view unmounts", async () => {
