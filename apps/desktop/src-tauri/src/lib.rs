@@ -350,6 +350,7 @@ pub fn run() {
             remove_calendar_account,
             create_demo_account,
             coding_agent::start_coding_agent,
+            coding_agent::attach_coding_agent,
             coding_agent::write_coding_agent,
             coding_agent::resize_coding_agent,
             coding_agent::stop_coding_agent,

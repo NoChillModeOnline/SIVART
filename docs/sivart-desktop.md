@@ -282,5 +282,7 @@ Not done:
 In the desktop app, open **Coding Agents** beside Terminal and Runs. Select Claude Code, Codex, or Gemini and
 click **Start** with an approved project selected. Gemini uses Google's Antigravity CLI (`agy`). Install the
 chosen CLI on PATH first. **Perplexity — web research** opens the official site in your browser. **Stop** ends
-the terminal session. Switching tabs keeps the session open. The clients use their own sign-in,
+the terminal session. Switching tabs or reloading the window keeps the session open: the native side keeps the
+last 256 KiB of output and a reloaded page re-attaches to it (`attach_coding_agent`). Closing the window ends the
+session. The clients use their own sign-in,
 permissions and usage limits. The desktop launch excludes inherited provider API keys for Anthropic, OpenAI, Google, and Perplexity.

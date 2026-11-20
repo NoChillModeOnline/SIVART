@@ -24,6 +24,23 @@ export default function CodingAgentView({ active }: { active: boolean }) {
   const [error, setError] = useState("");
   const native = isTauri();
 
+  /** Output from the native session, for the run `id`; an empty chunk means the session ended. */
+  function listen(id: number): Channel<number[]> {
+    const output = new Channel<number[]>();
+    output.onmessage = (bytes) => {
+      const term = terminal.current;
+      if (id !== generation.current || term === null) return;
+      if (bytes.length === 0) {
+        running.current = false;
+        setStatus("idle");
+        term.writeln("\r\nSession ended.");
+      } else {
+        term.write(Uint8Array.from(bytes));
+      }
+    };
+    return output;
+  }
+
   useEffect(() => {
     if (!native || host.current === null) return;
     const element = host.current;
@@ -55,10 +72,21 @@ export default function CodingAgentView({ active }: { active: boolean }) {
       });
     });
     resize();
+    // A reloaded page finds the session still running in the native side and takes it back.
+    const id = ++generation.current;
+    invoke<{ agent: string; path: string }>("attach_coding_agent", { output: listen(id) })
+      .then((session) => {
+        if (id !== generation.current) return;
+        running.current = true;
+        setAgent(session.agent);
+        setStatus("running");
+        resize();
+      })
+      .catch(() => {});
+    // No stop here: unmounting the view must not end a session the owner is using. Stop and closing the window end it.
     return () => {
       generation.current += 1;
       running.current = false;
-      void invoke("stop_coding_agent").catch(() => {});
       observer.disconnect();
       input.dispose();
       term.dispose();
@@ -73,17 +101,7 @@ export default function CodingAgentView({ active }: { active: boolean }) {
     setError("");
     setStatus("starting");
     term.reset();
-    const output = new Channel<number[]>();
-    output.onmessage = (bytes) => {
-      if (id !== generation.current) return;
-      if (bytes.length === 0) {
-        running.current = false;
-        setStatus("idle");
-        term.writeln("\r\nSession ended.");
-      } else {
-        term.write(Uint8Array.from(bytes));
-      }
-    };
+    const output = listen(id);
     running.current = true;
     try {
       await invoke("start_coding_agent", { agent, path, rows: term.rows, cols: term.cols, output });
