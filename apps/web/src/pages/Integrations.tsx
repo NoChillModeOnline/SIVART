@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardTitle, Notice } from "../components/ui/card";
+import { Input, Select } from "../components/ui/input";
 import { ApiError, api } from "../lib/api";
 import {
   API_RATE_LIMIT_SECONDS,
@@ -366,23 +367,19 @@ function AddAccount({
         <form onSubmit={(e) => void start(e)} className="flex flex-wrap items-end gap-2 text-sm">
           <label className="grid gap-1">
             Account name
-            <input
+            <Input
               value={label}
               maxLength={80}
               onChange={(e) => setLabel(e.target.value)}
-              className="h-9 w-56 rounded-md border border-border bg-panel-2 px-2"
+              className="w-56"
             />
           </label>
           <label className="grid gap-1">
             Account type
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as SignInKind)}
-              className="h-9 rounded-md border border-border bg-panel-2 px-2"
-            >
+            <Select value={kind} onChange={(e) => setKind(e.target.value as SignInKind)}>
               <option value="work">Work</option>
               <option value="school">School</option>
-            </select>
+            </Select>
           </label>
           <Button type="submit" variant="primary" disabled={label.trim() === ""}>
             Sign in with Microsoft
@@ -427,11 +424,11 @@ function AddAccount({
         <form onSubmit={(e) => void addDemo(e)} className="mt-4 flex flex-wrap items-end gap-2 border-t border-border pt-3 text-sm">
           <label className="grid gap-1">
             Demo account name
-            <input
+            <Input
               value={demoLabel}
               maxLength={80}
               onChange={(e) => setDemoLabel(e.target.value)}
-              className="h-9 w-56 rounded-md border border-border bg-panel-2 px-2"
+              className="w-56"
             />
           </label>
           <Button type="submit" disabled={demoLabel.trim() === ""}>

@@ -120,6 +120,22 @@ describe("Approvals page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(reasonText("not_owner"));
   });
 
+  it("moves between filter tabs with the arrow keys and keeps one tab stop", async () => {
+    vi.spyOn(api, "approvals").mockResolvedValue([]);
+    render(<Approvals />);
+    const pending = screen.getByRole("tab", { name: "Pending" });
+    const decided = screen.getByRole("tab", { name: "Decided" });
+    expect(pending).toHaveAttribute("tabindex", "0");
+    expect(decided).toHaveAttribute("tabindex", "-1");
+    pending.focus();
+    fireEvent.keyDown(pending, { key: "ArrowRight" });
+    expect(decided).toHaveAttribute("aria-selected", "true");
+    expect(decided).toHaveFocus();
+    fireEvent.keyDown(decided, { key: "ArrowLeft" });
+    expect(pending).toHaveAttribute("aria-selected", "true");
+    expect(pending).toHaveFocus();
+  });
+
   it("shows empty and error states", async () => {
     const spy = vi.spyOn(api, "approvals").mockResolvedValue([]);
     const view = render(<Approvals />);

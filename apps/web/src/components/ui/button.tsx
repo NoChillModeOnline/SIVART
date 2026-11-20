@@ -11,7 +11,7 @@ const buttonVariants = cva(
         primary: "bg-accent text-accent-text hover:opacity-90",
         secondary: "border border-border bg-panel-2 text-text hover:bg-panel",
         ghost: "text-muted hover:bg-panel-2 hover:text-text",
-        danger: "bg-bad text-white hover:opacity-90",
+        danger: "bg-bad text-bad-text hover:opacity-90",
       },
       size: { sm: "h-8 px-3", md: "h-9 px-4", icon: "h-9 w-9" },
     },

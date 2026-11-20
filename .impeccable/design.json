@@ -62,7 +62,7 @@
       "refersTo": "button-danger",
       "description": "Destructive or deny actions such as Deny or Emergency stop.",
       "html": "<button class=\"ds-btn ds-btn-danger\">Deny</button>",
-      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font: 500 14px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; border: 0; transition: opacity .15s; } .ds-btn-danger { background: var(--bad, #ef6b6b); color: #fff; } .ds-btn-danger:hover { opacity: .9; } .ds-btn:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font: 500 14px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; border: 0; transition: opacity .15s; } .ds-btn-danger { background: var(--bad, #ef6b6b); color: var(--bad-text, #0b1220); } .ds-btn-danger:hover { opacity: .9; } .ds-btn:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
     },
     {
       "name": "Card",
@@ -111,14 +111,15 @@
       { "name": "The Spelled-Out Rule", "body": "Status is always text. A colored badge never carries meaning alone.", "section": "colors" },
       { "name": "The One Voice Rule", "body": "Steel Accent is the only non-status hue. Do not add a second accent.", "section": "colors" },
       { "name": "The Token Rule", "body": "Use the CSS variables or their Tailwind aliases; never a literal hex in a component.", "section": "colors" },
-      { "name": "The One Size Rule", "body": "The interface runs on 14px and 12px. Do not add larger display sizes to the working screens.", "section": "typography" },
+      { "name": "The One Size Rule", "body": "Working screens run on 14px and 12px, plus the 18px page headline. Do not add larger display sizes.", "section": "typography" },
       { "name": "The Flat-By-Default Rule", "body": "Surfaces are flat at rest and stay flat on hover; state is shown by a fill change, never a shadow.", "section": "elevation" }
     ],
     "dos": [
       "Do spell out every status in words and let color reinforce it.",
       "Do use the token variables and Tailwind aliases for every color.",
       "Do keep a visible 2px Steel Accent focus ring (:focus-visible, offset 2px) on every interactive element.",
-      "Do honor prefers-reduced-motion; transitions and animations are disabled under it.",
+      "Do honor prefers-reduced-motion: remove animation, keep color state changes.",
+      "Do keep targets at 44px on coarse pointers; mouse layouts stay compact.",
       "Do keep planned-but-unbuilt areas visible and marked as deferred."
     ],
     "donts": [
@@ -126,7 +127,7 @@
       "Don't introduce a second accent color or hard-code a hex in a component.",
       "Don't render report or run text as HTML.",
       "Don't convey status by color alone.",
-      "Don't add larger display type to the working screens."
+      "Don't add display type larger than the 18px page headline to the working screens."
     ]
   }
 }

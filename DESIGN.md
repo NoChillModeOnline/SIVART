@@ -13,6 +13,7 @@ colors:
   signal-ok: "#3fb68b"
   signal-warn: "#e0a84b"
   signal-bad: "#ef6b6b"
+  signal-bad-text: "#0b1220"
   light-bg: "#f6f7f9"
   light-panel: "#ffffff"
   light-panel-raised: "#eef0f3"
@@ -24,7 +25,13 @@ colors:
   light-ok: "#17785a"
   light-warn: "#8a5a00"
   light-bad: "#b3261e"
+  light-bad-text: "#ffffff"
 typography:
+  headline:
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "18px"
+    fontWeight: 600
+    lineHeight: 1.55
   body:
     fontFamily: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
     fontSize: "14px"
@@ -74,7 +81,7 @@ components:
     padding: "0 16px"
   button-danger:
     backgroundColor: "{colors.signal-bad}"
-    textColor: "#ffffff"
+    textColor: "{colors.signal-bad-text}"
     rounded: "{rounded.md}"
     height: "36px"
     padding: "0 16px"
@@ -111,7 +118,7 @@ Scope: `apps/web`. The desktop app (`apps/desktop`) has its own visual treatment
 
 A quiet working surface where evidence sits in ruled panels and nothing asks for attention unless it must. The owner is the authority, so the interface reports state plainly: what ran, what waits for approval, what a check read back. It is dark by default with a full light theme, and it behaves like a ledger more than a dashboard: bordered containers, one cool accent, and status spelled out in words.
 
-Density is moderate and information-first. Every component is a plain container with a hairline border; expression comes from precise alignment, consistent spacing and honest labelling, not decoration. Motion is absent apart from color transitions, and it is switched off under `prefers-reduced-motion`.
+Density is moderate and information-first. Every component is a plain container with a hairline border; expression comes from precise alignment, consistent spacing and honest labelling, not decoration. Motion is absent apart from color transitions. Under `prefers-reduced-motion` animation is removed; color transitions stay, because a state change must still show.
 
 **Key Characteristics:**
 - Colors are tokens in `index.css`; components never hard-code a hex value.
@@ -138,7 +145,7 @@ Slate and steel: blue-black ink surfaces, one cool steel-blue accent, and green,
 ### Status signals
 - **Signal OK** (#3fb68b dark, #17785a light): succeeded.
 - **Signal Warn** (#e0a84b dark, #8a5a00 light): awaiting approval, cancelling, warning notices.
-- **Signal Bad** (#ef6b6b dark, #b3261e light): failed, error notices, danger buttons.
+- **Signal Bad** (#ef6b6b dark, #b3261e light): failed, error notices, danger buttons. Text on a danger fill uses `signal-bad-text` (#0b1220 dark, #ffffff light) so it clears 4.5:1 in both themes.
 
 ### Named Rules
 **The Spelled-Out Rule.** Status is always text. A colored badge never carries meaning alone.
@@ -153,13 +160,14 @@ Slate and steel: blue-black ink surfaces, one cool steel-blue accent, and green,
 **Character:** Native and neutral. The system font keeps it fast and at home on both Windows and macOS; hierarchy comes from weight, not size.
 
 ### Hierarchy
+- **Headline** (600, 18px / `text-lg`): the one `h1` at the top of each page.
 - **Title** (600, 14px, 1.5): card and section titles (`CardTitle`).
 - **Body** (400, 14px, 1.5): everything else, including buttons at weight 500.
 - **Label** (500, 12px): badges and small metadata.
 - **Mono** (400, 14px): ids, paths, commands, event streams.
 
 ### Named Rules
-**The One Size Rule.** The interface runs on 14px and 12px. Do not add larger display sizes to the working screens.
+**The One Size Rule.** Working screens run on 14px and 12px, plus the 18px page headline. Do not add larger display sizes.
 
 ## Layout
 
@@ -185,7 +193,7 @@ Refined and restrained: plain containers, outlined status, no ornament.
 - **Primary:** Steel Accent fill with `steel-accent-text`; hover drops to 90% opacity.
 - **Secondary (default):** Ink Panel Raised fill, 1px border; hover fills with Ink Panel.
 - **Ghost:** Slate Muted text, no fill; hover shows Ink Panel Raised and Paper Text.
-- **Danger:** Signal Bad fill with white text; hover 90% opacity.
+- **Danger:** Signal Bad fill with `signal-bad-text`; hover 90% opacity.
 - **Disabled:** 50% opacity, no pointer events.
 
 ### Cards / Containers
@@ -200,6 +208,9 @@ Refined and restrained: plain containers, outlined status, no ornament.
 ### Notices
 - **Style:** 6px radius, 1px border, 12px padding. Neutral, warn or bad border; bad uses `role="alert"`, others `role="status"`.
 
+### Inputs
+- **Style:** `Input` and `Select` (`components/ui/input.tsx`): 36px tall, 6px radius, 1px Steel Border, Ink Panel Raised fill, 8px side padding. Add only a width class per use.
+
 ### Navigation
 - **Style:** vertical list in a bordered sidebar. Items are 6px-radius rows with an icon and label.
 - **States:** inactive Slate Muted; hover Ink Panel Raised; active Ink Panel Raised with Paper Text at weight 500. Deferred items are muted at 70% opacity with a badge.
@@ -211,7 +222,8 @@ Refined and restrained: plain containers, outlined status, no ornament.
 - **Do** spell out every status in words and let color reinforce it.
 - **Do** use the token variables and Tailwind aliases for every color.
 - **Do** keep a visible 2px Steel Accent focus ring (`:focus-visible`, offset 2px) on every interactive element.
-- **Do** honor `prefers-reduced-motion`; transitions and animations are disabled under it.
+- **Do** honor `prefers-reduced-motion`: remove animation, keep color state changes.
+- **Do** keep targets at 44px on coarse pointers (the `pointer: coarse` rule in `index.css`); mouse layouts stay compact.
 - **Do** keep planned-but-unbuilt areas visible and marked as deferred.
 
 ### Don't:
@@ -219,4 +231,4 @@ Refined and restrained: plain containers, outlined status, no ornament.
 - **Don't** introduce a second accent color or hard-code a hex in a component.
 - **Don't** render report or run text as HTML.
 - **Don't** convey status by color alone.
-- **Don't** add larger display type to the working screens.
+- **Don't** add display type larger than the 18px page headline to the working screens.

@@ -169,11 +169,24 @@ export function Approvals() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold">Approvals</h1>
-      <div role="tablist" aria-label="Approval filter" className="flex gap-2">
+      <div
+        role="tablist"
+        aria-label="Approval filter"
+        className="flex gap-2"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+          e.preventDefault();
+          const next = e.key === "ArrowLeft" || e.key === "Home" ? "pending" : "decided";
+          setTab(next);
+          e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+        }}
+      >
         {(["pending", "decided"] as const).map((name) => (
           <Button
             key={name}
             role="tab"
+            data-tab={name}
+            tabIndex={tab === name ? 0 : -1}
             aria-selected={tab === name}
             variant={tab === name ? "primary" : "secondary"}
             size="sm"
