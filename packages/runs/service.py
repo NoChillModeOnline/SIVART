@@ -26,6 +26,7 @@ from packages.runs.models import (
     RunStatus,
     RunStore,
 )
+from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.provider import Usage
 from packages.runtime.router import Selection
 from packages.skills.collector import CollectorError
@@ -144,7 +145,11 @@ class RunService:
             if skill is None or skill.manifest.manifest_hash != run.manifest_hash:
                 await self._fail(run.id, "manifest_changed", "ManifestChanged", recorded)
                 return None
-            selection = await self._select()
+            selection = (
+                await self._select()
+                if skill.manifest.uses_model
+                else Selection(NoModelProvider(), "model_not_used")
+            )
             await self._store.set_routing(
                 run.id,
                 provider=selection.provider.name,

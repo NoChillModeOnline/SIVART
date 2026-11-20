@@ -210,7 +210,7 @@ export interface SyncSummary {
 
 export interface CalendarAccount {
   id: string;
-  provider: "outlook" | "fake";
+  provider: "outlook" | "fake" | "icloud" | "google";
   label: string;
   tenant_kind: string;
   status: AccountStatus;

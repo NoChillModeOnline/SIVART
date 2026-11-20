@@ -9,7 +9,8 @@ treats whatever a provider returns as the full truth for a window.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import hashlib
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.parse import quote, urlsplit
@@ -18,7 +19,8 @@ from uuid import UUID, uuid5
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from packages.integrations.outlook.models import CalendarEvent, CalendarInfo
+from packages.core.settings import outlook_mailbox
+from packages.integrations.outlook.models import CalendarAccount, CalendarEvent, CalendarInfo
 from packages.integrations.outlook.provider import (
     CalendarProviderError,
     RateLimitedError,
@@ -164,46 +166,84 @@ class GraphCalendarProvider:
         *,
         clock: Callable[[], datetime],
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        shared_mailboxes: Sequence[str] = (),
+        get_account: Callable[[UUID], Awaitable[CalendarAccount | None]] | None = None,
     ) -> None:
         self._client = client
         self._tokens = tokens
         self._clock = clock
         self._sleep = sleep
-        self._provider_ids: dict[UUID, tuple[UUID, str]] = {}  # calendar id -> (account, Graph id)
+        # Mailboxes the owner named in settings, never read from a response. A bad one is a
+        # programming or config error, so it fails construction instead of being skipped.
+        boxes = [outlook_mailbox(m) for m in shared_mailboxes]
+        if any(m is None for m in boxes):
+            raise ValueError("invalid shared mailbox")
+        self._get_account = get_account
+        self._mailboxes = tuple(dict.fromkeys(m for m in boxes if m is not None))
+        # calendar id -> (account, Graph id, mailbox or None for the signed-in user's own)
+        self._provider_ids: dict[UUID, tuple[UUID, str, str | None]] = {}
 
     @property
     def is_demo(self) -> bool:
         return False
 
+    @staticmethod
+    def _root(mailbox: str | None) -> str:
+        """`/me`, or one named mailbox. The address is checked to a plain SMTP form: one segment."""
+        if mailbox is None:
+            return f"{GRAPH_BASE}/me"
+        return f"{GRAPH_BASE}/users/{quote(mailbox, safe='@')}"
+
     async def calendars(self, account_id: UUID) -> list[CalendarInfo]:
-        items = await self._pages(
-            account_id, f"{GRAPH_BASE}/me/calendars", {"$select": "id,name,isDefaultCalendar"}
-        )
+        """The signed-in user's calendars, then those of each configured shared mailbox.
+
+        One failing mailbox (no access, wrong tenant) fails the whole listing: a partial list would
+        read as "the others are gone".
+        """
         found: list[CalendarInfo] = []
-        for item in items:
-            try:
-                raw = _GraphCalendar.model_validate(item)
-                calendar_id = uuid5(_NAMESPACE, f"{account_id}:{raw.id}")
-                found.append(
-                    CalendarInfo(
-                        id=calendar_id,
-                        account_id=account_id,
-                        provider_calendar_id=raw.id,
-                        name=_text(raw.name),
-                        enabled=raw.isDefaultCalendar,  # the owner opts in to the others
+        mapped: dict[UUID, tuple[UUID, str, str | None]] = {}
+        mailboxes = self._mailboxes
+        if mailboxes and self._get_account is not None:
+            account = await self._get_account(account_id)
+            if account is None or account.tenant_kind not in {"work", "school"}:
+                mailboxes = ()
+        for mailbox in (None, *mailboxes):
+            items = await self._pages(
+                account_id,
+                f"{self._root(mailbox)}/calendars",
+                {"$select": "id,name,isDefaultCalendar"},
+            )
+            for item in items:
+                try:
+                    raw = _GraphCalendar.model_validate(item)
+                    # A shared calendar's id is scoped by its mailbox, so two mailboxes (or the
+                    # user's own calendar) can never collide, and its name says whose it is.
+                    scope = raw.id
+                    if mailbox is not None:
+                        digest = hashlib.sha256(f"{mailbox}:{raw.id}".encode()).hexdigest()
+                        scope = f"shared:{digest}"
+                    name = raw.name if mailbox is None else f"{raw.name or ''} ({mailbox})"
+                    found.append(
+                        CalendarInfo(
+                            id=uuid5(_NAMESPACE, f"{account_id}:{scope}"),
+                            account_id=account_id,
+                            provider_calendar_id=scope,
+                            name=_text(name),
+                            # The owner opts in to every other calendar, shared ones included.
+                            enabled=raw.isDefaultCalendar and mailbox is None,
+                        )
                     )
-                )
-            except (ValidationError, ValueError):
-                raise CalendarProviderError from None
-        for calendar in found:
-            self._provider_ids[calendar.id] = (account_id, calendar.provider_calendar_id)
+                    mapped[found[-1].id] = (account_id, raw.id, mailbox)
+                except (ValidationError, ValueError):
+                    raise CalendarProviderError from None
+        self._provider_ids.update(mapped)  # only after every mailbox was read
         return found
 
     async def events(
         self, account_id: UUID, calendar_id: UUID, start: datetime, end: datetime
     ) -> list[CalendarEvent]:
-        provider_id = await self._provider_calendar_id(account_id, calendar_id)
-        url = f"{GRAPH_BASE}/me/calendars/{quote(provider_id, safe='')}/calendarView"
+        provider_id, mailbox = await self._provider_calendar(account_id, calendar_id)
+        url = f"{self._root(mailbox)}/calendars/{quote(provider_id, safe='')}/calendarView"
         items = await self._pages(
             account_id,
             url,
@@ -225,8 +265,10 @@ class GraphCalendarProvider:
                 raise CalendarProviderError from None
         return events
 
-    async def _provider_calendar_id(self, account_id: UUID, calendar_id: UUID) -> str:
-        """Graph's id for one of this account's calendars, refreshing the list once if unknown.
+    async def _provider_calendar(
+        self, account_id: UUID, calendar_id: UUID
+    ) -> tuple[str, str | None]:
+        """Graph's id and mailbox for one of this account's calendars, refreshing the list once.
 
         An unknown calendar is an error, never an empty result: an empty answer would make a sync
         mark every stored event of that calendar removed.
@@ -237,7 +279,7 @@ class GraphCalendarProvider:
             known = self._provider_ids.get(calendar_id)
         if known is None or known[0] != account_id:
             raise CalendarProviderError
-        return known[1]
+        return known[1], known[2]
 
     @staticmethod
     def _event(

@@ -116,6 +116,8 @@ def test_the_outlook_and_calendar_routes_are_swept_with_their_budgets() -> None:
 
     assert found == {
         ("GET", "/integrations/outlook"): Budget.RUN,
+        ("GET", "/integrations/google"): Budget.RUN,
+        ("POST", "/integrations/google/sign-in"): Budget.RUN,
         ("POST", "/integrations/outlook/sign-in"): Budget.RUN,
         ("GET", f"{calendar}/accounts"): Budget.RUN,
         ("DELETE", f"{calendar}/accounts/{{account_id}}"): Budget.RUN,

@@ -7,13 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from packages.core.clock import utc_now
 from packages.core.settings import Settings
+from packages.integrations.outlook.sql import SqlCalendarStore
 from packages.models.ollama import build_ollama_client
 from packages.runs.models import RunStore
 from packages.runs.service import RunService
 from packages.runs.sql import SqlRunStore
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.router import Selection, cache_selection, select_provider
-from packages.skills import project_status
+from packages.skills import meeting_prep, project_status
 from packages.skills.registry import SkillRegistry
 
 SELECTION_TTL_SECONDS = 10.0  # how long a "which model is up" answer is reused
@@ -31,6 +32,7 @@ class RunRuntime:
 def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
     registry = SkillRegistry()
     project_status.register(registry)
+    meeting_prep.register(registry, SqlCalendarStore(engine))
     store = SqlRunStore(engine)
     # No model configured, or an Ollama address that is not plain http to this machine, means
     # nothing to talk to, so no HTTP client is built.

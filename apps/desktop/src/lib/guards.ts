@@ -150,7 +150,8 @@ const isSyncSummary = (x: unknown): x is SyncSummary =>
 const isCalendarAccount = (x: unknown): x is CalendarAccount =>
   isRecord(x) &&
   isString(x.id) &&
-  (x.provider === "outlook" || x.provider === "fake") &&
+  (x.provider === "outlook" || x.provider === "fake" ||
+    x.provider === "icloud" || x.provider === "google") &&
   isString(x.label) &&
   isString(x.tenant_kind) &&
   ACCOUNT_STATUSES.some((s) => s === x.status) &&

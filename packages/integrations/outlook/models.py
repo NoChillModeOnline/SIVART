@@ -51,7 +51,7 @@ class CalendarAccount(_Frozen):
     """One connected account. The label is typed by the owner; tokens are never stored here."""
 
     id: UUID
-    provider: Literal["outlook", "fake"]
+    provider: Literal["outlook", "fake", "icloud", "google"]
     label: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
     tenant_kind: Literal["work", "school", "personal", "unknown"]
     status: AccountStatus

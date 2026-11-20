@@ -1,5 +1,5 @@
 import { onMcpStatus, onRunList, onStateTransition, onStdout, onWorkerState } from "./events";
-import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport } from "./types";
+import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type OutlookStatus, type SyncReport } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";

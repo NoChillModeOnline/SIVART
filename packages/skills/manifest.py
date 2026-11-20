@@ -24,6 +24,8 @@ class SkillManifest(BaseModel):
     schedulable: bool = False
     # Skill ids this skill may start as sub-agents (child runs). Pinned in the hash like any power.
     spawns: tuple[str, ...] = ()
+    # False: the skill never calls a model, so the service skips provider selection (no probe).
+    uses_model: bool = True
 
     @field_validator("spawns")
     @classmethod
@@ -61,5 +63,7 @@ class SkillManifest(BaseModel):
         }
         if self.spawns:  # left out when empty so skills that spawn nothing keep their hash
             canonical["spawns"] = sorted(self.spawns)
+        if not self.uses_model:  # likewise left out at the default
+            canonical["uses_model"] = False
         blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(blob.encode()).hexdigest()

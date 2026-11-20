@@ -218,3 +218,10 @@ make logs                   # follow container logs
 
 Stop the worker, leave Postgres running, and do not hand-edit rows. Read `audit_log` and `run_events` (append-only)
 to reconstruct what happened, then decide with the owner.
+
+## Calendar and meeting prep
+
+When a calendar has never synced or shows stale data, open Integrations and check the account's last sync.
+Verify that the calendar is enabled, then use **Sync now**. Calendar uses the saved events for its visible date
+window. If **Prepare** queues a run that never starts, check the worker status and follow the queued-run steps.
+Read the report on the run page and find the source event on Calendar by account and time.

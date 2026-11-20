@@ -45,6 +45,16 @@ from packages.integrations.outlook.provider import (
 from packages.integrations.outlook.store import CalendarStore
 
 SCOPES: tuple[str, ...] = ("Calendars.ReadBasic",)  # MSAL adds openid, profile and offline_access
+# Only for shared mailboxes, and only when the owner names some. There is no ReadBasic variant, so
+# this is a wider grant than SCOPES; the Graph $select in graph.py is what keeps bodies out.
+SHARED_SCOPE = "Calendars.Read.Shared"
+
+
+def scopes_for(settings: Settings) -> tuple[str, ...]:
+    """The default scope, plus the shared one only when shared mailboxes are configured."""
+    return (*SCOPES, SHARED_SCOPE) if settings.outlook_shared_mailbox_list else SCOPES
+
+
 PERSONAL_TENANT_ID = (
     "9188040d-6c67-4c5b-b112-36a304b66dad"  # Microsoft's tenant for personal accounts
 )
@@ -478,6 +488,7 @@ class OutlookSignIn:
         attempts: SignInAttempts,
         redirect_uri: str,
         clock: Callable[[], datetime],
+        scopes: tuple[str, ...] = SCOPES,
     ) -> None:
         self._client = client
         self._store = store
@@ -485,6 +496,7 @@ class OutlookSignIn:
         self._attempts = attempts
         self._redirect_uri = redirect_uri
         self._clock = clock
+        self._scopes = scopes
 
     async def start(self, label: str, kind: SignInKind = "work") -> SignInStart:
         """Begin adding an account: returns the Microsoft address the owner opens in a browser."""
@@ -495,7 +507,7 @@ class OutlookSignIn:
         try:
             flow = await asyncio.to_thread(
                 self._client.initiate_auth_code_flow,
-                list(SCOPES),
+                list(self._scopes),
                 redirect_uri=self._redirect_uri,
                 prompt="select_account",  # so a second account can be added
             )
@@ -615,9 +627,12 @@ class MsalTokenSource:
     account, so several accounts never share a token.
     """
 
-    def __init__(self, client: MsalClient, store: CalendarStore) -> None:
+    def __init__(
+        self, client: MsalClient, store: CalendarStore, scopes: tuple[str, ...] = SCOPES
+    ) -> None:
         self._client = client
         self._store = store
+        self._scopes = scopes
         self._lock = asyncio.Lock()  # MSAL and its cache are synchronous: one call at a time
 
     async def access_token(self, account_id: UUID) -> str:
@@ -637,7 +652,9 @@ class MsalTokenSource:
     def _silent(self, home_account_id: str) -> object:
         for account in self._client.get_accounts():
             if account.get("home_account_id") == home_account_id:
-                return self._client.acquire_token_silent_with_error(list(SCOPES), account=account)
+                return self._client.acquire_token_silent_with_error(
+                    list(self._scopes), account=account
+                )
         return _NO_ACCOUNT
 
     @staticmethod

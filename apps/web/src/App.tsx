@@ -4,6 +4,7 @@ import { SkipLink } from "./components/layout/SkipLink";
 import { Notice } from "./components/ui/card";
 import { reasonText } from "./lib/reasons";
 import { Approvals } from "./pages/Approvals";
+import { Calendar } from "./pages/Calendar";
 import { Command } from "./pages/Command";
 import { Integrations } from "./pages/Integrations";
 import { Login } from "./pages/Login";
@@ -36,6 +37,7 @@ function Gate() {
           <Route path="workflows" element={<Workflows />} />
           <Route path="workflows/:id" element={<Workflows />} />
           <Route path="approvals" element={<Approvals />} />
+          <Route path="calendar" element={<Calendar />} />
           <Route path="integrations" element={<Integrations />} />
           <Route path="runs/:id" element={<Runs />} />
           <Route path="*" element={<Navigate to="/" replace />} />
