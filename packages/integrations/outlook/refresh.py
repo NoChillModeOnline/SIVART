@@ -19,6 +19,7 @@ log = structlog.get_logger(__name__)
 
 MIN_INTERVAL_SECONDS = 300  # a floor, so a typo cannot hammer a provider
 KEY_PREFIX = "auto"
+SHUTDOWN_GRACE_SECONDS = 10.0  # how long shutdown lets a running tick finish
 
 # These accounts need owner action before another refresh.
 _SKIPPED = frozenset(
@@ -145,6 +146,11 @@ class AutoRefresher:
 
             async def stopper() -> None:
                 stop.set()
+                # A tick parked in a blocked provider call must not hold shutdown forever. After
+                # the grace period the tick is cancelled; its worker thread may still finish later.
+                await asyncio.wait({task}, timeout=SHUTDOWN_GRACE_SECONDS)
+                if not task.done():
+                    task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
 
             return stopper

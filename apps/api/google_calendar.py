@@ -21,6 +21,7 @@ from packages.integrations.outlook.google_auth import (
     GoogleSignIn,
     google_persistence,
 )
+from packages.integrations.outlook.models import MAX_LABEL_LENGTH
 from packages.integrations.outlook.store import CalendarStore
 
 log = structlog.get_logger(__name__)
@@ -92,7 +93,7 @@ class GoogleStatus(BaseModel):
 
 class GoogleSignInRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    label: Annotated[str, Field(min_length=1, max_length=100)]
+    label: Annotated[str, Field(min_length=1, max_length=MAX_LABEL_LENGTH)]
 
 
 class GoogleSignInLink(BaseModel):

@@ -143,7 +143,8 @@ async def test_two_accounts_with_the_same_provider_event_stay_two_events() -> No
     report = await run_meeting_prep(_input(), store)
 
     assert {e.account_id for e in report.events} == {str(first[0]), str(second[0])}
-    assert report.events[0].event_ref == report.events[1].event_ref  # same provider id, same ref
+    # A section's sources hold only refs, so two accounts' events must not share one.
+    assert report.events[0].event_ref != report.events[1].event_ref
     assert len({(e.account_id, e.calendar_id) for e in report.events}) == 2
 
 

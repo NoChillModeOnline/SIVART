@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from packages.integrations.outlook import refresh
 from packages.integrations.outlook.fake import FakeCalendarProvider
 from packages.integrations.outlook.memory import InMemoryCalendarStore
 from packages.integrations.outlook.models import (
@@ -260,6 +261,18 @@ async def test_start_returns_a_stopper() -> None:
     r = rig()
     stop = await r.refresher.start()()
     await stop()
+
+
+async def test_shutdown_does_not_wait_forever_for_a_blocked_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(refresh, "SHUTDOWN_GRACE_SECONDS", 0.05)
+    r = rig()
+    await add(r.store)
+    r.provider.gate = asyncio.Event()  # never set: the provider call is stuck
+    stop = await r.refresher.start()()
+    await asyncio.sleep(0.01)  # the first tick is parked inside the provider
+    await asyncio.wait_for(stop(), timeout=2)
 
 
 def test_setting_defaults_to_off_and_is_bounded() -> None:

@@ -65,65 +65,12 @@ impl<S: Sink> Link<S> {
     }
 }
 
-/// Terminal modes a program sets once and then relies on: cursor keys, cursor visibility,
-/// alternate screen, mouse reporting and bracketed paste.
-const TRACKED_MODES: [u16; 12] = [1, 25, 47, 1000, 1002, 1003, 1005, 1006, 1015, 1047, 1049, 2004];
-
-/// Room kept free for the mode sequences written back after a trim.
-const MODE_ROOM: usize = 160;
-
-/// The last on/off setting of each tracked mode in `bytes` (`ESC [ ? n ; n h` or `l`).
-fn modes_set(bytes: &[u8]) -> Vec<(u16, bool)> {
-    let mut found: Vec<(u16, bool)> = Vec::new();
-    let mut at = 0;
-    while at + 3 < bytes.len() {
-        if bytes[at..at + 3] != *b"\x1b[?" {
-            at += 1;
-            continue;
-        }
-        let params = at + 3;
-        let mut end = params;
-        while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b';') {
-            end += 1;
-        }
-        if end < bytes.len() && (bytes[end] == b'h' || bytes[end] == b'l') {
-            let on = bytes[end] == b'h';
-            for number in bytes[params..end].split(|byte| *byte == b';') {
-                let mode = std::str::from_utf8(number).ok().and_then(|text| text.parse::<u16>().ok());
-                if let Some(mode) = mode.filter(|mode| TRACKED_MODES.contains(mode)) {
-                    found.retain(|(known, _)| *known != mode);
-                    found.push((mode, on));
-                }
-            }
-        }
-        at = end.max(at + 1);
-    }
-    found
-}
-
-/// Keep the newest bytes. What a trim drops may have switched modes on, so those are set again
-/// at the front, and the cut moves to the next line or escape so no sequence or character is split.
 fn remember(replay: &mut Vec<u8>, data: &[u8]) {
     replay.extend_from_slice(data);
-    if replay.len() <= REPLAY_BYTES {
-        return;
+    if replay.len() > REPLAY_BYTES {
+        let excess = replay.len() - REPLAY_BYTES;
+        replay.drain(..excess);
     }
-    let start = replay.len() - REPLAY_BYTES + MODE_ROOM;
-    let limit = replay.len().min(start + 256);
-    let mut cut = start;
-    while cut < limit && replay[cut] != 0x1b && replay[cut - 1] != b'\n' {
-        cut += 1;
-    }
-    if cut == limit {
-        cut = start; // no boundary nearby (binary-like output): cut where the cap says
-    }
-    let mut restored = Vec::new();
-    for (mode, on) in modes_set(&replay[..cut]) {
-        if on || mode == 25 {
-            restored.extend_from_slice(format!("\x1b[?{mode}{}", if on { 'h' } else { 'l' }).as_bytes());
-        }
-    }
-    replay.splice(..cut, restored);
 }
 
 struct Session {
@@ -372,38 +319,11 @@ mod tests {
         remember(&mut replay, b"abc");
         assert_eq!(replay, b"abc");
         remember(&mut replay, &vec![b'x'; REPLAY_BYTES]);
-        assert!(replay.len() <= REPLAY_BYTES);
+        assert_eq!(replay.len(), REPLAY_BYTES);
         assert!(replay.iter().all(|byte| *byte == b'x'));
         remember(&mut replay, b"end");
-        assert!(replay.len() <= REPLAY_BYTES);
+        assert_eq!(replay.len(), REPLAY_BYTES);
         assert!(replay.ends_with(b"end"));
-    }
-
-    #[test]
-    fn a_trim_writes_back_the_modes_it_dropped() {
-        let mut replay = Vec::new();
-        remember(&mut replay, b"\x1b[?1049h\x1b[?2004h\x1b[?25l\x1b[?1h\x1b[?1l");
-        for _ in 0..(REPLAY_BYTES / 16) {
-            remember(&mut replay, b"a line of terminal output here\r\n");
-        }
-        assert!(replay.len() <= REPLAY_BYTES);
-        let text = String::from_utf8_lossy(&replay);
-        for kept in ["\x1b[?1049h", "\x1b[?2004h", "\x1b[?25l"] {
-            assert!(text.contains(kept), "{kept:?}");
-        }
-        assert!(!text.contains("\x1b[?1h"), "a mode switched off again stays off: {:?}", &text[..60]);
-        assert!(text.contains("a line of terminal output here"));
-    }
-
-    #[test]
-    fn a_trim_does_not_start_inside_an_escape_sequence() {
-        let mut replay = Vec::new();
-        let line = b"\x1b[38;5;196mred text on a long line of output\x1b[0m\r\n";
-        for _ in 0..(REPLAY_BYTES / line.len() + 8) {
-            remember(&mut replay, line);
-        }
-        assert!(replay.starts_with(b"\x1b["), "the kept output begins at a whole sequence");
-        assert!(replay.starts_with(b"\x1b[0m") || replay.starts_with(b"\x1b[38;5;196m"));
     }
 
     struct Probe(Arc<Mutex<Vec<Vec<u8>>>>, bool);
