@@ -83,7 +83,7 @@ export function RightPane() {
                   </span>
                 </Accordion.Trigger>
               </Accordion.Header>
-              <Accordion.Content className="space-y-1 border-t border-line p-2 font-mono text-[11px] text-zinc-400">
+              <Accordion.Content className="space-y-1 border-t border-line p-2 font-mono text-xs text-zinc-400">
                 <div>run {a.runId.slice(0, 8)}</div>
                 <div>pid {a.pid ?? "n/a"}</div>
                 <div>elapsed {formatDuration(now - a.startedAt)}</div>

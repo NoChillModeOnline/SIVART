@@ -144,7 +144,7 @@ function AccountRow({ account }: { account: CalendarAccount }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-zinc-100">{account.label}</span>
         {account.demo && (
-          <span className="rounded border border-scanner/50 px-1 text-[10px] uppercase text-scanner">Demo</span>
+          <span className="rounded border border-scanner/50 px-1 text-xs uppercase text-scanner">Demo</span>
         )}
         <span className="text-zinc-400">{account.tenant_kind === "unknown" ? "" : account.tenant_kind}</span>
         <span className="ml-auto rounded bg-zinc-800 px-1.5 py-0.5">{STATUS_TEXT[account.status]}</span>

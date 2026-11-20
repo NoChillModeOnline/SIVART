@@ -179,7 +179,7 @@ export function TerminalView() {
         </div>
       </div>
       {paused && (
-        <p className="border-b border-line px-2 py-0.5 text-[11px] text-worker" role="status">
+        <p className="border-b border-line px-2 py-0.5 text-xs text-worker" role="status">
           Paused. Output is still being recorded.
         </p>
       )}

@@ -62,7 +62,7 @@ export function ProjectSetup() {
       )}
       <ul className="space-y-1" aria-label="Project checks">
         {checks.map((c) => (
-          <li key={c.text} className={cn("flex items-start gap-1.5 text-[11px]", c.ok ? "text-auditor" : "text-worker")}>
+          <li key={c.text} className={cn("flex items-start gap-1.5 text-xs", c.ok ? "text-auditor" : "text-worker")}>
             {c.ok ? <Check size={12} className="mt-0.5 shrink-0" /> : <X size={12} className="mt-0.5 shrink-0" />}
             <span>{c.text}</span>
           </li>

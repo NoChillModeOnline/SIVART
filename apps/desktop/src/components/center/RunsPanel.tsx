@@ -83,7 +83,7 @@ export function RunsPanel() {
         Could not load the runs: {reasonText(listError)}. It retries by itself.
       </p>
     ) : (
-      <p role="status" className="border-b border-line px-3 py-1 text-[11px] text-planner">
+      <p role="status" className="border-b border-line px-3 py-1 text-xs text-planner">
         Run list not refreshed: {reasonText(listError)}. Showing the last list.
       </p>
     );

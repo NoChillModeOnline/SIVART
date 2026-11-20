@@ -10,7 +10,7 @@ export function Logo({ size = 26 }: { size?: number }) {
       </span>
       <span className="leading-none">
         <span className="block text-[15px] font-semibold tracking-[0.2em]">SIVART</span>
-        <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.32em] text-zinc-400">agent os</span>
+        <span className="mt-0.5 block font-mono text-xs uppercase tracking-[0.32em] text-zinc-400">agent os</span>
       </span>
     </div>
   );

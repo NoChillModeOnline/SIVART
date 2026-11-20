@@ -292,7 +292,7 @@ export default function Pipeline3D() {
             labels.current[i] = node;
           }}
           data-testid={`label-${stage}`}
-          className="pointer-events-none absolute top-0 left-0 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-300"
+          className="pointer-events-none absolute top-0 left-0 whitespace-nowrap font-mono text-xs uppercase tracking-[0.16em] text-zinc-300"
           style={{ textShadow: "0 1px 6px var(--c-canvas)" }}
         >
           {stage}

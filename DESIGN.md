@@ -110,7 +110,7 @@ components:
 
 # Design System: SIVART Web
 
-Scope: `apps/web`. The desktop app (`apps/desktop`) has its own visual treatment and is not documented here.
+Scope: `apps/web`. The desktop app (`apps/desktop`) has its own visual treatment; its rules are in "Desktop app" at the end of this file.
 
 ## Overview
 
@@ -232,3 +232,20 @@ Refined and restrained: plain containers, outlined status, no ornament.
 - **Don't** render report or run text as HTML.
 - **Don't** convey status by color alone.
 - **Don't** add display type larger than the 18px page headline to the working screens.
+
+## Desktop app
+
+Scope: `apps/desktop` (Tauri shell, React). It is a denser, multi-pane console and keeps its own dark theme (zinc surfaces, four stage hues, glow). It shares the web app's principles, not its tokens.
+
+### Rules that apply to both apps
+- **Spelled-Out Rule.** Status is words first. A hue or glow only reinforces it.
+- **Type floor.** Nothing under 12px (`text-xs`). Arbitrary `text-[9px]` to `text-[11px]` sizes are not allowed.
+- **Honest connection state.** When the API is not reachable, `ConnectionBanner` says nothing is live. The Connect dialog is not the only place this shows.
+- **Stops sit apart from starts.** The halt group is separated from Run by a divider. Halt all runs is outlined. Emergency halt uses `HoldButton` (1.2 seconds, pointer or held Space/Enter), because it ends every session and disconnects.
+- **Colour fallbacks are not literals.** Hex values in `cssVar(name, fallback)` calls are fallbacks for a missing variable. Anything else uses `var(--c-*)`.
+
+### Known gaps, not yet done
+- Four stage hues (scanner, planner, worker, auditor) plus glow compete with the Spelled-Out Rule. Target: idle stages neutral, colour only for running, waiting and failed.
+- Approvals open in a modal. Target: a primary region in the centre column.
+- Empty Artifact canvas, Monaco diff and MCP panels use full height. Target: collapse to one line until they have content.
+- Muted `text-zinc-500` on `pane` surfaces needs a contrast check against 4.5:1.

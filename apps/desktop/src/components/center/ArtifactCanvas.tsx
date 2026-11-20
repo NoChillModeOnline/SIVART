@@ -87,7 +87,7 @@ function Chart({ widget }: { widget: Extract<Widget, { type: "chart" }> }) {
           ));
         })}
       </svg>
-      <div className="mt-1 flex flex-wrap gap-3 text-[11px] text-zinc-400">
+      <div className="mt-1 flex flex-wrap gap-3 text-xs text-zinc-400">
         {widget.series.map((s, si) => (
           <span key={s.label} className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-sm" style={{ background: SERIES_COLORS[si % SERIES_COLORS.length] }} />
@@ -95,7 +95,7 @@ function Chart({ widget }: { widget: Extract<Widget, { type: "chart" }> }) {
           </span>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[10px] text-zinc-400">
+      <div className="mt-1 flex justify-between text-xs text-zinc-400">
         {widget.labels.map((l) => (
           <span key={l}>{l}</span>
         ))}

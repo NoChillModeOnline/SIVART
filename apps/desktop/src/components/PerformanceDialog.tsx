@@ -77,7 +77,7 @@ export function PerformanceDialog() {
             <input type="checkbox" checked={autoBattery} onChange={(e) => setAutoBattery(e.target.checked)} />
             Switch to Balanced on battery
           </label>
-          <p className="mt-3 text-[11px] text-zinc-500">
+          <p className="mt-3 text-xs text-zinc-500">
             Graphics chip applies the next time the 3D view opens. For the whole app, Windows Settings, System, Display,
             Graphics can pin sivart-desktop.exe to High performance.
           </p>

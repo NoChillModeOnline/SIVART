@@ -97,12 +97,12 @@ function Shell({
       <div className="px-3 py-2">
         {children}
         {status === "not_reported" && (
-          <p className="mt-1.5 text-[11px] text-zinc-500" title="Skills do not report planning, so this stage is not drawn as done.">
+          <p className="mt-1.5 text-xs text-zinc-500" title="Skills do not report planning, so this stage is not drawn as done.">
             – not reported
           </p>
         )}
         {note !== null && (
-          <p role="alert" className="mt-1.5 break-all font-mono text-[11px] text-fault">
+          <p role="alert" className="mt-1.5 break-all font-mono text-xs text-fault">
             {note}
           </p>
         )}

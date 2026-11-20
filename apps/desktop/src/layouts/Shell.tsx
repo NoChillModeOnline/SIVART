@@ -10,6 +10,7 @@ import { Backdrop } from "../components/ui/Backdrop";
 import { PerformanceDialog } from "../components/PerformanceDialog";
 import { Starfield } from "../components/ui/Starfield";
 import { ConnectDialog } from "../components/ConnectDialog";
+import { ConnectionBanner } from "../components/ConnectionBanner";
 import { RunDialog } from "../components/RunDialog";
 import { RunsPanel } from "../components/center/RunsPanel";
 import { Toaster } from "../components/ui/toaster";
@@ -97,6 +98,7 @@ export function Shell() {
       <Starfield />
       <PerformanceDialog />
       <TopBar />
+      <ConnectionBanner />
       <div className="flex min-h-0 flex-1 gap-1">
         <IconRail
           leftOpen={leftOpen}
@@ -144,7 +146,7 @@ export function Shell() {
                   accent="auditor"
                   order={4}
                   actions={
-                    <div role="tablist" aria-label="Bottom pane" className="flex gap-1 text-[11px]">
+                    <div role="tablist" aria-label="Bottom pane" className="flex gap-1 text-xs">
                       {(["terminal", "runs", "coding"] as const).map((t) => (
                         <button
                           key={t}
