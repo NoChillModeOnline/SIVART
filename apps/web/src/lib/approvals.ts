@@ -49,5 +49,17 @@ export function mergeRows(
     .map((r) => local[r.id] ?? r);
   if (tab === "decided") return shown;
   const ids = new Set(shown.map((r) => r.id));
-  return [...Object.values(local).filter((r) => !ids.has(r.id)), ...shown];
+  return [...Object.values(local).filter((r) => !ids.has(r.id)), ...soonestFirst(shown)];
 }
+
+/** Soonest expiry first, so the request that lapses next is read first. Unparsable dates sort last. */
+export function soonestFirst(rows: ApprovalRequest[]): ApprovalRequest[] {
+  const time = (r: ApprovalRequest) => {
+    const t = new Date(r.expires_at).getTime();
+    return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+  };
+  return [...rows].sort((a, b) => time(a) - time(b));
+}
+
+/** The decided list shows this many rows until the owner asks for the rest. */
+export const DECIDED_LIMIT = 20;

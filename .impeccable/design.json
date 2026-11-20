@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-19T21:20:00Z",
+  "title": "Design System: SIVART Web",
+  "extensions": {
+    "colorMeta": {
+      "steel-accent": { "role": "primary", "displayName": "Steel Accent", "canonical": "#6ea8fe", "tonalRamp": ["#0f2a52", "#173f7a", "#2257a8", "#3a74d1", "#5590ec", "#6ea8fe", "#9cc4ff", "#cfe2ff"] },
+      "ink-bg": { "role": "neutral", "displayName": "Ink Ground", "canonical": "#0e1116", "tonalRamp": ["#0e1116", "#151a21", "#1b212a", "#2a323d", "#4a5565", "#9aa4b2", "#cdd3dc", "#e6e9ee"] },
+      "ink-panel": { "role": "neutral", "displayName": "Ink Panel", "canonical": "#151a21", "tonalRamp": ["#0e1116", "#151a21", "#1b212a", "#2a323d", "#4a5565", "#9aa4b2", "#cdd3dc", "#e6e9ee"] },
+      "ink-panel-raised": { "role": "neutral", "displayName": "Ink Panel Raised", "canonical": "#1b212a", "tonalRamp": ["#0e1116", "#151a21", "#1b212a", "#2a323d", "#4a5565", "#9aa4b2", "#cdd3dc", "#e6e9ee"] },
+      "steel-border": { "role": "neutral", "displayName": "Steel Border", "canonical": "#2a323d", "tonalRamp": ["#151a21", "#1b212a", "#2a323d", "#3a4452", "#4a5565", "#6b7685", "#9aa4b2", "#cdd3dc"] },
+      "paper-text": { "role": "neutral", "displayName": "Paper Text", "canonical": "#e6e9ee", "tonalRamp": ["#2a323d", "#4a5565", "#6b7685", "#9aa4b2", "#b8c0cb", "#cdd3dc", "#dde1e7", "#e6e9ee"] },
+      "slate-muted": { "role": "neutral", "displayName": "Slate Muted", "canonical": "#9aa4b2", "tonalRamp": ["#2a323d", "#3a4452", "#4a5565", "#6b7685", "#838d9b", "#9aa4b2", "#b8c0cb", "#cdd3dc"] },
+      "signal-ok": { "role": "status", "displayName": "Signal OK", "canonical": "#3fb68b", "tonalRamp": ["#0c2e22", "#14513b", "#1f7655", "#2c9672", "#3fb68b", "#66cba6", "#97ddc2", "#cdf0e1"] },
+      "signal-warn": { "role": "status", "displayName": "Signal Warn", "canonical": "#e0a84b", "tonalRamp": ["#3a2706", "#5e410e", "#8a5f17", "#b88329", "#e0a84b", "#ebbf78", "#f2d4a1", "#f9e8cb"] },
+      "signal-bad": { "role": "status", "displayName": "Signal Bad", "canonical": "#ef6b6b", "tonalRamp": ["#3d1111", "#611b1b", "#8c2828", "#b83e3e", "#ef6b6b", "#f48e8e", "#f8b3b3", "#fcd9d9"] }
+    },
+    "typographyMeta": {
+      "body": { "displayName": "Body", "purpose": "All running text, buttons (weight 500), table cells and controls." },
+      "title": { "displayName": "Title", "purpose": "Card and section titles at weight 600." },
+      "label": { "displayName": "Label", "purpose": "Badges and small metadata at 12px." },
+      "mono": { "displayName": "Mono", "purpose": "Ids, paths, commands and event streams." }
+    },
+    "shadows": [
+      { "name": "dialog-backdrop", "value": "rgb(0 0 0 / 0.55)", "purpose": "The only lift: the dim layer behind a modal dialog. No elevation shadows exist." }
+    ],
+    "motion": [
+      { "name": "color-transition", "value": "transition-colors (150ms, ease)", "purpose": "Hover and state color changes on buttons and nav. Disabled under prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "phone", "value": "checked at phone width in the Playwright specs; Tailwind defaults apply (sm 640px, md 768px, lg 1024px)" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single main action on a screen, such as Approve or Start run.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Approve</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font: 500 14px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; border: 0; transition: background-color .15s, color .15s, opacity .15s; } .ds-btn-primary { background: var(--accent, #6ea8fe); color: var(--accent-text, #0b1220); } .ds-btn-primary:hover { opacity: .9; } .ds-btn:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The default button: neutral actions such as Cancel or Refresh.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">Refresh</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font: 500 14px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: background-color .15s, color .15s; } .ds-btn-secondary { background: var(--panel-2, #1b212a); color: var(--text, #e6e9ee); border: 1px solid var(--border, #2a323d); } .ds-btn-secondary:hover { background: var(--panel, #151a21); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Low-emphasis action in toolbars and rows.",
+      "html": "<button class=\"ds-btn ds-btn-ghost\">Details</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font: 500 14px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; border: 0; background: transparent; transition: background-color .15s, color .15s; } .ds-btn-ghost { color: var(--muted, #9aa4b2); } .ds-btn-ghost:hover { background: var(--panel-2, #1b212a); color: var(--text, #e6e9ee); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive or deny actions such as Deny or Emergency stop.",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Deny</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font: 500 14px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; border: 0; transition: opacity .15s; } .ds-btn-danger { background: var(--bad, #ef6b6b); color: var(--bad-text, #0b1220); } .ds-btn-danger:hover { opacity: .9; } .ds-btn:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "The standard bordered container with a title and optional aside.",
+      "html": "<section class=\"ds-card\"><div class=\"ds-card-head\"><h2>Recent runs</h2><span class=\"ds-badge ds-badge-ok\">succeeded</span></div><p>project-status finished in 4s.</p></section>",
+      "css": ".ds-card { background: var(--panel, #151a21); color: var(--text, #e6e9ee); border: 1px solid var(--border, #2a323d); border-radius: 8px; padding: 16px; font: 400 14px/1.5 ui-sans-serif, system-ui, sans-serif; } .ds-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; } .ds-card h2 { margin: 0; font-size: 14px; font-weight: 600; } .ds-card p { margin: 0; } .ds-badge { display: inline-flex; align-items: center; border: 1px solid; border-radius: 9999px; padding: 2px 8px; font: 500 12px/1.33 ui-sans-serif, system-ui, sans-serif; } .ds-badge-ok { color: var(--ok, #3fb68b); border-color: var(--ok, #3fb68b); }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Outlined pill that spells out a status; tone only reinforces it.",
+      "html": "<span class=\"ds-badge ds-badge-neutral\">queued</span> <span class=\"ds-badge ds-badge-accent\">running</span> <span class=\"ds-badge ds-badge-warn\">awaiting approval</span> <span class=\"ds-badge ds-badge-ok\">succeeded</span> <span class=\"ds-badge ds-badge-bad\">failed</span>",
+      "css": ".ds-badge { display: inline-flex; align-items: center; border: 1px solid; border-radius: 9999px; padding: 2px 8px; font: 500 12px/1.33 ui-sans-serif, system-ui, sans-serif; margin-right: 4px; } .ds-badge-neutral { color: var(--muted, #9aa4b2); border-color: var(--border, #2a323d); } .ds-badge-accent { color: var(--accent, #6ea8fe); border-color: var(--accent, #6ea8fe); } .ds-badge-ok { color: var(--ok, #3fb68b); border-color: var(--ok, #3fb68b); } .ds-badge-warn { color: var(--warn, #e0a84b); border-color: var(--warn, #e0a84b); } .ds-badge-bad { color: var(--bad, #ef6b6b); border-color: var(--bad, #ef6b6b); }"
+    },
+    {
+      "name": "Notice",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "Inline message with a tone-colored border, for example the worker-absent banner.",
+      "html": "<p class=\"ds-notice ds-notice-warn\" role=\"status\">No worker is running. Runs will wait until one starts.</p>",
+      "css": ".ds-notice { margin: 0; border: 1px solid var(--border, #2a323d); border-radius: 6px; padding: 12px; color: var(--text, #e6e9ee); font: 400 14px/1.5 ui-sans-serif, system-ui, sans-serif; } .ds-notice-warn { border-color: var(--warn, #e0a84b); } .ds-notice-bad { border-color: var(--bad, #ef6b6b); }"
+    },
+    {
+      "name": "Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Sidebar row with icon and label; active, hover and deferred states.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-active\" href=\"#\">Overview</a><a class=\"ds-nav-item\" href=\"#\">Runs</a><span class=\"ds-nav-item ds-nav-deferred\">Memory <span class=\"ds-badge\">Deferred</span></span></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 4px; background: var(--panel, #151a21); border-right: 1px solid var(--border, #2a323d); padding: 8px; font: 400 14px/1.5 ui-sans-serif, system-ui, sans-serif; } .ds-nav-item { display: flex; align-items: center; gap: 12px; border-radius: 6px; padding: 8px 12px; color: var(--muted, #9aa4b2); text-decoration: none; } .ds-nav-item:hover { background: var(--panel-2, #1b212a); } .ds-nav-active { background: var(--panel-2, #1b212a); color: var(--text, #e6e9ee); font-weight: 500; } .ds-nav-deferred { opacity: .7; } .ds-nav-deferred .ds-badge { margin-left: auto; display: inline-flex; border: 1px solid var(--border, #2a323d); border-radius: 9999px; padding: 2px 8px; font: 500 12px/1.33 ui-sans-serif, system-ui, sans-serif; } .ds-nav-item:focus-visible { outline: 2px solid var(--accent, #6ea8fe); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Auditor's Desk",
+    "overview": "A quiet working surface where evidence sits in ruled panels and nothing asks for attention unless it must. The owner is the authority, so the interface reports state plainly: what ran, what waits for approval, what a check read back. It is dark by default with a full light theme, and it behaves like a ledger more than a dashboard: bordered containers, one cool accent, and status spelled out in words.",
+    "keyCharacteristics": [
+      "Colors are tokens in index.css; components never hard-code a hex value.",
+      "Flat at rest; depth is a 1px border and a second panel tone.",
+      "Status is always written out; color only reinforces it.",
+      "One accent, used for primary actions, focus and the active running state.",
+      "Dark-first with a light theme switched by [data-theme=\"light\"]."
+    ],
+    "rules": [
+      { "name": "The Spelled-Out Rule", "body": "Status is always text. A colored badge never carries meaning alone.", "section": "colors" },
+      { "name": "The One Voice Rule", "body": "Steel Accent is the only non-status hue. Do not add a second accent.", "section": "colors" },
+      { "name": "The Token Rule", "body": "Use the CSS variables or their Tailwind aliases; never a literal hex in a component.", "section": "colors" },
+      { "name": "The One Size Rule", "body": "Working screens run on 14px and 12px, plus the 18px page headline. Do not add larger display sizes.", "section": "typography" },
+      { "name": "The Flat-By-Default Rule", "body": "Surfaces are flat at rest and stay flat on hover; state is shown by a fill change, never a shadow.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do spell out every status in words and let color reinforce it.",
+      "Do use the token variables and Tailwind aliases for every color.",
+      "Do keep a visible 2px Steel Accent focus ring (:focus-visible, offset 2px) on every interactive element.",
+      "Do honor prefers-reduced-motion: remove animation, keep color state changes.",
+      "Do keep targets at 44px on coarse pointers; mouse layouts stay compact.",
+      "Do keep planned-but-unbuilt areas visible and marked as deferred."
+    ],
+    "donts": [
+      "Don't add box shadows; keep surfaces flat and use borders and panel tone.",
+      "Don't introduce a second accent color or hard-code a hex in a component.",
+      "Don't render report or run text as HTML.",
+      "Don't convey status by color alone.",
+      "Don't add display type larger than the 18px page headline to the working screens."
+    ]
+  }
+}

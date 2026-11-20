@@ -14,6 +14,7 @@
   --ok: #3fb68b;
   --warn: #e0a84b;
   --bad: #ef6b6b;
+  --bad-text: #0b1220;
 }
 
 [data-theme="light"] {
@@ -29,6 +30,7 @@
   --ok: #17785a;
   --warn: #8a5a00;
   --bad: #b3261e;
+  --bad-text: #ffffff;
 }
 
 @theme inline {
@@ -43,6 +45,7 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-bad-text: var(--bad-text);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
 }
@@ -71,11 +74,25 @@ dialog::backdrop {
   background: rgb(0 0 0 / 0.55);
 }
 
+/* Colour fades are not motion, so only animation is removed; state changes still show. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
-    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Touch screens get the 44px target size; a mouse keeps the compact controls. */
+@media (pointer: coarse) {
+  button,
+  [role="tab"],
+  select,
+  input:not([type="checkbox"], [type="radio"]) {
+    min-height: 44px;
+  }
+  button {
+    min-width: 44px;
   }
 }
