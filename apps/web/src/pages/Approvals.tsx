@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../lib/api";
-import { argLines, countdownText, mergeRows, secondsLeft } from "../lib/approvals";
+import { DECIDED_LIMIT, argLines, countdownText, mergeRows, secondsLeft } from "../lib/approvals";
 import { reasonText } from "../lib/reasons";
 import type { ApprovalRequest } from "../lib/types";
 import { usePoll } from "../lib/usePoll";
-import { formatTime } from "../lib/utils";
+import { cn, formatTime } from "../lib/utils";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardTitle, Notice } from "../components/ui/card";
@@ -23,7 +23,7 @@ export function ArgumentList({ request }: { request: ApprovalRequest }) {
   const lines = argLines(request);
   if (lines.length === 0) return <p className="text-muted">No arguments.</p>;
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono text-xs">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono text-sm">
       {lines.map((line) => (
         <div key={line.key} className="contents">
           <dt className="text-muted">{line.key}</dt>
@@ -42,6 +42,9 @@ function tone(status: string): "ok" | "neutral" | "warn" | "bad" {
   return status === "pending" ? "warn" : "bad";
 }
 
+/** Under this many seconds the countdown is emphasised, so a request about to lapse stands out. */
+const URGENT_SECONDS = 60;
+
 function ApprovalRow({
   item,
   now,
@@ -54,9 +57,16 @@ function ApprovalRow({
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const confirmRef = useRef<HTMLDivElement>(null);
   const left = secondsLeft(item.expires_at, now);
   const open = item.status === "pending";
   const lapsed = open && left <= 0;
+  const canDecide = open && !lapsed;
+
+  // Focus the highlighted arguments, not the Confirm button: a reflex Enter must not approve.
+  useEffect(() => {
+    if (armed) confirmRef.current?.focus();
+  }, [armed]);
 
   const decide = async (approve: boolean) => {
     setBusy(true);
@@ -71,50 +81,54 @@ function ApprovalRow({
     }
   };
 
+  // A and D act on a focused card only; approving still needs the second, explicit confirmation.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || !canDecide || busy || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "a" || e.key === "A") setArmed(true);
+    else if (e.key === "d" || e.key === "D") void decide(false);
+  };
+
   return (
     <li>
-      <Card aria-label={`Approval for ${item.tool}`}>
+      <Card
+        aria-label={`Approval for ${item.tool}`}
+        aria-keyshortcuts={canDecide ? "A D" : undefined}
+        tabIndex={canDecide ? 0 : undefined}
+        onKeyDown={onKeyDown}
+      >
         <CardTitle aside={<Badge tone={tone(lapsed ? "expired" : item.status)}>{lapsed ? "expired" : item.status}</Badge>}>
-          {item.tool}
+          <span className="font-mono">{item.tool}</span>
         </CardTitle>
-        <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted">Requested by</dt>
-          <dd>{item.requested_by}</dd>
-          <dt className="text-muted">Created</dt>
-          <dd>{formatTime(item.created_at)}</dd>
-          <dt className="text-muted">Expires</dt>
-          <dd>
-            {formatTime(item.expires_at)}
-            {open && <span className="ml-2 font-medium">({countdownText(left)})</span>}
-          </dd>
-          <dt className="text-muted">Payload hash</dt>
-          <dd className="font-mono text-xs">{item.fingerprint.slice(0, 12)}</dd>
-          {item.decided_at && (
-            <>
-              <dt className="text-muted">Decided</dt>
-              <dd>
-                {formatTime(item.decided_at)}
-                {item.decided_by ? ` by ${item.decided_by}` : ""}
-              </dd>
-            </>
+        <div
+          ref={confirmRef}
+          role={armed ? "group" : undefined}
+          aria-label={armed ? "Confirm approval" : undefined}
+          tabIndex={armed ? -1 : undefined}
+          className={cn(armed && "rounded-md border border-warn p-3")}
+        >
+          {armed && (
+            <p className="mb-2 text-sm font-medium">
+              Approve exactly this: <span className="font-mono">{item.tool}</span>
+            </p>
           )}
-        </dl>
-        <h3 className="mb-1 text-sm font-semibold">Arguments (redacted)</h3>
-        <ArgumentList request={item} />
-        {open && !lapsed && (
+          <ArgumentList request={item} />
+        </div>
+        <p className="mt-3 text-xs text-muted">
+          Requested by {item.requested_by} · Created {formatTime(item.created_at)} · Expires {formatTime(item.expires_at)}
+          {open && (
+            <span className={cn("ml-1", left <= URGENT_SECONDS ? "font-semibold text-warn" : "font-medium")}>
+              ({countdownText(left)})
+            </span>
+          )}{" "}
+          · Hash <span className="font-mono">{item.fingerprint.slice(0, 12)}</span>
+          {item.decided_at && ` · Decided ${formatTime(item.decided_at)}${item.decided_by ? ` by ${item.decided_by}` : ""}`}
+        </p>
+        {canDecide && (
           <div className="mt-3 flex flex-col gap-2">
-            {armed && (
-              <div role="group" aria-label="Confirm approval" className="rounded-md border border-warn p-3">
-                <p className="mb-2 text-sm font-medium">
-                  Approve exactly this: <span className="font-mono">{item.tool}</span>
-                </p>
-                <ArgumentList request={item} />
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-6">
               {armed ? (
                 <>
-                  <Button autoFocus variant="primary" disabled={busy} onClick={() => void decide(true)}>
+                  <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>
                     Confirm approve {item.tool}
                   </Button>
                   <Button disabled={busy} onClick={() => setArmed(false)}>
@@ -126,17 +140,34 @@ function ApprovalRow({
                   <Button variant="primary" disabled={busy} onClick={() => setArmed(true)}>
                     Approve
                   </Button>
-                  <Button variant="danger" disabled={busy} onClick={() => void decide(false)}>
+                  <Button
+                    variant="secondary"
+                    className="border-bad text-bad"
+                    disabled={busy}
+                    onClick={() => void decide(false)}
+                  >
                     Deny
                   </Button>
                 </>
               )}
             </div>
+            <p className="text-xs text-muted">
+              With this card focused: <kbd>A</kbd> approve (you will confirm), <kbd>D</kbd> deny.
+            </p>
           </div>
         )}
         {item.status === "approved" && (
-          <p className="mt-3 text-sm">
-            Approved. Nothing has run yet: press Execute (on its work order, if it belongs to one).
+          <p role="status" className="mt-3 text-sm">
+            Approved. Nothing has run yet. If this belongs to a work order, open{" "}
+            <a className="text-accent underline" href="#/workflows">
+              Workflows
+            </a>{" "}
+            and press Execute there.
+          </p>
+        )}
+        {item.status === "denied" && (
+          <p role="status" className="mt-3 text-sm">
+            Denied. Nothing will run.
           </p>
         )}
         {error && (
@@ -151,6 +182,7 @@ function ApprovalRow({
 
 export function Approvals() {
   const [tab, setTab] = useState<"pending" | "decided">("pending");
+  const [showAll, setShowAll] = useState(false);
   // Decisions made here stay visible with the status the API returned, even after polling drops them.
   const [local, setLocal] = useState<Record<string, ApprovalRequest>>({});
   const now = useNow();
@@ -161,13 +193,15 @@ export function Approvals() {
   }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows = mergeRows(list.data ?? [], local, tab);
+  const shownRows = tab === "decided" && !showAll ? rows.slice(0, DECIDED_LIMIT) : rows;
   const decided = (r: ApprovalRequest) => {
     setLocal((prev) => ({ ...prev, [r.id]: r }));
     reload();
   };
+  const waiting = rows.filter((r) => r.status === "pending").length;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex max-w-3xl flex-col gap-4">
       <h1 className="text-lg font-semibold">Approvals</h1>
       <div
         role="tablist"
@@ -184,39 +218,52 @@ export function Approvals() {
         {(["pending", "decided"] as const).map((name) => (
           <Button
             key={name}
+            id={`approvals-tab-${name}`}
             role="tab"
             data-tab={name}
+            aria-controls="approvals-panel"
             tabIndex={tab === name ? 0 : -1}
             aria-selected={tab === name}
-            variant={tab === name ? "primary" : "secondary"}
+            variant={tab === name ? "secondary" : "ghost"}
             size="sm"
             onClick={() => setTab(name)}
           >
-            {name === "pending" ? "Pending" : "Decided"}
+            {name === "pending" ? (list.data && tab === "pending" ? `Pending (${waiting})` : "Pending") : "Decided"}
           </Button>
         ))}
       </div>
-      {list.error && !list.data && <Notice tone="bad">{reasonText(list.error.detail)}</Notice>}
-      {list.error && list.data && (
-        <Notice tone="warn">
-          Stale: the last refresh failed ({reasonText(list.error.detail)}). Showing earlier data.
-        </Notice>
-      )}
-      {list.loading ? (
-        <p className="text-muted">Loading approvals…</p>
-      ) : rows.length === 0 ? (
-        !list.error && (
-          <p className="text-muted">
-            {tab === "pending" ? "Nothing is waiting for approval." : "No decided requests yet."}
-          </p>
-        )
-      ) : (
-        <ul className="grid gap-3 lg:grid-cols-2" aria-label="Approval requests">
-          {rows.map((item) => (
-            <ApprovalRow key={item.id} item={item} now={now} onDecided={decided} />
-          ))}
-        </ul>
-      )}
+      <div id="approvals-panel" role="tabpanel" aria-labelledby={`approvals-tab-${tab}`} className="flex flex-col gap-4">
+        {list.error && !list.data && <Notice tone="bad">{reasonText(list.error.detail)}</Notice>}
+        {list.error && list.data && (
+          <Notice tone="warn">
+            Stale: the last refresh failed ({reasonText(list.error.detail)}). Showing earlier data.
+          </Notice>
+        )}
+        {list.loading ? (
+          <p className="text-muted">Loading approvals…</p>
+        ) : rows.length === 0 ? (
+          !list.error && (
+            <p className="text-muted">
+              {tab === "pending"
+                ? "Nothing is waiting for approval. New requests from runs and work orders appear here."
+                : "No decided requests yet."}
+            </p>
+          )
+        ) : (
+          <>
+            <ul className="grid gap-3" aria-label="Approval requests">
+              {shownRows.map((item) => (
+                <ApprovalRow key={item.id} item={item} now={now} onDecided={decided} />
+              ))}
+            </ul>
+            {tab === "decided" && rows.length > DECIDED_LIMIT && !showAll && (
+              <Button className="self-start" onClick={() => setShowAll(true)}>
+                Show all {rows.length}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
