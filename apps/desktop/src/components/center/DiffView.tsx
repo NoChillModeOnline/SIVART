@@ -62,7 +62,7 @@ export function DiffView() {
         </div>
       </div>
       {request?.hidden !== undefined && request.hidden.length > 0 && (
-        <p className="border-b border-line px-3 py-1 text-[11px] text-worker" role="note">
+        <p className="border-b border-line px-3 py-1 text-xs text-worker" role="note">
           Not shown in full: {request.hidden.join(", ")}. Approving covers the real values.
         </p>
       )}

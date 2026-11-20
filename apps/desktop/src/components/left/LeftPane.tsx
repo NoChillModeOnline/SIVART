@@ -65,7 +65,7 @@ export function TokenGauge({ used, total }: { used: number; total: number }) {
         />
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-3xl font-light">{pct}%</span>
-          <span className="text-[11px] text-zinc-400">/ {k(total)} ctx</span>
+          <span className="text-xs text-zinc-400">/ {k(total)} ctx</span>
         </div>
       </div>
       <dl className="w-full space-y-1 text-xs">
@@ -135,7 +135,7 @@ export function LeftPane() {
                   <FileText size={13} className={file?.present ? "text-scanner" : "text-zinc-500"} />
                   <span className={file?.present ? "" : "text-zinc-400"}>{name}</span>
                 </span>
-                <span className="font-mono text-[11px] text-zinc-400">
+                <span className="font-mono text-xs text-zinc-400">
                   {file?.present ? `~${file.est_tokens} tok` : manifest === null ? "–" : "not found"}
                 </span>
               </li>
@@ -170,7 +170,7 @@ export function LeftPane() {
                   <details key={t.name} className="mb-1">
                     <summary className="cursor-pointer font-mono">{t.name}</summary>
                     <p className="my-1 text-zinc-400">{t.description}</p>
-                    <pre className="overflow-auto rounded bg-canvas p-1 font-mono text-[11px]">
+                    <pre className="overflow-auto rounded bg-canvas p-1 font-mono text-xs">
                       {JSON.stringify(t.schema, null, 2)}
                     </pre>
                   </details>

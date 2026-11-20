@@ -16,7 +16,7 @@ export function DagViewSwitch() {
           aria-checked={view === v}
           onClick={() => setView(v)}
           className={cn(
-            "cursor-pointer rounded px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider transition-colors",
+            "cursor-pointer rounded px-2 py-0.5 font-mono text-xs uppercase tracking-wider transition-colors",
             view === v ? "bg-scanner/20 text-scanner" : "text-zinc-400 hover:text-zinc-100",
           )}
         >

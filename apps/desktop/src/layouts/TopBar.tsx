@@ -2,6 +2,7 @@ import { AlertTriangle, Copy, OctagonX, Play, ShieldAlert } from "lucide-react";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { useState, type CSSProperties } from "react";
 import { Button } from "../components/ui/button";
+import { HoldButton } from "../components/ui/hold-button";
 import { Logo } from "../components/ui/logo";
 import { Sparkline } from "../components/ui/sparkline";
 import { reasonText } from "../lib/reasons";
@@ -50,14 +51,14 @@ function Stat({
       onPointerLeave={tilt.onPointerLeave}
     >
       <div className="leading-tight">
-        <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">{label}</div>
+        <div className="font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">{label}</div>
         <div
           className="font-mono text-[13px] font-medium"
           style={{ color: tone, textShadow: `0 0 12px color-mix(in srgb, ${tone} 45%, transparent)` }}
         >
           {value}
         </div>
-        {sub !== undefined && <div className="font-mono text-[10px] text-zinc-400">{sub}</div>}
+        {sub !== undefined && <div className="font-mono text-xs text-zinc-400">{sub}</div>}
       </div>
       {history !== undefined && (
         <span className="max-[1750px]:hidden">
@@ -125,12 +126,12 @@ export function TopBar() {
       <Logo />
       <span className="h-7 w-px shrink-0 bg-line" aria-hidden />
       <div className="min-w-0 leading-tight">
-        <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">Project context</div>
+        <div className="font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">Project context</div>
         <div className="truncate font-mono text-sm text-zinc-200" data-testid="project-path" title={projectPath}>
           {projectPath || "No project: set SIVART_APPROVED_ROOTS or start a run"}
         </div>
         {origin !== null && origin !== undefined && (
-          <div className="flex items-center gap-1 font-mono text-[11px] text-zinc-400" data-testid="repo-origin">
+          <div className="flex items-center gap-1 font-mono text-xs text-zinc-400" data-testid="repo-origin">
             {/* Text, not an <a>: it is displayed and copyable, never navigated to. */}
             <span className="truncate" title={origin}>
               {origin.replace("https://", "")}
@@ -148,7 +149,7 @@ export function TopBar() {
       </div>
 
       <div>
-        <div className="mb-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-zinc-400">Autonomy level (UI only, not enforced)</div>
+        <div className="mb-0.5 font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">Autonomy level (UI only, not enforced)</div>
         <div
           role="radiogroup"
           title="UI preference only: the API does not see or enforce this. Every action still needs your approval." aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">
@@ -223,17 +224,25 @@ export function TopBar() {
           />
           {{ connected: "Connected", connecting: "Connecting...", reconnecting: "Reconnecting...", disconnected: "Connect" }[connection]}
         </Button>
-        <Button variant="danger" onClick={() => void haltAll().then((ok) => setHaltFailed(!ok))} aria-label="Halt all">
-          <OctagonX size={14} /> HALT ALL
-        </Button>
-        <Button
-          variant="danger"
-          className="bg-fault text-white hover:bg-fault/80"
-          onClick={() => void emergencyHalt().then((ok) => setHaltFailed(!ok))}
-          aria-label="Emergency halt"
-        >
-          <AlertTriangle size={14} /> EMERGENCY HALT
-        </Button>
+        {/* Stops sit apart from Run, so a stop is never one slip from a start. */}
+        <div className="ml-2 flex items-center gap-2 border-l border-line pl-4" role="group" aria-label="Halt controls">
+          <Button
+            variant="ghost"
+            className="border-fault/70 text-fault hover:text-fault"
+            onClick={() => void haltAll().then((ok) => setHaltFailed(!ok))}
+            aria-label="Halt all runs"
+            title="Stop every running skill. The session stays connected."
+          >
+            <OctagonX size={14} /> Halt all runs
+          </Button>
+          <HoldButton
+            label="Emergency halt: hold to activate"
+            onActivate={() => void emergencyHalt().then((ok) => setHaltFailed(!ok))}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-fault bg-fault px-3 text-xs font-medium text-white hover:bg-fault/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-scanner"
+          >
+            <AlertTriangle size={14} /> Hold to emergency halt
+          </HoldButton>
+        </div>
       </div>
       {haltFailed && (
         <span role="alert" className="text-xs text-fault">

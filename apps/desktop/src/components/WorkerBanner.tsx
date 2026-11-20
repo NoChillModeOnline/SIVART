@@ -21,7 +21,7 @@ export function WorkerBanner() {
     );
   }
   return (
-    <p role="status" className="border-b border-line px-3 py-1 text-[11px] text-zinc-500">
+    <p role="status" className="border-b border-line px-3 py-1 text-xs text-zinc-500">
       Worker status unknown: {reasonText(worker.reason)}
     </p>
   );

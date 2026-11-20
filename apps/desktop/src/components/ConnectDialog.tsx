@@ -82,7 +82,7 @@ export function ConnectDialog({
               <Button variant="primary" className="w-full" onClick={() => void useEnv()} disabled={status === "connecting"}>
                 Use token from .env
               </Button>
-              <p className="truncate font-mono text-[11px] text-zinc-400" title={envPath ?? undefined}>
+              <p className="truncate font-mono text-xs text-zinc-400" title={envPath ?? undefined}>
                 {envPath}
               </p>
             </div>
