@@ -82,7 +82,7 @@ class PrepAccount(_Frozen):
 class PrepEvent(_Frozen):
     account_id: str
     calendar_id: str
-    event_ref: str  # first 16 hex digits of sha256(provider event id)
+    event_ref: str  # first 16 hex digits of sha256(account id, calendar id, provider event id)
     all_day: bool
     starts: str  # UTC instant, or the first date of an all-day event
     ends: str
@@ -121,8 +121,10 @@ manifest = SkillManifest(
 )
 
 
-def event_ref(provider_event_id: str) -> str:
-    return hashlib.sha256(provider_event_id.encode()).hexdigest()[:16]
+def event_ref(event: CalendarEvent) -> str:
+    """Stable per event key (account, calendar, provider id); never the provider's own id."""
+    key = f"{event.account_id}:{event.calendar_id}:{event.provider_event_id}"
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
 def _prep_event(event: CalendarEvent, *, demo: bool) -> PrepEvent:
@@ -135,7 +137,7 @@ def _prep_event(event: CalendarEvent, *, demo: bool) -> PrepEvent:
     return PrepEvent(
         account_id=str(event.account_id),
         calendar_id=str(event.calendar_id),
-        event_ref=event_ref(event.provider_event_id),
+        event_ref=event_ref(event),
         all_day=event.all_day,
         starts=starts,
         ends=ends,

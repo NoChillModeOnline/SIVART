@@ -1,18 +1,22 @@
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
+from apps.api.google_calendar import GoogleSignInRequest
+from packages.integrations.outlook import google_auth
 from packages.integrations.outlook.google_auth import (
     GOOGLE_REDIRECT_URI,
     SCOPES,
     TOKEN_URL,
     USERINFO_URL,
     GoogleSignIn,
+    google_persistence,
 )
 from packages.integrations.outlook.memory import InMemoryCalendarStore
-from packages.integrations.outlook.models import AccountStatus
+from packages.integrations.outlook.models import MAX_LABEL_LENGTH, AccountStatus
 from packages.integrations.outlook.provider import SignInExpiredError
 
 
@@ -26,6 +30,27 @@ class MemoryTokens:
 
     def save(self, content: str) -> None:
         self.data = content
+
+
+def test_a_sign_in_label_is_limited_to_what_an_account_accepts() -> None:
+    GoogleSignInRequest(label="x" * MAX_LABEL_LENGTH)
+    with pytest.raises(ValidationError):
+        GoogleSignInRequest(label="x" * (MAX_LABEL_LENGTH + 1))
+
+
+def test_without_platform_encryption_tokens_stay_in_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def no_encryption(_location: str) -> object:
+        raise RuntimeError("no secret service")
+
+    monkeypatch.setattr(google_auth, "platform_persistence", no_encryption)
+    persistence = google_persistence(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        persistence.load()
+    persistence.save('{"a": "b"}')
+    assert persistence.load() == '{"a": "b"}'
+    assert list(tmp_path.iterdir()) == [], "nothing is written to disk without encryption"
 
 
 @pytest.mark.asyncio
