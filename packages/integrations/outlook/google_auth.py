@@ -188,6 +188,25 @@ class GoogleSignIn:
         await self._store.disconnect_account(account_id, at=utc_now())
 
 
+class _MemoryTokens:
+    """Refresh tokens held only in this process: a restart means signing in again."""
+
+    def __init__(self) -> None:
+        self._content: str | None = None
+
+    def save(self, content: str) -> None:
+        self._content = content
+
+    def load(self) -> str:
+        if self._content is None:
+            raise FileNotFoundError
+        return self._content
+
+
 def google_persistence(directory: Path) -> TokenPersistence:
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return platform_persistence(str(directory / "google-calendar.tokens"))
+    """Encrypted by the platform, or in memory where there is none; never plaintext on disk."""
+    try:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return platform_persistence(str(directory / "google-calendar.tokens"))
+    except Exception:
+        return _MemoryTokens()

@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import sys
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -127,8 +127,10 @@ class ICloudCalendarProvider:
             items.Sort("[Start]")
             items.IncludeRecurrences = True
             # Outlook DASL compares UTC. Only fixed datetime values enter the filter.
-            start_text = start.strftime("%Y-%m-%d %H:%M:%S")
-            end_text = end.strftime("%Y-%m-%d %H:%M:%S")
+            # A day wider each side: an all-day event is placed by its date, which can sit on
+            # the other side of the window edge from its UTC start; the filter below decides.
+            start_text = (start - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+            end_text = (end + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
             property_uri = '"urn:schemas:calendar:dtstart"'
             view = items.Restrict(
                 f"@SQL={property_uri} >= '{start_text}' AND {property_uri} < '{end_text}'"
@@ -143,8 +145,14 @@ class ICloudCalendarProvider:
                 if item.Class == APPOINTMENT_CLASS:
                     starts = cast("datetime", item.StartUTC).replace(tzinfo=UTC)
                     ends = cast("datetime", item.EndUTC).replace(tzinfo=UTC)
-                    if start <= starts < end:
-                        all_day = bool(item.AllDayEvent)
+                    all_day = bool(item.AllDayEvent)
+                    # The store places an all-day event at its date's midnight UTC.
+                    placed = (
+                        datetime.combine(cast("datetime", item.Start).date(), time.min, tzinfo=UTC)
+                        if all_day
+                        else starts
+                    )
+                    if start <= placed < end:
                         identity = f"{item.GlobalAppointmentID}:{starts.isoformat()}"
                         result.append(
                             CalendarEvent(
