@@ -10,7 +10,6 @@ Scopes: `openid email` (to show which account this is) plus the two read-only ca
 """
 
 import base64
-import contextlib
 import hashlib
 import secrets
 from collections.abc import Callable, Mapping
@@ -40,7 +39,6 @@ GOOGLE_CALLBACK_PATH = "/integrations/google/callback"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105, a public endpoint, not a secret
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
-REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 SCOPES = (
     "openid",
     "email",
@@ -213,12 +211,6 @@ class GoogleSignIn:
         return token.access_token.get_secret_value()
 
     async def disconnect(self, connection_id: UUID) -> None:
-        """Forget the refresh token (and ask Google to revoke it, best effort), then mark the
-        connection disconnected. Other connections are untouched."""
-        refresh = self._vault.get(str(connection_id))
-        if refresh is not None:
-            # Revocation is a courtesy; forgetting the token is what matters.
-            with contextlib.suppress(httpx.HTTPError):
-                await self._http.post(REVOKE_URL, data={"token": refresh})
-            self._vault.remove(str(connection_id))
+        """Forget this connection's refresh token and mark it disconnected."""
+        self._vault.remove(str(connection_id))
         await self._store.disconnect(connection_id, at=self._clock())

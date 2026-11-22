@@ -275,11 +275,9 @@ class GraphCalendarProvider:
     ) -> list[dict[str, Any]]:
         """Every item of a paged collection. The next link is followed whole, and only on Graph."""
         items: list[dict[str, Any]] = []
-        next_url: str | None = url
+        next_url = url
         next_params: dict[str, str] | None = params
         for _ in range(MAX_PAGES):
-            if next_url is None:
-                return items
             payload = await self._get(connection_id, next_url, next_params)
             try:
                 page = _Page.model_validate(payload)
@@ -289,7 +287,9 @@ class GraphCalendarProvider:
                 if not isinstance(item, dict):
                     raise ProviderError
                 items.append(item)  # pyright: ignore[reportUnknownArgumentType]
-            if page.next_link is not None and not _is_graph_url(page.next_link):
+            if page.next_link is None:
+                return items
+            if not _is_graph_url(page.next_link):
                 raise ProviderError
             next_url, next_params = page.next_link, None
         raise ProviderError  # still more pages after MAX_PAGES

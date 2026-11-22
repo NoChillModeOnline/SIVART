@@ -247,6 +247,18 @@ async def test_a_next_link_to_another_host_is_refused_and_nothing_is_sent_there(
 
 
 @respx.mock
+async def test_the_final_allowed_page_can_complete(provider: GraphCalendarProvider) -> None:
+    for page in reversed(range(MAX_PAGES)):
+        response: dict[str, object] = {"value": []}
+        if page < MAX_PAGES - 1:
+            response["@odata.nextLink"] = f"{VIEW_URL}?$skip={page + 1}"
+        route = respx.get(VIEW_URL, params={"$skip": str(page)}) if page else respx.get(VIEW_URL)
+        route.respond(json=response)
+    assert await provider.events(CONN, source(), START, END) == []
+    assert respx.calls.call_count == MAX_PAGES
+
+
+@respx.mock
 async def test_an_endless_chain_of_pages_stops(provider: GraphCalendarProvider) -> None:
     respx.get(VIEW_URL).respond(json={"value": [], "@odata.nextLink": f"{VIEW_URL}?$skip=1"})
     with pytest.raises(ProviderError):
