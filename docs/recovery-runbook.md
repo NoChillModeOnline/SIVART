@@ -204,7 +204,7 @@ make logs                   # follow container logs
   the app: an admin must approve it, or use an account in your own tenant.
 - A restart drops a sign-in that was in progress (it lives in the process): start it again.
 - Never paste the redirect address from the browser into a ticket or chat: it holds a one-time sign-in code.
-- **Removing an account** (`DELETE /integrations/calendar/accounts/{id}`) forgets the tokens first, then marks the
+- **Removing an account** (`DELETE /calendar/connections/{id}`) forgets the tokens first, then marks the
   account disconnected. `sign_out_failed` (503): the tokens could not be removed, so the account stays connected;
   try again. `store_unavailable` (503) after tokens went: the account still shows connected with no token and its next
   sync ends `expired`; repeat the removal once the database is back, it is safe. `outlook_not_configured` (503): the
@@ -221,7 +221,11 @@ to reconstruct what happened, then decide with the owner.
 
 ## Calendar and meeting prep
 
-When a calendar has never synced or shows stale data, open Integrations and check the account's last sync.
-Verify that the calendar is enabled, then use **Sync now**. Calendar uses the saved events for its visible date
-window. If **Prepare** queues a run that never starts, check the worker status and follow the queued-run steps.
-Read the report on the run page and find the source event on Calendar by account and time.
+When a month looks empty or stale, open Integrations and check the account's status and last load.
+Verify the calendar is turned on, then press **Refresh** on the Calendar page. An account that says
+**Sign-in expired** or **Permission needed** needs **Reconnect**; the other accounts keep working.
+Meeting prep reads the months already loaded; open the month on Calendar first. Read the report on
+the run page and find the source event on Calendar by account and time.
+
+Migration 0015 replaced the Phase 2 calendar tables and cannot be downgraded: back up the
+database before upgrading, and restore that backup to go back.

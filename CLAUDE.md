@@ -79,27 +79,25 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   reads the effect back through a path separate from the adapter's return value. After a possible write with an
   unknown outcome, reconcile by read-back; never resend. `fake.tasks.create` is a demo adapter and stays out of the
   proposer registry. Responses and history carry reason codes, never arguments, keys or exception messages.
-- Calendar (`packages/integrations/outlook`, `docs/adr/0006-*`, `docs/phase-2-plan.md`): providers are read-only (no
-  write call exists) and return typed failures with a code, never provider text. Event text is `UntrustedText` and
-  never reaches an audit row, log, error body, tool argument, approval card, sync report or any response except the
-  two owner-only GETs `GET /integrations/calendar/events` and `.../accounts/{id}/calendars`, which show subject,
-  location and calendar name (at most 500 characters each; never organizer, attendees or body) through the view
-  functions in `apps/api/calendar_routes.py`, the only callers of `reveal()` (threat model T24). A sync is requested
-  only by `POST /integrations/calendar/accounts/{id}/sync` or `POST /actions`, through `ActionGate` and `Executor`. `calendar.sync` is an `external_read`
-  tool: gate registry only (never proposable), named in `external_read_allowlist` in `apps/api/main.py`, run through
-  `request_sync`. Events are hidden only by `CalendarStore.apply_calendar_snapshot` after that calendar's fetch fully
-  succeeded; an error never hides anything. A store that cannot be read ends a sync `inconclusive`, never success.
-  An account with no provider is refused, never served fake data. The accounts of different people or mailboxes are
-  never merged: an event's key is (account, calendar, provider event id). Sign-in (`outlook/auth.py`,
-  `apps/api/integrations.py`, `docs/threat-model.md` T22 and T23): only `auth.py` imports `msal`; MSAL's
-  objects, codes, states, verifiers and tokens are never logged, returned or stored, and failures are reason codes. The
-  token cache is persisted only through `msal-extensions` encryption outside the repo and every approved root, else
-  kept in memory; never add a plaintext fallback or a client secret. The sign-in callback is not an owner route: it
-  lives on its own listener bound to `127.0.0.1` (never another address), serving one path with fixed responses that
-  reflect nothing, no access line (`SilentProtocol`: uvicorn logs by whether the shared `uvicorn.access` logger has a
-  handler, and that line carries the code and state), `proxy_headers` off, uvicorn's signals and logging left alone,
-  and a per-client failure limit. The redirect URI host must be `127.0.0.1`. Routes that start or show sign-in use
-  `OwnerAccess.guard`; `GraphCalendarProvider` is given to a sync only once Outlook is configured.
+- Calendar (`packages/calendar`, `docs/adr/0007-*`, `docs/calendar-setup.md`): providers (Graph, Google, iCloud via
+  classic Outlook, demo) are read-only (no write call exists) and fail with `ProviderError` subclasses carrying a code,
+  never provider text. A connection is identified by (provider, subject); its confirmed email is display and sign-in
+  hint only and never merges connections. Event text is `UntrustedText` and never reaches an audit row, log, error
+  body, tool argument, approval card, fetch report or any response except `GET /calendar/months/{month}` and
+  `GET /calendar/connections/{id}/calendars`, built by `_event_view` and `_source_view` in `apps/api/calendar_routes.py`,
+  the only callers of `reveal()` (T24; organizer and attendees are never returned). Months are fetched only by
+  `calendar.fetch_month` (`external_read`, gate registry only, allowlisted in `apps/api/main.py`) through
+  `request_fetch`; keys are derived in code (`MonthService`, `AutoRefresher`). A month is replaced only by
+  `CalendarStore.apply_month` after that calendar's fetch fully succeeded; a failure never hides anything, and one
+  connection's failure never touches another's. A connection with no configured provider is refused, never served
+  sample data. Sign-in (`packages/calendar/auth`, `apps/api/calendar_runtime.py`, `apps/api/calendar_callback.py`, T22
+  and T23): only `auth/microsoft.py` imports `msal`; codes, states, verifiers and tokens are never logged, returned or
+  stored in the DB, and failures are reason codes. Tokens persist only through `msal-extensions` encryption outside the
+  repo and every approved root, else in memory; never add a plaintext fallback. The callbacks are not owner routes:
+  each provider's listener is bound to `127.0.0.1` only, serves one path with fixed responses that reflect nothing,
+  writes no access line (`SilentProtocol`), keeps `proxy_headers` off and has a per-client failure limit. Redirect
+  hosts are `127.0.0.1`. Routes that start sign-in use `OwnerAccess.guard`; the GUI opens only Microsoft's and Google's
+  own sign-in hosts.
 - GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
   tokens in `index.css`. New API types are mirrored by hand in `src/lib/types.ts`. Check with `npm run typecheck`,
   `npm test` and `npm run build`, then `npm run e2e` (real Chrome against a throwaway stack from
@@ -109,7 +107,7 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   Codex, or Google Antigravity CLI executable in a PTY from an approved root, or open the fixed Perplexity website. `apply_file_patch` stays refused. Keep error strings as
   reason codes, never response bodies; the one exception is a server `detail` on a 403, 404, 409, 422 or 503, which
   passes only if it is an exact entry of the fixed `DETAIL_CODES` list in `api.rs` (a 401 never does). The desktop has
-  no calendar sign-in command: adding a Microsoft account happens in the web app. The Rust side may read `OWNER_API_TOKEN` from `.env` to sign in (the token never
+  no calendar sign-in command: connecting or reconnecting an account happens in the web app. The Rust side may read `OWNER_API_TOKEN` from `.env` to sign in (the token never
   reaches the web view, a log or a return value) plus the non-secret `SIVART_API_URL`, `SIVART_APPROVED_ROOTS`,
   `REPO_ROOTS` and `SIVART_CONTEXT_FILES`; no other `.env` key is read, and the last non-empty value of a key wins
   (as in the API). Check with `npm run typecheck`, `npm test`, `cargo test`.

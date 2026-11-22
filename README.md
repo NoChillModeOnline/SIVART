@@ -44,7 +44,7 @@ It isn't production-ready. More detail is in [docs/sivart-os.md](docs/sivart-os.
   can only propose.
 - `packages/skills`, `packages/runs`, `packages/orchestrator` and `packages/verification` hold skills, run storage,
   work orders and the read-back checks.
-- `packages/integrations` and `packages/memory` are empty for now.
+- `packages/memory` is empty for now; the calendar lives in `packages/calendar`.
 
 The stack is Python 3.12 (managed by uv), FastAPI, Pydantic, SQLAlchemy with asyncpg, and Postgres with pgvector.
 Ollama is optional and only used for local inference. Setup doesn't download any models.
@@ -132,55 +132,42 @@ and if the audit write fails, nothing is authorized.
 The HTTP routes (approvals, actions, `/propose`, signals and work orders) are in [docs/api.md](docs/api.md).
 Work-order states are in [docs/workflow-states.md](docs/workflow-states.md).
 
-## Outlook calendar (read-only)
+## Calendar (Outlook and Google, read-only)
 
-SIVART can read several Outlook calendars (work, school and personal) and never writes to one. Sign-in is off until
-you register an app with Microsoft; nothing here is needed to run anything else.
+SIVART shows events from any mix of Microsoft (Outlook.com, Microsoft 365 work or school) and Google
+(Gmail, Workspace) accounts, several per provider, in one month calendar. It never writes to a
+calendar. Each provider is off until you register an OAuth app; nothing here is needed to run
+anything else. **Setup, permissions, environment variables and local testing:
+[docs/calendar-setup.md](docs/calendar-setup.md).** Design: [ADR 0007](docs/adr/0007-unified-calendar-by-month.md).
 
-1. In the Microsoft Entra admin center, register an app. Supported accounts: **any organizational directory and
-   personal Microsoft accounts**. Platform: **Mobile and desktop applications**. Add the redirect URI
-   `http://127.0.0.1:8765/integrations/outlook/callback` (the portal's text box refuses `http://127.0.0.1`, so add it in
-   the app **manifest**; the path must be exactly that, Microsoft matches on it). API permission: delegated
-   **Calendars.ReadBasic** only. There is no client secret. Try "Allow public client flows" **off** first, and turn it
-   on only if sign-in asks for it. For Exchange shared calendars (optional, work or school only) also add delegated
-   **Calendars.Read.Shared**, list the mailboxes in `OUTLOOK_SHARED_MAILBOXES`, and sign in again.
-2. Put the app's Application (client) ID in `.env` as `OUTLOOK_CLIENT_ID`. It is an id, not a secret. Leave
-   `OUTLOOK_AUTHORITY`, `OUTLOOK_REDIRECT_URI` and `OUTLOOK_TOKEN_CACHE_DIR` blank unless you need to change them.
-3. Restart the API. `GET /integrations/outlook` (owner only) shows what is missing, or the accounts and how sign-in
-   stands. `POST /integrations/outlook/sign-in` with `{"label": "Work", "kind": "work"}` returns the Microsoft address
-   to open in your browser. `kind` is `work` or `school`; a personal account is detected on its own. Run it once per
-   account.
+- Connect accounts in **Integrations** (**Connect Outlook account**, **Connect Google account**),
+  then open **Calendar**. Each account can be reconnected or disconnected on its own.
+- Each viewed month is fetched per account through the policy gate (`calendar.fetch_month`, an
+  allowlisted external read), stored, and served. An account whose sign-in expired or whose
+  provider is down says so and keeps its last loaded events; the others are unaffected.
+- Sign-in returns to a small page on its own listener, `127.0.0.1` only (Outlook: the port in
+  `OUTLOOK_REDIRECT_URI`, 8765 by default; Google: 8766). The owner API gets no public route.
+- Tokens are never stored in Postgres, `.env`, logs or responses. They live encrypted by the
+  platform (DPAPI, Keychain, libsecret) outside the repo, or in memory only where there is no
+  encryption. There is no plaintext fallback.
 
-How it works, and what to expect:
-
-- Microsoft sends the browser back to a small page on **its own listener, `127.0.0.1` only** (port 8765 by default,
-  the port in `OUTLOOK_REDIRECT_URI`). That listener serves that one page and nothing else. The owner API gets no
-  public route. If the port is taken, the API still starts, and sign-in reports `sign_in_unavailable`.
-- Tokens are never stored in Postgres, `.env`, logs or API responses. They are kept in a folder outside this repo,
-  **encrypted by the platform's own store (Windows DPAPI, macOS Keychain)**. Where the platform offers none (for
-  example headless Linux), they are kept **in memory only**, so a restart means signing in again. There is no
-  plaintext fallback. `cache_persisted` in the status says which one you have.
-- The redirect carries the sign-in code in its address. The code is single use, bound to a secret that never leaves
-  this process, and valid for 10 minutes; logs and traces never see it.
-- Not verified here: Windows DPAPI and macOS Keychain encryption, how a tenant that blocks user consent looks to the
-  browser, and a real account end to end. They need your own sign-in test (see `docs/phase-2-plan.md`).
-- `calendar.sync` refuses an Outlook account until sign-in is configured. It never shows sample data for a real account.
-
-The owner routes for the calendar (all owner-only; a cookie write needs the CSRF header; `GET`s and small writes share the
-run budget, a sync uses the owner budget like `POST /actions`):
+The owner routes (all owner-only; cookie writes need the CSRF header):
 
 | Route | What it does |
 |---|---|
-| `GET /integrations/calendar/accounts` | Accounts that are not removed, each with a `demo` flag, when it last synced and when it last succeeded, plus `demo_accounts_enabled` so a GUI never guesses from a refused request |
-| `DELETE /integrations/calendar/accounts/{id}` | Remove an account: tokens are forgotten first, then it is hidden. Nothing is deleted; safe to repeat |
-| `GET /integrations/calendar/accounts/{id}/calendars` | The account's calendars and whether each is on. Empty (`synced: false`) until the first sync |
-| `PATCH /integrations/calendar/accounts/{id}/calendars/{calendar_id}` | `{"enabled": true or false}`. A calendar that is off shows no events |
-| `GET /integrations/calendar/events?start=&end=` | Events in a UTC window of at most 45 days, at most 500 (`truncated` says if more), optional `account_id` filters |
-| `POST /integrations/calendar/accounts/{id}/sync` | `{"idempotency_key": "..."}` (one per button press; repeating it replays the answer). Through the same gate and executor as every tool |
-| `POST /integrations/calendar/demo-accounts` | Only when `DEMO_CALENDAR_ENABLED=true`: a clearly labelled demo account with sample events, to try the app without Microsoft |
+| `GET /calendar/providers` | Whether Outlook and Google are set up (with steps if not), how tokens are kept, recent sign-ins |
+| `GET /calendar/connections` | Connected accounts: provider, label, confirmed email, status, last load |
+| `POST /calendar/connections/outlook` · `/google` | `{"label", "login_hint"?, "kind"?}`: returns the provider's sign-in address |
+| `POST /calendar/connections/{id}/reconnect` | Sign in again with the account's email as the hint |
+| `DELETE /calendar/connections/{id}` | Disconnect: tokens first, then the account is hidden. Safe to repeat |
+| `GET /calendar/connections/{id}/calendars` · `PATCH .../calendars/{calendar_id}` | List calendars; turn one on or off |
+| `GET /calendar/months/{YYYY-MM}` | One month across accounts (stale months are fetched first), with each account's load state |
+| `POST /calendar/months/{YYYY-MM}/refresh` | `{"idempotency_key"}`: fetch even a fresh month (owner budget, like `POST /actions`) |
+| `POST /calendar/demo-connections` | Only when `DEMO_CALENDAR_ENABLED=true`: a labelled sample account |
 
-Subjects, locations and calendar names are shown to you by the events and calendars `GET`s and by nothing else: never in a
-log, an audit row, an error or a sync report (threat model T24). Organizers, attendees and message bodies are never returned.
+Titles, locations and calendar names reach you only through the month and calendars `GET`s, never
+a log, audit row, error or fetch report (threat model T24). Organizers, attendees and bodies are
+never returned.
 
 ## Checks
 
@@ -235,9 +222,8 @@ description. The adversarial proposer tests (`tests/evals/test_proposer_adversar
 ## Current limitations
 
 - Nothing can act outside this machine. The tools are `notes.create` (an internal write), the opt-in `obsidian.*`
-  tools (which always need approval), `fake.tasks.create`, the demo adapter, and `calendar.sync`, a read that
-  copies one calendar account into local tables (only the owner API starts it; a model cannot, and nothing calls it
-  yet from the GUI).
+  tools (which always need approval), `fake.tasks.create`, the demo adapter, and `calendar.fetch_month`, a read that
+  copies one calendar account's month into local tables (only the owner API starts it; a model cannot).
 - Work orders only handle one type, `create_task`, with one step. Stuck work orders aren't swept; you reconcile them
   by hand.
 - Run one API process and one worker. Rate limits, lockouts and single-use tracking live in memory.

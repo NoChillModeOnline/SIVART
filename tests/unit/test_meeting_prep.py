@@ -7,16 +7,16 @@ import pytest
 import structlog
 from pydantic import ValidationError
 
-from packages.integrations.outlook.memory import InMemoryCalendarStore
-from packages.integrations.outlook.models import (
-    AccountStatus,
-    CalendarAccount,
+from packages.calendar.memory import InMemoryCalendarStore
+from packages.calendar.models import (
     CalendarEvent,
-    CalendarInfo,
-    SyncOutcome,
-    SyncResult,
+    CalendarSource,
+    Connection,
+    ConnectionStatus,
+    FetchOutcome,
+    MonthFetch,
 )
-from packages.integrations.outlook.untrusted import UntrustedText
+from packages.calendar.untrusted import UntrustedText
 from packages.runs.memory import InMemoryRunStore
 from packages.runs.models import EventKind, EventSource
 from packages.runs.service import RunService
@@ -46,42 +46,57 @@ def _text(value: str) -> UntrustedText:
 
 
 async def _account(
-    store: InMemoryCalendarStore,
-    label: str,
-    *,
-    provider: str = "fake",
-    status: AccountStatus = AccountStatus.CONNECTED,
+    store: InMemoryCalendarStore, label: str, *, provider: str = "demo"
 ) -> tuple[UUID, UUID]:
-    """An account with one enabled calendar; returns (account id, calendar id)."""
+    """A connection with one enabled calendar; returns (connection id, calendar id)."""
     account_id = uuid4()
-    await store.add_account(
-        CalendarAccount.model_validate(
+    await store.add_connection(
+        Connection.model_validate(
             {
                 "id": account_id,
                 "provider": provider,
                 "label": label,
-                "tenant_kind": "work",
-                "status": status,
+                "kind": "work",
+                "status": ConnectionStatus.CONNECTED,
+                "created_at": NOW,
+                "updated_at": NOW,
             }
         ),
-        msal_account_id=None,
-        at=NOW,
+        subject=str(account_id),
     )
     calendar_id = uuid4()
-    await store.upsert_calendars(
+    await _calendar(store, account_id, calendar_id, "primary", enabled=True)
+    return account_id, calendar_id
+
+
+async def _calendar(
+    store: InMemoryCalendarStore, account_id: UUID, calendar_id: UUID, name: str, *, enabled: bool
+) -> None:
+    known = await store.list_sources(account_id)  # an upsert is the whole listing
+    await store.upsert_sources(
         account_id,
         [
-            CalendarInfo(
+            *known,
+            CalendarSource(
                 id=calendar_id,
-                account_id=account_id,
-                provider_calendar_id="primary",
+                connection_id=account_id,
+                provider_calendar_id=name,
                 name=_text(HOSTILE),
-                enabled=True,
-            )
+                is_default=enabled,
+                enabled=enabled,
+            ),
         ],
         at=NOW,
     )
-    return account_id, calendar_id
+
+
+async def _put(store: InMemoryCalendarStore, events: list[CalendarEvent]) -> None:
+    """Store events as fetched months: each calendar's March is exactly these events."""
+    by_calendar: dict[tuple[UUID, UUID], list[CalendarEvent]] = {}
+    for event in events:
+        by_calendar.setdefault((event.connection_id, event.calendar_id), []).append(event)
+    for (connection_id, calendar_id), group in by_calendar.items():
+        await store.apply_month(connection_id, calendar_id, "2026-03", group)
 
 
 def _event(
@@ -90,22 +105,20 @@ def _event(
     provider_id: str = HOSTILE_ID,
     *,
     at: datetime = datetime(2026, 3, 3, 14, 0, tzinfo=UTC),
-    removed: bool = False,
 ) -> CalendarEvent:
     return CalendarEvent(
-        account_id=account_id,
+        connection_id=account_id,
         calendar_id=calendar_id,
         provider_event_id=provider_id,
-        subject=_text(HOSTILE),
+        title=_text(HOSTILE),
         location=_text(HOSTILE),
         organizer=_text(HOSTILE),
         attendees=(_text(HOSTILE), _text("Second Person")),
         starts_at=at,
         ends_at=at + timedelta(hours=1),
         time_zone="UTC",
-        source_link="https://outlook.example.test/evil?x=" + "a" * 20,
-        fetched_at=NOW,
-        removed=removed,
+        web_link="https://outlook.example.test/evil?x=" + "a" * 20,
+        meeting_link="https://teams.example.test/evil",
     )
 
 
@@ -116,7 +129,7 @@ def _input(**over: object) -> MeetingPrepInput:
 async def test_hostile_event_text_never_reaches_the_report() -> None:
     store = InMemoryCalendarStore()
     account_id, calendar_id = await _account(store, "Work mail")
-    await store.upsert_events([_event(account_id, calendar_id)])
+    await _put(store, [_event(account_id, calendar_id)])
 
     report = await run_meeting_prep(_input(), store)
     blob = report.model_dump_json() + render_markdown(report)
@@ -138,7 +151,7 @@ async def test_two_accounts_with_the_same_provider_event_stay_two_events() -> No
     first = await _account(store, "One")
     second = await _account(store, "Two")
     for account_id, calendar_id in (first, second):
-        await store.upsert_events([_event(account_id, calendar_id, "same-id")])
+        await _put(store, [_event(account_id, calendar_id, "same-id")])
 
     report = await run_meeting_prep(_input(), store)
 
@@ -151,29 +164,20 @@ async def test_two_accounts_with_the_same_provider_event_stay_two_events() -> No
 async def test_disconnected_accounts_disabled_calendars_and_removed_events_are_left_out() -> None:
     store = InMemoryCalendarStore()
     live = await _account(store, "Live")
-    gone = await _account(store, "Gone", status=AccountStatus.DISCONNECTED)
-    await store.upsert_events([_event(gone[0], gone[1], "g1")])
+    gone = await _account(store, "Gone")
+    await _put(store, [_event(gone[0], gone[1], "g1")])
+    await store.disconnect(gone[0], at=NOW)
     off_calendar = uuid4()
-    await store.upsert_calendars(
-        live[0],
-        [
-            CalendarInfo(
-                id=off_calendar,
-                account_id=live[0],
-                provider_calendar_id="off",
-                name=_text("x"),
-                enabled=False,
-            )
-        ],
-        at=NOW,
-    )
-    await store.upsert_events(
+    await _calendar(store, live[0], off_calendar, "off", enabled=False)
+    await _put(
+        store,
         [
             _event(live[0], live[1], "keep"),
-            _event(live[0], live[1], "removed", removed=True),
+            _event(live[0], live[1], "removed"),
             _event(live[0], off_calendar, "disabled"),
-        ]
+        ],
     )
+    await _put(store, [_event(live[0], live[1], "keep")])  # "removed" vanished at the provider
 
     report = await run_meeting_prep(_input(), store)
 
@@ -187,7 +191,7 @@ async def test_account_and_calendar_filters_narrow_the_brief() -> None:
     one = await _account(store, "One")
     two = await _account(store, "Two")
     for account_id, calendar_id in (one, two):
-        await store.upsert_events([_event(account_id, calendar_id, "e")])
+        await _put(store, [_event(account_id, calendar_id, "e")])
 
     by_account = await run_meeting_prep(_input(account_ids=[str(one[0])]), store)
     by_calendar = await run_meeting_prep(_input(calendar_ids=[str(two[1])]), store)
@@ -225,12 +229,13 @@ async def test_the_range_is_aware_ordered_bounded_and_normalised_to_utc() -> Non
 async def test_events_outside_the_range_are_not_included() -> None:
     store = InMemoryCalendarStore()
     account_id, calendar_id = await _account(store, "A")
-    await store.upsert_events(
+    await _put(
+        store,
         [
             _event(account_id, calendar_id, "in"),
             _event(account_id, calendar_id, "before", at=datetime(2026, 3, 1, 23, tzinfo=UTC)),
             _event(account_id, calendar_id, "after", at=datetime(2026, 3, 9, 0, tzinfo=UTC)),
-        ]
+        ],
     )
     report = await run_meeting_prep(_input(), store)
     assert len(report.events) == 1
@@ -239,7 +244,7 @@ async def test_events_outside_the_range_are_not_included() -> None:
 async def test_sections_cite_sources_or_say_they_have_none() -> None:
     store = InMemoryCalendarStore()
     account_id, calendar_id = await _account(store, "A")
-    await store.upsert_events([_event(account_id, calendar_id, "e")])
+    await _put(store, [_event(account_id, calendar_id, "e")])
     report = await run_meeting_prep(_input(), store)
     by_title = {s.title: s for s in report.sections}
 
@@ -265,14 +270,17 @@ async def test_sync_state_is_taken_from_the_last_good_sync() -> None:
     store = InMemoryCalendarStore()
     synced, _ = await _account(store, "Synced")
     never, _ = await _account(store, "Never")
-    await store.record_sync(
-        SyncResult(
-            account_id=synced,
-            outcome=SyncOutcome.OK,
+    await store.record_fetch(
+        MonthFetch(
+            connection_id=synced,
+            month="2026-03",
+            outcome=FetchOutcome.OK,
             fetched=3,
             started_at=NOW,
             finished_at=NOW + timedelta(seconds=1),
-        )
+        ),
+        ConnectionStatus.CONNECTED,
+        idempotency_key="k1",
     )
     report = await run_meeting_prep(_input(), store)
     by_id = {a.id: a for a in report.accounts}
@@ -310,7 +318,7 @@ async def test_a_run_makes_no_model_probe_writes_no_model_events_and_logs_no_tex
 ) -> None:
     store = InMemoryCalendarStore()
     account_id, calendar_id = await _account(store, "A")
-    await store.upsert_events([_event(account_id, calendar_id)])
+    await _put(store, [_event(account_id, calendar_id)])
     registry = SkillRegistry()
     register(registry, store)
     runs = InMemoryRunStore()

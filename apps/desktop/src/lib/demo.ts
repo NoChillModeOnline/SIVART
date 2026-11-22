@@ -1,5 +1,5 @@
 import { onMcpStatus, onRunList, onStateTransition, onStdout, onWorkerState } from "./events";
-import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type OutlookStatus, type SyncReport } from "./types";
+import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type CalendarProviders, type MonthRefresh } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
@@ -117,7 +117,7 @@ export function startDemo(): () => void {
 // ---- Demo calendar accounts: in memory only, so the Integrations screen works outside Tauri. ----
 
 const DEMO_STAMP = "2026-11-17T09:00:00Z";
-const demoSync = { outcome: "ok", fetched: 12, started_at: DEMO_STAMP, finished_at: DEMO_STAMP, retry_after_seconds: null };
+const demoFetch = { month: "2026-11", outcome: "ok", finished_at: DEMO_STAMP, retry_after_seconds: null };
 
 interface DemoState {
   accounts: CalendarAccount[];
@@ -125,11 +125,11 @@ interface DemoState {
 }
 
 function freshDemoState(): DemoState {
-  const account = (id: string, label: string, synced: boolean): CalendarAccount => ({
-    id, provider: "fake", label, tenant_kind: "unknown", status: "connected", demo: true,
-    last_sync: synced ? demoSync : null, last_ok_sync: synced ? demoSync : null,
+  const account = (id: string, label: string, loaded: boolean): CalendarAccount => ({
+    id, provider: "demo", label, kind: "unknown", email: null, status: "connected", needs_sign_in: false,
+    demo: true, last_fetch: loaded ? demoFetch : null, last_ok_fetch: loaded ? demoFetch : null,
   });
-  const calendar = (id: string, name: string, enabled: boolean): CalendarInfo => ({ id, name, enabled, demo: true });
+  const calendar = (id: string, name: string, enabled: boolean): CalendarInfo => ({ id, name, is_default: enabled, enabled });
   return {
     accounts: [account("a1000000-0000-4000-8000-000000000001", "Demo work", true), account("a2000000-0000-4000-8000-000000000002", "Demo personal", false)],
     calendars: {
@@ -192,28 +192,29 @@ export const demoIpc = {
 
   decideApproval: (_id: string, _approve: boolean): Promise<void> => Promise.resolve(),
 
-  integrationsStatus: (): Promise<OutlookStatus> =>
+  integrationsStatus: (): Promise<CalendarProviders> =>
     Promise.resolve({
-      state: "disconnected",
-      configured: false,
-      steps: [
-        "Register an app in the Microsoft Entra admin center (demo text).",
-        "Copy its Application (client) ID into .env as OUTLOOK_CLIENT_ID.",
-        "Restart SIVART, then add an account in the web app.",
-      ],
-      listener: { running: false, reason: "not_started" },
-      cache_persisted: null,
+      outlook: {
+        configured: false, sign_in_available: false, listener: "not_started", tokens: null,
+        steps: ["Register an app in the Microsoft Entra admin center (demo text).", "Restart SIVART, then connect an account in the web app."],
+      },
+      google: {
+        configured: false, sign_in_available: false, listener: "not_started", tokens: null,
+        steps: ["Create a Google Cloud Desktop app OAuth client (demo text)."],
+      },
+      icloud_configured: false,
+      demo_enabled: true,
       attempts: [],
     }),
 
   calendarAccounts: (): Promise<CalendarAccounts> =>
-    Promise.resolve({ accounts: structuredClone(demoState.accounts), demo_accounts_enabled: true }),
+    Promise.resolve({ connections: structuredClone(demoState.accounts) }),
 
   calendarList: (accountId: string): Promise<CalendarList> => {
     const calendars = demoState.calendars[accountId];
     const account = demoState.accounts.find((a) => a.id === accountId);
-    if (account === undefined || calendars === undefined) return Promise.reject("unknown_account");
-    return Promise.resolve({ synced: account.last_sync !== null, calendars: structuredClone(calendars) });
+    if (account === undefined || calendars === undefined) return Promise.reject("unknown_connection");
+    return Promise.resolve({ loaded: account.last_fetch !== null, calendars: structuredClone(calendars) });
   },
 
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> => {
@@ -223,20 +224,24 @@ export const demoIpc = {
     return Promise.resolve({ id: calendarId, enabled });
   },
 
-  syncCalendarAccount: (accountId: string, _idempotencyKey: string): Promise<SyncReport> => {
+  refreshCalendarAccount: (accountId: string, month: string, _idempotencyKey: string): Promise<MonthRefresh> => {
     const account = demoState.accounts.find((a) => a.id === accountId);
-    if (account === undefined) return Promise.reject("unknown_account");
-    account.last_sync = { ...demoSync, finished_at: new Date().toISOString() };
-    account.last_ok_sync = account.last_sync;
+    if (account === undefined) return Promise.reject("unknown_connection");
+    const finished = new Date().toISOString();
+    account.last_fetch = { ...demoFetch, month, finished_at: finished };
+    account.last_ok_fetch = account.last_fetch;
     demoState.calendars[accountId] ??= [];
     if (demoState.calendars[accountId].length === 0) {
-      demoState.calendars[accountId].push({ id: crypto.randomUUID(), name: "Calendar", enabled: true, demo: true });
+      demoState.calendars[accountId].push({ id: crypto.randomUUID(), name: "Calendar", is_default: true, enabled: true });
     }
-    return Promise.resolve({ outcome: "ok", reason: null, fetched: 12, calendars: demoState.calendars[accountId].length, retry_after_seconds: null, replayed: false });
+    return Promise.resolve({
+      month,
+      connections: [{ connection_id: accountId, state: "fetched", outcome: "ok", retry_after_seconds: null, loaded_at: finished }],
+    });
   },
 
   removeCalendarAccount: (accountId: string): Promise<void> => {
-    if (!demoState.accounts.some((a) => a.id === accountId)) return Promise.reject("unknown_account");
+    if (!demoState.accounts.some((a) => a.id === accountId)) return Promise.reject("unknown_connection");
     demoState.accounts = demoState.accounts.filter((a) => a.id !== accountId);
     return Promise.resolve();
   },
@@ -244,7 +249,8 @@ export const demoIpc = {
   createDemoAccount: (label: string, _idempotencyKey: string): Promise<void> => {
     const id = crypto.randomUUID();
     demoState.accounts.push({
-      id, provider: "fake", label, tenant_kind: "unknown", status: "connected", demo: true, last_sync: null, last_ok_sync: null,
+      id, provider: "demo", label, kind: "unknown", email: null, status: "connected", needs_sign_in: false,
+      demo: true, last_fetch: null, last_ok_fetch: null,
     });
     demoState.calendars[id] = [];
     return Promise.resolve();

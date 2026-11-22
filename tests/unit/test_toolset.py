@@ -6,9 +6,9 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from apps.api.toolset import ToolDeps, build_handlers, gate_registry, proposer_registry
-from packages.integrations.outlook.memory import InMemoryCalendarStore
-from packages.integrations.outlook.resolve import default_resolver
-from packages.integrations.outlook.sync import CALENDAR_SYNC
+from packages.calendar.fetch import CALENDAR_FETCH_MONTH as CALENDAR_SYNC
+from packages.calendar.memory import InMemoryCalendarStore
+from packages.calendar.providers.demo import DemoCalendarProvider
 from packages.tools.fake_tasks import FAKE_TASKS_CREATE, SqlFakeTaskAdapter
 from packages.tools.notes import NOTES_CREATE
 from packages.tools.obsidian import OBSIDIAN_WRITE
@@ -31,7 +31,7 @@ def test_every_gate_tool_has_a_handler_and_no_extras(vault: Path | None) -> None
         SqlFakeTaskAdapter(engine),
         vault,
         InMemoryCalendarStore(),
-        default_resolver(lambda: datetime.now(UTC)),
+        lambda _connection: DemoCalendarProvider(lambda: datetime.now(UTC)),
     )
     handlers = build_handlers(deps)
     assert sorted(handlers) == gate_registry(vault).names()
@@ -57,7 +57,7 @@ def test_obsidian_write_stays_an_external_effect() -> None:
     assert NOTES_CREATE.risk_tier is RiskTier.WRITE_INTERNAL  # the only allowlisted tool
 
 
-def test_calendar_sync_is_gated_but_a_model_can_never_propose_it(vault: Path | None) -> None:
+def test_calendar_fetch_is_gated_but_a_model_can_never_propose_it(vault: Path | None) -> None:
     assert CALENDAR_SYNC.name in gate_registry(vault).names()
     assert CALENDAR_SYNC.name not in proposer_registry(vault).names()
     assert CALENDAR_SYNC.risk_tier is RiskTier.EXTERNAL_READ

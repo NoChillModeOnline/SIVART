@@ -16,16 +16,17 @@ async function addDemo(page: Page, label: string): Promise<void> {
 }
 
 test.describe("integrations", () => {
-  test("Outlook is not set up on the throwaway stack: setup steps, no sign-in form", async ({ page }) => {
+  test("neither provider is set up on the throwaway stack: setup steps, no sign-in form", async ({ page }) => {
     await openIntegrations(page);
-    const setup = page.getByRole("region", { name: "Outlook setup" });
-    await expect(setup.getByText("Outlook sign-in is not set up yet")).toBeVisible();
-    await expect(setup.getByText(/OUTLOOK_CLIENT_ID/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sign in with Microsoft" })).toHaveCount(0);
-    await expect(page.getByText("Set up Outlook sign-in first")).toBeVisible();
+    const outlook = page.getByLabel("Connect Outlook account", { exact: true });
+    const google = page.getByLabel("Connect Google account", { exact: true });
+    await expect(outlook.getByText(/OUTLOOK_CLIENT_ID/)).toBeVisible();
+    await expect(google.getByText(/GOOGLE_CALENDAR_CLIENT_ID/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect Outlook account" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Connect Google account" })).toHaveCount(0);
   });
 
-  test("two demo accounts are separate rows with a Demo badge; sync, then remove one", async ({ page }, info) => {
+  test("two demo accounts are separate rows; calendars switch; disconnect one", async ({ page }, info) => {
     const a = unique("Sandbox A");
     const b = unique("Sandbox B");
     await openIntegrations(page);
@@ -35,31 +36,27 @@ test.describe("integrations", () => {
     const rowA = page.getByRole("listitem", { name: `Account ${a}`, exact: true });
     const rowB = page.getByRole("listitem", { name: `Account ${b}`, exact: true });
     await expect(rowA.getByText("Demo", { exact: true })).toBeVisible();
-    await expect(rowB.getByText("Demo", { exact: true })).toBeVisible();
-    await expect(rowA.getByText("Never synced")).toBeVisible();
+    await expect(rowB.getByText("Not loaded yet")).toBeVisible();
 
-    // Sync one: it says how it ended, and the other is untouched.
-    await rowA.getByRole("button", { name: "Sync now" }).click();
-    await expect(rowA.getByRole("status").filter({ hasText: /Synced \d+ events?\./ })).toBeVisible();
-    await expect(rowA.getByText("Never synced")).toHaveCount(0);
-    await expect(rowB.getByText("Never synced")).toBeVisible();
+    // Opening the calendar loads this month for every account, which lists their calendars.
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    await nav.getByRole("link", { name: "Calendar", exact: true }).click();
+    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("gridcell").filter({ hasText: "Team standup" }).first()).toBeVisible();
+    await nav.getByRole("link", { name: "Integrations" }).click();
 
-    // Its calendars appear after that first sync and can be switched off and on again.
     await rowA.getByRole("button", { name: "Calendars" }).click();
-    const sw = rowA.getByRole("switch").first();
-    await expect(sw).toHaveAttribute("aria-checked", /^(true|false)$/);
-    const before = await sw.getAttribute("aria-checked");
-    const flipped = before === "true" ? "false" : "true";
+    const sw = rowA.getByRole("switch", { name: "Show calendar Birthdays" });
+    await expect(sw).toHaveAttribute("aria-checked", "false");
     await sw.click();
-    await expect(sw).toHaveAttribute("aria-checked", flipped);
+    await expect(sw).toHaveAttribute("aria-checked", "true");
     await sw.click();
-    await expect(sw).toHaveAttribute("aria-checked", before ?? "");
+    await expect(sw).toHaveAttribute("aria-checked", "false");
 
     await page.screenshot({ path: info.outputPath("integrations.png"), fullPage: true });
 
-    // Removing asks first; B is left alone.
-    await rowA.getByRole("button", { name: "Remove" }).click();
-    await rowA.getByRole("button", { name: "Yes, remove" }).click();
+    await rowA.getByRole("button", { name: "Disconnect" }).click();
+    await rowA.getByRole("button", { name: "Yes, disconnect" }).click();
     await expect(rowA).toHaveCount(0);
     await expect(rowB).toBeVisible();
     await page.reload();

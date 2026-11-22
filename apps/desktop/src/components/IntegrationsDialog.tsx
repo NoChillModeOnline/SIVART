@@ -3,18 +3,20 @@ import { useEffect, useState } from "react";
 import {
   REFRESH_MS,
   STATUS_TEXT,
+  loadedLine,
   statusHint,
-  syncLines,
   webAddress,
+  whoText,
 } from "../lib/integrations";
 import { reasonText } from "../lib/reasons";
-import type { CalendarAccount } from "../lib/types";
+import type { CalendarAccount, ProviderInfo } from "../lib/types";
 import { useIntegrationsStore } from "../store/useIntegrationsStore";
 
 /**
- * Calendar accounts: which are connected, how they last synced, and what the owner can do. Every
- * label and calendar name is text from outside, so it is only ever rendered as a text node.
- * Adding a Microsoft account is not done here: it needs a browser, so it lives in the web app.
+ * Calendar accounts: which Outlook and Google accounts are connected, when they last loaded, and
+ * what the owner can do. Every label, email and calendar name is text from outside, so it is only
+ * ever rendered as a text node. Connecting or reconnecting needs a browser, so it lives in the web
+ * app; this window never opens a provider's address.
  */
 export function IntegrationsDialog() {
   const open = useIntegrationsStore((s) => s.open);
@@ -64,37 +66,41 @@ export function IntegrationsDialog() {
   );
 }
 
+function ProviderLine({ name, info }: { name: string; info: ProviderInfo }) {
+  return (
+    <div className="mt-1 text-xs text-zinc-300">
+      <p>
+        {name}:{" "}
+        {!info.configured
+          ? "not set up"
+          : info.sign_in_available
+            ? "ready to connect from the web app"
+            : `sign-in unavailable (${info.listener})`}
+        {info.tokens === "memory_only" || info.tokens === "encryption_unavailable"
+          ? " · tokens in memory only (sign in again after a restart)"
+          : info.tokens === "encrypted"
+            ? " · tokens encrypted on this computer"
+            : ""}
+      </p>
+      {!info.configured && info.steps.length > 0 && (
+        <ol className="mt-1 list-decimal space-y-1 pl-5">
+          {info.steps.map((step, i) => <li key={i}>{step}</li>)}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function SetupSection() {
   const status = useIntegrationsStore((s) => s.status);
   if (status === null) return null;
   return (
-    <section aria-label="Outlook setup">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Outlook</h3>
-      {status.configured ? (
-        <ul className="mt-1 space-y-0.5 text-xs text-zinc-300">
-          <li>Sign-in is set up.</li>
-          <li>
-            Sign-in return address: {status.listener.running ? "listening" : `not listening (${status.listener.reason})`}
-          </li>
-          <li>
-            Token cache:{" "}
-            {status.cache_persisted === true
-              ? "encrypted on this computer"
-              : status.cache_persisted === false
-                ? "memory only (sign in again after a restart)"
-                : "unknown"}
-          </li>
-          {status.attempts.some((a) => a.status === "pending") && <li>A sign-in is waiting in the browser.</li>}
-        </ul>
-      ) : (
-        <div className="mt-1 text-xs text-zinc-300">
-          <p>Outlook sign-in is not set up yet. To set it up:</p>
-          <ol className="mt-1 list-decimal space-y-1 pl-5">
-            {status.steps.map((step, i) => (
-              <li key={i}>{step}</li>
-            ))}
-          </ol>
-        </div>
+    <section aria-label="Calendar setup">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Providers</h3>
+      <ProviderLine name="Outlook" info={status.outlook} />
+      <ProviderLine name="Google" info={status.google} />
+      {status.attempts.some((a) => a.status === "pending") && (
+        <p className="mt-1 text-xs text-zinc-300">A sign-in is waiting in the browser.</p>
       )}
     </section>
   );
@@ -108,11 +114,11 @@ function AccountsSection({ stale }: { stale: boolean }) {
       <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
         Accounts{stale && <span className="ml-2 normal-case text-amber-300">(may be out of date)</span>}
       </h3>
-      {accounts.accounts.length === 0 ? (
+      {accounts.connections.length === 0 ? (
         <p className="mt-1 text-xs text-zinc-400">No calendar accounts yet.</p>
       ) : (
         <ul className="mt-1 space-y-2">
-          {accounts.accounts.map((a) => (
+          {accounts.connections.map((a) => (
             <AccountRow key={a.id} account={a} />
           ))}
         </ul>
@@ -146,15 +152,11 @@ function AccountRow({ account }: { account: CalendarAccount }) {
         {account.demo && (
           <span className="rounded border border-scanner/50 px-1 text-xs uppercase text-scanner">Demo</span>
         )}
-        <span className="text-zinc-400">{account.tenant_kind === "unknown" ? "" : account.tenant_kind}</span>
+        <span className="text-zinc-400">{whoText(account)}</span>
         <span className="ml-auto rounded bg-zinc-800 px-1.5 py-0.5">{STATUS_TEXT[account.status]}</span>
       </div>
       {hint !== null && <p className="mt-1 text-zinc-400">{hint}</p>}
-      <div className="mt-1 text-zinc-400">
-        {syncLines(account).map((line) => (
-          <div key={line}>{line}</div>
-        ))}
-      </div>
+      <div className="mt-1 text-zinc-400">{loadedLine(account)}</div>
       {note !== undefined && (
         <p role="status" className="mt-1 text-zinc-200">
           {note}
@@ -166,7 +168,7 @@ function AccountRow({ account }: { account: CalendarAccount }) {
           disabled={busy || cooling}
           onClick={() => void sync(account.id)}
         >
-          {busy ? "Syncing…" : cooling ? "Wait to sync again" : "Sync now"}
+          {busy ? "Refreshing…" : cooling ? "Wait to refresh again" : "Refresh this month"}
         </button>
         <button
           className="rounded border border-line px-2 py-1 hover:bg-zinc-800"
@@ -181,13 +183,13 @@ function AccountRow({ account }: { account: CalendarAccount }) {
         </button>
         {confirming ? (
           <span className="ml-auto flex items-center gap-2">
-            <span>Remove this account?</span>
+            <span>Disconnect this account? Other accounts are unaffected.</span>
             <button
               className="rounded border border-red-500/60 px-2 py-1 text-red-300 hover:bg-red-500/10 disabled:opacity-40"
               disabled={busy}
               onClick={() => void remove(account.id)}
             >
-              Yes, remove
+              Yes, disconnect
             </button>
             <button className="rounded border border-line px-2 py-1 hover:bg-zinc-800" onClick={() => setConfirming(false)}>
               Keep
@@ -198,7 +200,7 @@ function AccountRow({ account }: { account: CalendarAccount }) {
             className="ml-auto rounded border border-line px-2 py-1 text-zinc-300 hover:bg-zinc-800"
             onClick={() => setConfirming(true)}
           >
-            Remove
+            Disconnect
           </button>
         )}
       </div>
@@ -206,10 +208,10 @@ function AccountRow({ account }: { account: CalendarAccount }) {
         <div className="mt-2 border-t border-line pt-2">
           {calendars.state === "loading" && <p className="text-zinc-400">Loading calendars…</p>}
           {calendars.state === "error" && <p className="text-amber-300">Could not load calendars: {reasonText(calendars.reason)}</p>}
-          {calendars.state === "ready" && !calendars.list.synced && (
-            <p className="text-zinc-400">Calendars appear after the first sync.</p>
+          {calendars.state === "ready" && !calendars.list.loaded && (
+            <p className="text-zinc-400">Calendars appear after the first month loads.</p>
           )}
-          {calendars.state === "ready" && calendars.list.synced && calendars.list.calendars.length === 0 && (
+          {calendars.state === "ready" && calendars.list.loaded && calendars.list.calendars.length === 0 && (
             <p className="text-zinc-400">This account has no calendars.</p>
           )}
           {calendars.state === "ready" && (
@@ -237,7 +239,7 @@ function AccountRow({ account }: { account: CalendarAccount }) {
 }
 
 function AddSection() {
-  const accounts = useIntegrationsStore((s) => s.accounts);
+  const status = useIntegrationsStore((s) => s.status);
   const address = useIntegrationsStore((s) => s.address);
   const addDemo = useIntegrationsStore((s) => s.addDemo);
   const [label, setLabel] = useState("Demo calendar");
@@ -258,7 +260,8 @@ function AddSection() {
     <section aria-label="Add an account">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Add an account</h3>
       <p className="mt-1 text-xs text-zinc-300">
-        Adding a Microsoft account needs your browser, so it is done in the web app. Open this address in your browser:
+        Connecting or reconnecting an Outlook or Google account needs your browser, so it is done in the web
+        app. Open this address in your browser:
       </p>
       {text !== null && (
         <div className="mt-1 flex items-center gap-2">
@@ -270,7 +273,7 @@ function AddSection() {
           {copied === "no" && <span role="status" className="text-xs text-amber-300">Could not copy: select the address instead.</span>}
         </div>
       )}
-      {accounts?.demo_accounts_enabled === true && (
+      {status?.demo_enabled === true && (
         <form
           className="mt-3 flex items-center gap-2"
           onSubmit={(e) => {

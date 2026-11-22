@@ -46,19 +46,16 @@ pub fn status_reason(status: u16) -> String {
 /// Only these exact strings ever pass through; nothing else from a body is read or forwarded.
 pub const DETAIL_CODES: &[&str] = &[
     "store_unavailable",
-    "unknown_account",
+    "unknown_connection",
     "unknown_calendar",
     "outlook_not_configured",
+    "google_not_configured",
     "sign_in_unavailable",
     "sign_in_start_failed",
     "sign_out_failed",
-    "sync_in_progress",
-    "sync_inconclusive",
-    "account_not_syncable",
-    "provider_unavailable",
-    "idempotency_key_conflict",
-    "demo_accounts_disabled",
-    "invalid_window",
+    "reconnect_not_supported",
+    "demo_disabled",
+    "invalid_month",
 ];
 
 /// The most of an error body that is read. A longer body is cut, fails to parse and is ignored.
@@ -87,7 +84,7 @@ pub fn reason_for(status: u16, body: &[u8]) -> String {
 /// The longest label the API accepts (`MAX_LABEL_LENGTH`).
 pub const MAX_LABEL_LENGTH: usize = 80;
 /// The longest idempotency key the API accepts.
-pub const MAX_KEY_LENGTH: usize = 128;
+pub const MAX_KEY_LENGTH: usize = 64; // the API refuses longer refresh keys
 
 fn printable(text: &str) -> bool {
     text.chars().all(|c| !c.is_control())
@@ -102,13 +99,23 @@ pub fn demo_label(raw: &str) -> Result<String, String> {
     Ok(label.to_string())
 }
 
-/// An idempotency key: trimmed, printable, 1 to `MAX_KEY_LENGTH` characters.
+/// An idempotency key: trimmed, printable, 1 to `MAX_KEY_LENGTH` characters, no ':'.
 pub fn sync_key(raw: &str) -> Result<String, String> {
     let key = raw.trim();
-    if key.is_empty() || key.chars().count() > MAX_KEY_LENGTH || !printable(key) {
+    if key.is_empty() || key.chars().count() > MAX_KEY_LENGTH || !printable(key) || key.contains(':') {
         return Err("invalid_input".into());
     }
     Ok(key.to_string())
+}
+
+/// A calendar month, "YYYY-MM" with a real month: the only thing put into a month path.
+pub fn month_key(raw: &str) -> Result<String, String> {
+    let ok = raw.len() == 7
+        && raw.as_bytes()[4] == b'-'
+        && raw[..4].chars().all(|c| c.is_ascii_digit())
+        && raw[5..].chars().all(|c| c.is_ascii_digit())
+        && matches!(raw[5..].parse::<u8>(), Ok(1..=12));
+    if ok { Ok(raw.to_string()) } else { Err("invalid_input".into()) }
 }
 
 /// The largest recording sent for transcription; the API enforces the same cap.
@@ -232,11 +239,21 @@ impl Api {
 
     /// One call to the API with an optional JSON body; the answer must be a JSON document.
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+        self.call_within(method, path, body, Self::SHORT).await
+    }
+
+    async fn call_within(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        timeout: Option<Duration>,
+    ) -> Result<Value, String> {
         let mut rb = self.req(method, path);
         if let Some(b) = body {
             rb = rb.json(&b);
         }
-        let resp = Self::send(rb, Self::SHORT).await?;
+        let resp = Self::send(rb, timeout).await?;
         resp.json().await.map_err(|_| "bad_response".to_string())
     }
 
@@ -246,18 +263,18 @@ impl Api {
     }
 
     pub async fn integrations_status(&self) -> Result<Value, String> {
-        self.get_json("/integrations/outlook").await
+        self.get_json("/calendar/providers").await
     }
 
     pub async fn calendar_accounts(&self) -> Result<Value, String> {
-        self.get_json("/integrations/calendar/accounts").await
+        self.get_json("/calendar/connections").await
     }
 
     pub async fn calendar_list(&self, account_id: &str) -> Result<Value, String> {
         if !is_id(account_id) {
             return Err("invalid_id".into());
         }
-        self.get_json(&format!("/integrations/calendar/accounts/{account_id}/calendars")).await
+        self.get_json(&format!("/calendar/connections/{account_id}/calendars")).await
     }
 
     pub async fn set_calendar_enabled(
@@ -269,25 +286,28 @@ impl Api {
         if !is_id(account_id) || !is_id(calendar_id) {
             return Err("invalid_id".into());
         }
-        let path = format!("/integrations/calendar/accounts/{account_id}/calendars/{calendar_id}");
+        let path = format!("/calendar/connections/{account_id}/calendars/{calendar_id}");
         self.call(Method::PATCH, &path, Some(json!({ "enabled": enabled }))).await
     }
 
-    /// Ask the API to sync one account. The key is the caller's, one per button press.
-    pub async fn sync_account(&self, account_id: &str, key: &str) -> Result<Value, String> {
+    /// Ask the API to refresh one account's month. The key is the caller's, one per press.
+    pub async fn refresh_account(&self, account_id: &str, month: &str, key: &str) -> Result<Value, String> {
         if !is_id(account_id) {
             return Err("invalid_id".into());
         }
+        let month = month_key(month)?;
         let key = sync_key(key)?;
-        let path = format!("/integrations/calendar/accounts/{account_id}/sync");
-        self.call(Method::POST, &path, Some(json!({ "idempotency_key": key }))).await
+        let path = format!("/calendar/months/{month}/refresh");
+        let body = json!({ "idempotency_key": key, "connection_ids": [account_id] });
+        // the server waits up to 20 s for a slow provider before answering `pending`
+        self.call_within(Method::POST, &path, Some(body), Some(Duration::from_secs(30))).await
     }
 
     pub async fn remove_account(&self, account_id: &str) -> Result<Value, String> {
         if !is_id(account_id) {
             return Err("invalid_id".into());
         }
-        let path = format!("/integrations/calendar/accounts/{account_id}");
+        let path = format!("/calendar/connections/{account_id}");
         self.call(Method::DELETE, &path, None).await
     }
 
@@ -295,7 +315,7 @@ impl Api {
         let label = demo_label(label)?;
         let key = sync_key(key)?;
         let body = json!({ "label": label, "idempotency_key": key });
-        self.call(Method::POST, "/integrations/calendar/demo-accounts", Some(body)).await
+        self.call(Method::POST, "/calendar/demo-connections", Some(body)).await
     }
 
     pub async fn create_run(&self, skill_id: &str, input: &Value) -> Result<Value, String> {
@@ -497,7 +517,7 @@ mod tests {
     #[test]
     fn a_listed_code_passes_on_the_statuses_that_carry_one() {
         for status in [403u16, 404, 409, 422, 503] {
-            assert_eq!(reason_for(status, &body("sync_in_progress")), "sync_in_progress", "{status}");
+            assert_eq!(reason_for(status, &body("store_unavailable")), "store_unavailable", "{status}");
         }
         for code in DETAIL_CODES {
             assert_eq!(reason_for(409, &body(code)), *code);
@@ -531,16 +551,16 @@ mod tests {
     #[test]
     fn statuses_that_carry_no_code_ignore_the_body() {
         for status in [200u16, 400, 429, 500, 502] {
-            assert_eq!(reason_for(status, &body("sync_in_progress")), status_reason(status));
+            assert_eq!(reason_for(status, &body("store_unavailable")), status_reason(status));
         }
         assert_eq!(reason_for(429, &body("rate limit exceeded")), "rate_limited");
     }
 
     #[test]
     fn odd_bodies_fall_back_to_the_status() {
-        let huge = format!(r#"{{"detail":"sync_in_progress","pad":"{}"}}"#, "a".repeat(2000));
+        let huge = format!(r#"{{"detail":"store_unavailable","pad":"{}"}}"#, "a".repeat(2000));
         let cut = &huge.as_bytes()[..MAX_ERROR_BODY]; // what send() reads: truncated, not valid JSON
-        for odd in [&b""[..], b"not json", b"[]", b"null", b"{}", br#"{"detail":["sync_in_progress"]}"#, br#"{"detail":{"x":1}}"#, br#"{"detail":null}"#, cut] {
+        for odd in [&b""[..], b"not json", b"[]", b"null", b"{}", br#"{"detail":["store_unavailable"]}"#, br#"{"detail":{"x":1}}"#, br#"{"detail":null}"#, cut] {
             assert_eq!(reason_for(409, odd), "http_409", "{:?}", String::from_utf8_lossy(odd));
         }
     }
@@ -565,10 +585,14 @@ mod tests {
     }
 
     #[test]
-    fn idempotency_keys_are_one_to_128_printable_characters() {
+    fn idempotency_keys_are_one_to_64_printable_characters_and_months_are_real() {
         assert!(sync_key("3f2a9c1e-0000-4000-8000-123456789abc").is_ok());
-        assert!(sync_key(&"k".repeat(128)).is_ok());
-        for bad in ["", "   ", "a\nb", &"k".repeat(129)] {
+        assert!(sync_key(&"k".repeat(64)).is_ok());
+        assert!(month_key("2026-11").is_ok());
+        for bad in ["2026-00", "2026-1", "26-11", "2026/11", "../../x"] {
+            assert_eq!(month_key(bad), Err("invalid_input".to_string()), "{bad:?}");
+        }
+        for bad in ["", "   ", "a\nb", "a:b", &"k".repeat(65)] {
             assert_eq!(sync_key(bad), Err("invalid_input".to_string()), "{bad:?}");
         }
     }
@@ -581,19 +605,22 @@ mod tests {
         assert_eq!(run(Box::pin(api.calendar_list(bad))), Err("invalid_id".to_string()));
         assert_eq!(run(Box::pin(api.set_calendar_enabled(bad, "3f2a", true))), Err("invalid_id".to_string()));
         assert_eq!(run(Box::pin(api.set_calendar_enabled("3f2a", bad, true))), Err("invalid_id".to_string()));
-        assert_eq!(run(Box::pin(api.sync_account(bad, "key"))), Err("invalid_id".to_string()));
-        assert_eq!(run(Box::pin(api.sync_account("3f2a", ""))), Err("invalid_input".to_string()));
+        assert_eq!(run(Box::pin(api.refresh_account(bad, "2026-11", "key"))), Err("invalid_id".to_string()));
+        assert_eq!(run(Box::pin(api.refresh_account("3f2a", "2026-11", ""))), Err("invalid_input".to_string()));
+        assert_eq!(run(Box::pin(api.refresh_account("3f2a", "2026-13", "key"))), Err("invalid_input".to_string()));
+        assert_eq!(run(Box::pin(api.refresh_account("3f2a", "../../x", "key"))), Err("invalid_input".to_string()));
+        assert_eq!(run(Box::pin(api.refresh_account("3f2a", "2026-11", "a:b"))), Err("invalid_input".to_string()));
         assert_eq!(run(Box::pin(api.remove_account(bad))), Err("invalid_id".to_string()));
         assert_eq!(run(Box::pin(api.create_demo_account("", "key"))), Err("invalid_input".to_string()));
         assert_eq!(run(Box::pin(api.create_demo_account("Work", " "))), Err("invalid_input".to_string()));
         // valid input does reach the network
-        assert_eq!(run(Box::pin(api.sync_account("3f2a", "key"))), Err("unreachable".to_string()));
+        assert_eq!(run(Box::pin(api.refresh_account("3f2a", "2026-11", "key"))), Err("unreachable".to_string()));
     }
 
     #[test]
     fn changes_carry_csrf_and_never_the_bearer() {
         let api = Api::new("http://127.0.0.1:9").unwrap();
-        for (method, path) in [(Method::POST, "/integrations/calendar/accounts/3f2a/sync"), (Method::PATCH, "/x"), (Method::DELETE, "/y")] {
+        for (method, path) in [(Method::POST, "/calendar/months/2026-11/refresh"), (Method::PATCH, "/x"), (Method::DELETE, "/y")] {
             let r = api.req(method, path).build().unwrap();
             assert_eq!(r.headers().get(CSRF_HEADER).unwrap(), "1");
             assert!(r.headers().get(header::AUTHORIZATION).is_none());
@@ -625,17 +652,17 @@ mod tests {
 
     #[test]
     fn real_error_responses_give_a_listed_code_or_the_status_and_nothing_else() {
-        let long = format!(r#"{{"detail":"sync_in_progress","pad":"{}"}}"#, "a".repeat(100_000)).into_bytes();
+        let long = format!(r#"{{"detail":"store_unavailable","pad":"{}"}}"#, "a".repeat(100_000)).into_bytes();
         let port = serve(vec![
-            (409, body("sync_in_progress")),
+            (409, body("store_unavailable")),
             (409, body("rate limit exceeded")),
-            (401, body("sync_in_progress")),
-            (500, body("sync_in_progress")),
+            (401, body("store_unavailable")),
+            (500, body("store_unavailable")),
             (409, long),
         ]);
         let api = Api::new(&format!("http://127.0.0.1:{port}")).unwrap();
         let get = || tauri::async_runtime::block_on(api.calendar_accounts());
-        assert_eq!(get(), Err("sync_in_progress".to_string())); // a listed code passes
+        assert_eq!(get(), Err("store_unavailable".to_string())); // a listed code passes
         assert_eq!(get(), Err("http_409".to_string())); // free text does not
         assert_eq!(get(), Err("unauthorized".to_string())); // a 401 never carries a code
         assert_eq!(get(), Err("http_500".to_string())); // nor does a 500

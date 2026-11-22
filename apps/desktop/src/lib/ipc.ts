@@ -24,7 +24,7 @@ import {
   isApprovalsState,
   isHealthEvent,
   isMcpStatus,
-  isOutlookStatus,
+  isCalendarProviders,
   isPendingApproval,
   isRunListState,
   isRunReport,
@@ -33,7 +33,7 @@ import {
   isString,
   isStdoutEvent,
   isStringArray,
-  isSyncReport,
+  isMonthRefresh,
   isSystemStats,
   isWorkerState,
   verified,
@@ -47,9 +47,9 @@ import type {
   CalendarList,
   ContextManifest,
   EnvStatus,
-  OutlookStatus,
+  CalendarProviders,
   RunReport,
-  SyncReport,
+  MonthRefresh,
 } from "./types";
 
 export const isTauri = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -123,7 +123,7 @@ const tauriIpc = {
   // in the web app, so this app never opens Microsoft's address or any other program. ----
 
   /** Outlook setup state: setup steps, callback listener, token cache. No events, no tokens. */
-  integrationsStatus: (): Promise<OutlookStatus> => call(isOutlookStatus, "integrations_status"),
+  integrationsStatus: (): Promise<CalendarProviders> => call(isCalendarProviders, "integrations_status"),
 
   calendarAccounts: (): Promise<CalendarAccounts> => call(isCalendarAccounts, "calendar_accounts"),
 
@@ -132,9 +132,9 @@ const tauriIpc = {
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> =>
     call(isCalendarEnabled, "set_calendar_enabled", { accountId, calendarId, enabled }),
 
-  /** One sync request. The key is made fresh per button press so a retry of the same press is safe. */
-  syncCalendarAccount: (accountId: string, idempotencyKey: string): Promise<SyncReport> =>
-    call(isSyncReport, "sync_calendar_account", { accountId, idempotencyKey }),
+  /** Refresh one account's month. The key is made fresh per press so a retried press is one fetch. */
+  refreshCalendarAccount: (accountId: string, month: string, idempotencyKey: string): Promise<MonthRefresh> =>
+    call(isMonthRefresh, "refresh_calendar_account", { accountId, month, idempotencyKey }),
 
   removeCalendarAccount: (accountId: string): Promise<void> => callVoid("remove_calendar_account", { accountId }),
 

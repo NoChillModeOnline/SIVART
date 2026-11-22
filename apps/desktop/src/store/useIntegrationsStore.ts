@@ -1,23 +1,23 @@
 import { create } from "zustand";
 import { ipc } from "../lib/ipc";
-import { API_RATE_LIMIT_SECONDS, cooldownFor, reportText } from "../lib/integrations";
+import { API_RATE_LIMIT_SECONDS, cooldownFor, refreshText, thisMonth } from "../lib/integrations";
 import { reasonText } from "../lib/reasons";
-import type { CalendarAccounts, CalendarList, OutlookStatus } from "../lib/types";
+import type { CalendarAccounts, CalendarList, CalendarProviders } from "../lib/types";
 
 export type CalendarsState = { state: "loading" } | { state: "error"; reason: string } | { state: "ready"; list: CalendarList };
 
 interface IntegrationsState {
   open: boolean;
   setOpen: (open: boolean) => void;
-  status: OutlookStatus | null;
+  status: CalendarProviders | null;
   accounts: CalendarAccounts | null;
   /** The reason the last refresh failed; the data above is then the last good one, shown as stale. */
   error: string | null;
   address: string | null;
   calendars: Record<string, CalendarsState>;
-  /** Per account: the sentence for the last thing done (a sync outcome or a failure, already in words). */
+  /** Per account: the sentence for the last thing done (a refresh outcome or a failure, in words). */
   notes: Record<string, string>;
-  /** Per account: when Sync now may be pressed again (epoch ms). */
+  /** Per account: when Refresh may be pressed again (epoch ms). */
   coolUntil: Record<string, number>;
   busy: Record<string, boolean>;
   refresh: () => Promise<void>;
@@ -98,9 +98,9 @@ export const useIntegrationsStore = create<IntegrationsState>((set, get) => {
       if (get().busy[accountId] === true) return;
       setBusy(accountId, true);
       try {
-        // A fresh key for every press: the same press retried is safe, a new press is a new sync.
-        const report = await ipc.syncCalendarAccount(accountId, newKey());
-        note(accountId, reportText(report));
+        // A fresh key for every press: the same press retried is safe, a new press is a new fetch.
+        const report = await ipc.refreshCalendarAccount(accountId, thisMonth(), newKey());
+        note(accountId, refreshText(report));
         const wait = cooldownFor(report);
         if (wait > 0) set((s) => ({ coolUntil: { ...s.coolUntil, [accountId]: Date.now() + wait * 1000 } }));
         if (get().calendars[accountId] !== undefined) void get().loadCalendars(accountId);

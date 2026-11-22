@@ -1,7 +1,9 @@
 # Multi-provider calendar staging
 
+Provider setup (Entra, Google Cloud, scopes, env vars, local testing) is in [calendar-setup.md](calendar-setup.md).
+
 Set `CALENDAR_AUTO_REFRESH_MINUTES=15` to turn on scheduled refresh. The default is off. The API
-refreshes live accounts through the same policy gate as **Sync now**, honors retry windows, and
+refreshes this month and next for live accounts through the same policy gate as **Refresh**, honors retry windows, and
 skips accounts that need sign-in or consent. Run one API process and one worker.
 
 ## Google Calendar
@@ -10,8 +12,8 @@ skips accounts that need sign-in or consent. Run one API process and one worker.
    Configure its consent screen and grant access to the intended Google accounts.
 2. Configure `GOOGLE_CALENDAR_CLIENT_ID` and `GOOGLE_CALENDAR_CLIENT_SECRET` on the staging PC.
    Use a secrets store or the local environment. The callback listens on `127.0.0.1:8766`.
-3. On that PC, open **Integrations → Google Calendar**, add an account label, then follow
-   **Continue to Google**. Sync the account and enable any secondary calendars you want.
+3. On that PC, open **Integrations → Connect Google account**, name the account, then finish
+   signing in. Open **Calendar** and enable any secondary calendars you want in Integrations.
    The refresh token is stored through platform encryption outside the project.
 
 ## iCloud for Windows

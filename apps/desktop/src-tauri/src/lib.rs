@@ -204,8 +204,8 @@ async fn decide_approval(state: State<'_, AppState>, id: String, approve: bool) 
 }
 
 // --- Integrations: read and manage calendar accounts through the owner API. There is deliberately
-// no sign-in command here: adding a Microsoft account happens in the web app, so this process never
-// opens Microsoft's address or any other program. ---
+// no sign-in command here: connecting an Outlook or Google account happens in the web app, so this
+// process never opens a provider's address or any other program. ---
 
 #[tauri::command]
 async fn integrations_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -233,12 +233,13 @@ async fn set_calendar_enabled(
 }
 
 #[tauri::command]
-async fn sync_calendar_account(
+async fn refresh_calendar_account(
     state: State<'_, AppState>,
     account_id: String,
+    month: String,
     idempotency_key: String,
 ) -> Result<serde_json::Value, String> {
-    state.api()?.sync_account(&account_id, &idempotency_key).await
+    state.api()?.refresh_account(&account_id, &month, &idempotency_key).await
 }
 
 #[tauri::command]
@@ -346,7 +347,7 @@ pub fn run() {
             calendar_accounts,
             calendar_list,
             set_calendar_enabled,
-            sync_calendar_account,
+            refresh_calendar_account,
             remove_calendar_account,
             create_demo_account,
             coding_agent::start_coding_agent,

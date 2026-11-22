@@ -1,373 +1,189 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../lib/api";
-import {
-  FAST_POLL_MS,
-  MICROSOFT_SIGN_IN_PREFIX,
-  SLOW_POLL_MS,
-  cooldownFor,
-  isMicrosoftSignInUrl,
-  syncLines,
-} from "../lib/integrations";
-import type { CalendarAccount, CalendarAccounts, OutlookStatus, SignInAttempt, SyncReport } from "../lib/types";
+import type { CalendarConnection, CalendarProviders, ProviderInfo } from "../lib/types";
 import { Integrations } from "./Integrations";
 
 vi.mock("../state/auth", () => {
-  const auth = { state: "in", signIn: vi.fn(), signOut: vi.fn(), expire: vi.fn() };
+  const auth = { expire: () => undefined };
   return { useAuth: () => auth };
 });
 
-const ID1 = "a1000000-0000-4000-8000-000000000001";
-const ID2 = "a2000000-0000-4000-8000-000000000002";
 const HOSTILE = '<img src=x onerror="window.__pwned=1"> Work';
-const MS_URL = `${MICROSOFT_SIGN_IN_PREFIX}common/oauth2/v2.0/authorize?client_id=x&state=abc`;
+const MS_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&state=abc";
+const GOOGLE_URL = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
 
-const account = (over: Partial<CalendarAccount> = {}): CalendarAccount => ({
-  id: ID1, provider: "outlook", label: "Work", tenant_kind: "work", status: "connected", demo: false,
-  last_sync: null, last_ok_sync: null, ...over,
+const ready = (over: Partial<ProviderInfo> = {}): ProviderInfo => ({
+  configured: true, sign_in_available: true, listener: "listening", tokens: "encrypted", steps: [], ...over,
 });
-const accountsOf = (accounts: CalendarAccount[], demo = false): CalendarAccounts => ({ accounts, demo_accounts_enabled: demo });
-const status = (over: Partial<OutlookStatus> = {}): OutlookStatus => ({
-  state: "configured", configured: true, steps: [], listener: { running: true, reason: "listening" },
-  cache_persisted: true, accounts: [], attempts: [], ...over,
+const providers = (over: Partial<CalendarProviders> = {}): CalendarProviders => ({
+  outlook: ready(), google: ready(), icloud_configured: false, demo_enabled: false, attempts: [], ...over,
 });
-const attempt = (over: Partial<SignInAttempt> = {}): SignInAttempt => ({
-  attempt_id: "b1000000-0000-4000-8000-000000000001", label: "Home", kind: "work", status: "pending",
-  account_id: null, started_at: "2026-11-17T09:00:00Z", ...over,
-});
-const ok = (over: Partial<SyncReport> = {}): SyncReport => ({
-  outcome: "ok", reason: null, fetched: 3, calendars: 1, retry_after_seconds: null, replayed: false, ...over,
+const connection = (over: Partial<CalendarConnection> = {}): CalendarConnection => ({
+  id: "o1", provider: "outlook", label: "Work", kind: "work", email: "me@contoso.com", status: "connected",
+  needs_sign_in: false, demo: false, last_fetch: null, last_ok_fetch: null, ...over,
 });
 
-function serve(accounts: CalendarAccounts, st: OutlookStatus = status()) {
-  vi.spyOn(api, "outlookStatus").mockResolvedValue(st);
-  vi.spyOn(api, "calendarAccounts").mockResolvedValue(accounts);
+function serve(connections: CalendarConnection[], info: CalendarProviders = providers()) {
+  vi.spyOn(api, "calendarProviders").mockResolvedValue(info);
+  vi.spyOn(api, "calendarConnections").mockResolvedValue({ connections });
 }
 
-const show = () =>
-  render(
-    <MemoryRouter>
-      <Integrations />
-    </MemoryRouter>,
-  );
+const show = () => render(<MemoryRouter><Integrations /></MemoryRouter>);
 
 beforeEach(() => vi.stubGlobal("open", vi.fn()));
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
-describe("the address check", () => {
+describe("connected accounts", () => {
+  it("lists each account with its provider, confirmed email and status, as text", async () => {
+    serve([
+      connection({ label: HOSTILE }),
+      connection({ id: "g1", provider: "google", label: "Gmail", kind: "unknown", email: "me@gmail.com" }),
+      connection({ id: "g2", provider: "google", label: "Workspace", kind: "unknown", email: "me@company.example",
+        status: "reconnect_required", needs_sign_in: true }),
+    ]);
+    const { container } = show();
+    const work = await screen.findByRole("listitem", { name: `Account ${HOSTILE}` });
+    expect(within(work).getByText("Outlook · me@contoso.com")).toBeVisible();
+    expect(container.querySelector("img")).toBeNull();
+    const second = screen.getByRole("listitem", { name: "Account Workspace" });
+    expect(within(second).getByText("Google · me@company.example")).toBeVisible();
+    expect(within(second).getByText("Sign-in expired")).toBeVisible();
+  });
+
   it.each([
-    [MS_URL, true],
-    [`${MICROSOFT_SIGN_IN_PREFIX}consumers/oauth2/v2.0/authorize`, true],
-    ["http://login.microsoftonline.com/common/oauth2", false],
-    ["https://login.microsoftonline.com.evil.example/common", false],
-    ["https://login.microsoftonline.com@evil.example/common", false],
-    ["https://evil.example/https://login.microsoftonline.com/", false],
-    ["https://login.microsoftonline.com", false],
-    ["javascript:alert(1)", false],
-    ["//login.microsoftonline.com/common", false],
-    ["", false],
-  ])("%s -> %s", (url, want) => expect(isMicrosoftSignInUrl(url)).toBe(want));
+    ["outlook", MS_URL],
+    ["google", GOOGLE_URL],
+  ] as const)("reconnects a %s account on its own provider's page", async (provider, url) => {
+    serve([connection({ provider, needs_sign_in: true, status: "reconnect_required" })]);
+    const reconnect = vi.spyOn(api, "reconnectCalendar").mockResolvedValue({
+      authorization_url: url, attempt_id: "a", expires_in_seconds: 600,
+    });
+    show();
+    const row = await screen.findByRole("listitem", { name: "Account Work" });
+    fireEvent.click(within(row).getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(url, "_blank", "noopener"));
+    expect(reconnect).toHaveBeenCalledWith("o1");
+  });
+
+  it("refuses a reconnect address for the other provider", async () => {
+    serve([connection({ provider: "google" })]);
+    vi.spyOn(api, "reconnectCalendar").mockResolvedValue({
+      authorization_url: MS_URL, attempt_id: "a", expires_in_seconds: 600,
+    });
+    show();
+    const row = await screen.findByRole("listitem", { name: "Account Work" });
+    fireEvent.click(within(row).getByRole("button", { name: "Reconnect" }));
+    expect(await within(row).findByText(/could not be started/)).toBeVisible();
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("asks before disconnecting, and disconnects only that account", async () => {
+    serve([connection(), connection({ id: "g1", provider: "google", label: "Gmail" })]);
+    const disconnect = vi.spyOn(api, "disconnectCalendar").mockResolvedValue({ connection_id: "o1", status: "removed" });
+    show();
+    const row = await screen.findByRole("listitem", { name: "Account Work" });
+    fireEvent.click(within(row).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Keep" }));
+    expect(disconnect).not.toHaveBeenCalled();
+    fireEvent.click(within(row).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, disconnect" }));
+    await waitFor(() => expect(disconnect).toHaveBeenCalledWith("o1"));
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why a disconnect failed", async () => {
+    serve([connection()]);
+    vi.spyOn(api, "disconnectCalendar").mockRejectedValue(new ApiError(503, "sign_out_failed"));
+    show();
+    const row = await screen.findByRole("listitem", { name: "Account Work" });
+    fireEvent.click(within(row).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, disconnect" }));
+    expect(await within(row).findByText(/was not disconnected/)).toBeVisible();
+  });
+
+  it("turns calendars on and off", async () => {
+    serve([connection()]);
+    vi.spyOn(api, "calendarSources").mockResolvedValue({
+      loaded: true, calendars: [{ id: "k1", name: "Team", is_default: false, enabled: false }],
+    });
+    const toggle = vi.spyOn(api, "setCalendarEnabled").mockResolvedValue({ id: "k1", enabled: true });
+    show();
+    const row = await screen.findByRole("listitem", { name: "Account Work" });
+    fireEvent.click(within(row).getByRole("button", { name: "Calendars" }));
+    const sw = await within(row).findByRole("switch", { name: "Show calendar Team" });
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
+    expect(toggle).toHaveBeenCalledWith("o1", "k1", true);
+  });
 });
 
-describe("helpers", () => {
-  it("says Never synced, and shows a failed sync beside the last good one", () => {
-    expect(syncLines({ last_sync: null, last_ok_sync: null })).toEqual(["Never synced"]);
-    const good = { outcome: "ok", fetched: 1, started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:00:01Z", retry_after_seconds: null };
-    expect(syncLines({ last_sync: { ...good, outcome: "error" }, last_ok_sync: good })).toHaveLength(2);
-    // The API sends two separate objects for the same sync (JSON has no shared references).
-    expect(syncLines({ last_sync: good, last_ok_sync: { ...good } })).toHaveLength(1);
-  });
-
-  it("pauses only for a rate limit and never beyond an hour", () => {
-    expect(cooldownFor(ok())).toBe(0);
-    expect(cooldownFor(ok({ outcome: "rate_limited", retry_after_seconds: 30 }))).toBe(30);
-    expect(cooldownFor(ok({ outcome: "rate_limited", retry_after_seconds: 999_999 }))).toBe(3600);
-  });
-});
-
-describe("Integrations page", () => {
-  it("shows setup steps and no sign-in form while Outlook is not set up", async () => {
-    serve(accountsOf([]), status({ state: "disconnected", configured: false, steps: ["Register an app.", "Copy the id."] }));
+describe("connecting", () => {
+  it("connects an Outlook account with an optional email hint and opens only Microsoft", async () => {
+    serve([]);
+    const start = vi.spyOn(api, "connectCalendar").mockResolvedValue({
+      authorization_url: MS_URL, attempt_id: "a", expires_in_seconds: 600,
+    });
     show();
-    const setup = await screen.findByRole("region", { name: "Outlook setup" });
-    expect(within(setup).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Register an app.", "Copy the id."]);
-    expect(screen.queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull();
-    expect(screen.getByText(/Set up Outlook sign-in first/)).toBeInTheDocument();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    fireEvent.change(within(card).getByLabelText("Name for this account"), { target: { value: " Client " } });
+    fireEvent.change(within(card).getByLabelText(/Email/), { target: { value: "me@client.example" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Connect Outlook account" }));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(MS_URL, "_blank", "noopener"));
+    expect(start).toHaveBeenCalledWith("outlook", { label: "Client", login_hint: "me@client.example", kind: "work" });
   });
 
-  it("lists two demo accounts as separate rows, each with a Demo badge", async () => {
-    serve(accountsOf([
-      account({ label: "Sandbox A", demo: true, provider: "fake", tenant_kind: "unknown" }),
-      account({ id: ID2, label: "Sandbox B", demo: true, provider: "fake", tenant_kind: "unknown" }),
-      account({ id: "a3000000-0000-4000-8000-000000000003", label: "Real" }),
-    ]));
+  it("connects a Google account and opens only Google's consent page", async () => {
+    serve([]);
+    const start = vi.spyOn(api, "connectCalendar").mockResolvedValue({
+      authorization_url: GOOGLE_URL, attempt_id: "a", expires_in_seconds: 600,
+    });
     show();
-    for (const name of ["Sandbox A", "Sandbox B"]) {
-      expect(within(await screen.findByRole("listitem", { name: `Account ${name}` })).getByText("Demo")).toBeInTheDocument();
-    }
-    expect(within(screen.getByRole("listitem", { name: "Account Real" })).queryByText("Demo")).toBeNull();
+    const card = await screen.findByLabelText("Connect Google account");
+    fireEvent.change(within(card).getByLabelText("Name for this account"), { target: { value: "Gmail" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Connect Google account" }));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(GOOGLE_URL, "_blank", "noopener"));
+    expect(start).toHaveBeenCalledWith("google", { label: "Gmail", login_hint: null });
   });
 
-  it("renders a hostile label as text: no element, no script", async () => {
-    serve(accountsOf([account({ label: HOSTILE })]));
+  it("refuses a sign-in address on another host", async () => {
+    serve([]);
+    vi.spyOn(api, "connectCalendar").mockResolvedValue({
+      authorization_url: "https://evil.example/login", attempt_id: "a", expires_in_seconds: 600,
+    });
     show();
-    await screen.findByText(HOSTILE);
-    expect(document.querySelector("img")).toBeNull();
-    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+    const card = await screen.findByLabelText("Connect Google account");
+    fireEvent.change(within(card).getByLabelText("Name for this account"), { target: { value: "G" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Connect Google account" }));
+    expect(await within(card).findByText(/could not be started/)).toBeVisible();
+    expect(window.open).not.toHaveBeenCalled();
   });
 
-  describe("adding an account", () => {
-    async function fillAndSubmit() {
-      serve(accountsOf([]));
-      show();
-      fireEvent.change(await screen.findByLabelText("Account name"), { target: { value: "  Home  " } });
-      fireEvent.click(screen.getByRole("button", { name: "Sign in with Microsoft" }));
-    }
-
-    it("opens Microsoft's address in a new tab without an opener, and offers it to copy", async () => {
-      const start = vi.spyOn(api, "startSignIn").mockResolvedValue({ authorization_url: MS_URL, attempt_id: "x", expires_in_seconds: 600 });
-      const writeText = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-      await fillAndSubmit();
-      await waitFor(() => expect(window.open).toHaveBeenCalledWith(MS_URL, "_blank", "noopener"));
-      expect(start).toHaveBeenCalledWith("Home", "work"); // trimmed
-      expect(await screen.findByText(MS_URL)).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(MS_URL));
-    });
-
-    it("refuses an address on any other host: nothing is opened and nothing is shown", async () => {
-      vi.spyOn(api, "startSignIn").mockResolvedValue({ authorization_url: "https://evil.example/login", attempt_id: "x", expires_in_seconds: 600 });
-      await fillAndSubmit();
-      expect(await screen.findByRole("alert")).toHaveTextContent(/could not be started/);
-      expect(window.open).not.toHaveBeenCalled();
-      expect(screen.queryByText(/evil\.example/)).toBeNull();
-    });
-
-    it.each([
-      ["outlook_not_configured", /not set up/],
-      ["sign_in_unavailable", /not available/],
-      ["sign_in_start_failed", /could not be started/],
-    ])("explains %s in words and opens nothing", async (detail, words) => {
-      vi.spyOn(api, "startSignIn").mockRejectedValue(new ApiError(503, detail));
-      await fillAndSubmit();
-      expect(await screen.findByRole("alert")).toHaveTextContent(words);
-      expect(window.open).not.toHaveBeenCalled();
-    });
-
-    it("needs a name before it can be pressed", async () => {
-      serve(accountsOf([]));
-      show();
-      expect(await screen.findByRole("button", { name: "Sign in with Microsoft" })).toBeDisabled();
-    });
+  it("shows setup steps for a provider that is not configured", async () => {
+    serve([], providers({ google: ready({ configured: false, steps: ["Create a Desktop app OAuth client."] }) }));
+    show();
+    const card = await screen.findByLabelText("Connect Google account");
+    expect(within(card).getByText("Create a Desktop app OAuth client.")).toBeVisible();
+    expect(within(card).queryByRole("button", { name: "Connect Google account" })).toBeNull();
   });
 
-  describe("polling", () => {
-    it("asks fast while a sign-in is pending, slowly otherwise, and refreshes accounts when it ends", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      const statusCall = vi.spyOn(api, "outlookStatus").mockResolvedValue(status({ attempts: [attempt()] }));
-      const accountsCall = vi.spyOn(api, "calendarAccounts").mockResolvedValue(accountsOf([]));
-      show();
-      expect(await screen.findByText(/waiting for you to finish in the browser/)).toBeInTheDocument();
-      const before = statusCall.mock.calls.length;
-      await act(async () => void vi.advanceTimersByTime(FAST_POLL_MS * 2 + 100));
-      expect(statusCall.mock.calls.length).toBeGreaterThanOrEqual(before + 2); // every 3 s
-      const accountReads = accountsCall.mock.calls.length;
-      statusCall.mockResolvedValue(status({ attempts: [attempt({ status: "connected", account_id: ID1 })] }));
-      accountsCall.mockResolvedValue(accountsOf([account({ label: "Home" })]));
-      await act(async () => void vi.advanceTimersByTime(FAST_POLL_MS + 100));
-      expect(await screen.findByRole("listitem", { name: "Account Home" })).toBeInTheDocument();
-      expect(accountsCall.mock.calls.length).toBeGreaterThan(accountReads); // refreshed on the final state
-      const settled = statusCall.mock.calls.length;
-      await act(async () => void vi.advanceTimersByTime(FAST_POLL_MS * 3));
-      expect(statusCall.mock.calls.length).toBe(settled); // slow again: nothing in 9 s
-      await act(async () => void vi.advanceTimersByTime(SLOW_POLL_MS));
-      expect(statusCall.mock.calls.length).toBeGreaterThan(settled);
-    });
-
-    it.each([
-      ["consent_required", /needs consent/],
-      ["abandoned", /not finished/],
-      ["failed", /failed/],
-    ])("says what a %s sign-in meant", async (state, words) => {
-      serve(accountsOf([]), status({ attempts: [attempt({ status: state as SignInAttempt["status"] })] }));
-      show();
-      const list = await screen.findByRole("list", { name: "Recent sign-ins" });
-      expect(within(list).getByText(words)).toBeInTheDocument();
-    });
+  it("warns when tokens cannot be kept encrypted", async () => {
+    serve([], providers({ outlook: ready({ tokens: "memory_only" }) }));
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(card).getByText(/in memory only/)).toBeVisible();
   });
 
-  describe("sync", () => {
-    it("sends a different idempotency key for every press and reports the outcome", async () => {
-      serve(accountsOf([account()]));
-      const sync = vi.spyOn(api, "syncAccount").mockResolvedValue(ok());
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Sync now" }));
-      expect(await within(row).findByText("Synced 3 events.")).toBeInTheDocument();
-      fireEvent.click(within(row).getByRole("button", { name: "Sync now" }));
-      await waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
-      expect(sync.mock.calls[0]?.[1]).toBeTruthy();
-      expect(sync.mock.calls[0]?.[1]).not.toBe(sync.mock.calls[1]?.[1]);
-      expect(sync.mock.calls[0]?.[0]).toBe(ID1);
-    });
-
-    it("cannot be pressed twice while it runs", async () => {
-      serve(accountsOf([account()]));
-      let finish: (r: SyncReport) => void = () => undefined;
-      const sync = vi.spyOn(api, "syncAccount").mockReturnValue(new Promise((r) => (finish = r)));
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Sync now" }));
-      const busy = await within(row).findByRole("button", { name: "Syncing…" });
-      expect(busy).toBeDisabled();
-      fireEvent.click(busy);
-      expect(sync).toHaveBeenCalledTimes(1);
-      await act(async () => finish(ok()));
-    });
-
-    it.each([
-      [409, "sync_in_progress", /already running/],
-      [404, "unknown_account", /no longer exists/],
-      [503, "provider_unavailable", /not available/],
-      [503, "sync_inconclusive", /could not be confirmed/],
-      [409, "idempotency_key_conflict", /already used/],
-    ])("explains %s %s in words", async (statusCode, detail, words) => {
-      serve(accountsOf([account()]));
-      vi.spyOn(api, "syncAccount").mockRejectedValue(new ApiError(statusCode, detail));
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Sync now" }));
-      expect(await within(row).findByText(words)).toBeInTheDocument();
-    });
-
-    it("holds the button off after the API's own rate limit", async () => {
-      serve(accountsOf([account()]));
-      vi.spyOn(api, "syncAccount").mockRejectedValue(new ApiError(429, "rate limit exceeded"));
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Sync now" }));
-      expect(await within(row).findByRole("button", { name: "Wait to sync again" })).toBeDisabled();
-    });
-
-    it("holds the button off for a provider's rate limit and then lets it back", async () => {
-      serve(accountsOf([account()]));
-      vi.spyOn(api, "syncAccount").mockResolvedValue(ok({ outcome: "rate_limited", retry_after_seconds: 1 }));
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Sync now" }));
-      expect(await within(row).findByRole("button", { name: "Wait to sync again" })).toBeDisabled();
-      expect(await within(row).findByRole("button", { name: "Sync now" }, { timeout: 3000 })).toBeEnabled();
-    });
-  });
-
-  describe("remove", () => {
-    it("asks first and removes nothing until confirmed", async () => {
-      serve(accountsOf([account()]));
-      const remove = vi.spyOn(api, "removeAccount").mockResolvedValue({ account_id: ID1, status: "removed" });
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
-      fireEvent.click(within(row).getByRole("button", { name: "Keep" }));
-      expect(remove).not.toHaveBeenCalled();
-      fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
-      fireEvent.click(within(row).getByRole("button", { name: "Yes, remove" }));
-      await waitFor(() => expect(remove).toHaveBeenCalledWith(ID1));
-    });
-
-    it("says why when sign-out fails and keeps the account", async () => {
-      serve(accountsOf([account()]));
-      vi.spyOn(api, "removeAccount").mockRejectedValue(new ApiError(503, "sign_out_failed"));
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
-      fireEvent.click(within(row).getByRole("button", { name: "Yes, remove" }));
-      expect(await within(row).findByText(/account was not removed/)).toBeInTheDocument();
-      expect(screen.getByRole("listitem", { name: "Account Work" })).toBeInTheDocument();
-    });
-  });
-
-  describe("calendars", () => {
-    const CAL = "c1000000-0000-4000-8000-000000000001";
-    const list = (synced: boolean) => ({
-      synced,
-      calendars: synced ? [{ id: CAL, name: "Team <b>plan</b>", enabled: true, demo: false }] : [],
-    });
-
-    it("shows switches with aria-checked and changes them through the API, names as text", async () => {
-      serve(accountsOf([account()]));
-      vi.spyOn(api, "calendarList").mockResolvedValue(list(true));
-      const toggle = vi.spyOn(api, "setCalendarEnabled").mockResolvedValue({ id: CAL, enabled: false });
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Calendars" }));
-      const sw = await within(row).findByRole("switch", { name: /Team <b>plan<\/b>/ });
-      expect(sw).toHaveAttribute("aria-checked", "true");
-      expect(row.querySelector("b")).toBeNull();
-      fireEvent.click(sw);
-      await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
-      expect(toggle).toHaveBeenCalledWith(ID1, CAL, false);
-    });
-
-    it("says calendars appear after the first sync", async () => {
-      serve(accountsOf([account()]));
-      vi.spyOn(api, "calendarList").mockResolvedValue(list(false));
-      show();
-      const row = await screen.findByRole("listitem", { name: "Account Work" });
-      fireEvent.click(within(row).getByRole("button", { name: "Calendars" }));
-      expect(await within(row).findByText("Calendars appear after the first sync.")).toBeInTheDocument();
-    });
-  });
-
-  describe("demo accounts", () => {
-    it("shows the button only when the API says they are on", async () => {
-      serve(accountsOf([], false));
-      const { unmount } = show();
-      await screen.findByText("No calendar accounts yet.");
-      expect(screen.queryByRole("button", { name: "Add demo account" })).toBeNull();
-      unmount();
-      serve(accountsOf([], true));
-      show();
-      expect(await screen.findByRole("button", { name: "Add demo account" })).toBeInTheDocument();
-    });
-
-    it("sends a fresh key each time and says why when refused", async () => {
-      serve(accountsOf([], true));
-      const add = vi.spyOn(api, "createDemoAccount").mockResolvedValue({});
-      show();
-      const button = await screen.findByRole("button", { name: "Add demo account" });
-      fireEvent.click(button);
-      fireEvent.click(button);
-      await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
-      expect(add.mock.calls[0]?.[1]).not.toBe(add.mock.calls[1]?.[1]);
-      add.mockRejectedValue(new ApiError(403, "demo_accounts_disabled"));
-      fireEvent.click(button);
-      expect(await screen.findByRole("alert")).toHaveTextContent(/switched off/);
-    });
-  });
-
-  describe("loading, errors and stale data", () => {
-    it("says why nothing loaded", async () => {
-      vi.spyOn(api, "outlookStatus").mockRejectedValue(new ApiError(0, "unreachable"));
-      vi.spyOn(api, "calendarAccounts").mockRejectedValue(new ApiError(0, "unreachable"));
-      show();
-      expect(await screen.findByRole("alert")).toHaveTextContent(/not reachable/);
-    });
-
-    it("keeps earlier accounts on screen and marks them stale when a refresh fails", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      serve(accountsOf([account()]));
-      show();
-      await screen.findByRole("listitem", { name: "Account Work" });
-      vi.mocked(api.calendarAccounts).mockRejectedValue(new ApiError(0, "unreachable"));
-      await act(async () => void vi.advanceTimersByTime(SLOW_POLL_MS + 100));
-      expect(await screen.findByText(/Stale: the last refresh failed/)).toBeInTheDocument();
-      expect(screen.getByRole("listitem", { name: "Account Work" })).toBeInTheDocument();
-    });
+  it("shows how recent sign-ins ended", async () => {
+    serve([], providers({
+      attempts: [{ attempt_id: "a", provider: "google", label: "Gmail", status: "consent_required",
+        connection_id: null, started_at: "2026-11-17T09:00:00Z" }],
+    }));
+    show();
+    expect(await screen.findByText(/Gmail \(Google\): permission is needed/)).toBeVisible();
   });
 });
