@@ -8,7 +8,6 @@ import pytest
 from pydantic import SecretStr
 
 from packages.calendar.auth.google import (
-    REVOKE_URL,
     SCOPES,
     TOKEN_URL,
     USERINFO_URL,
@@ -36,10 +35,11 @@ class Google:
         self.refresh_status = 200
         self.give_refresh = True
         self.posted: list[dict[str, list[str]]] = []
-        self.revoked: list[str] = []
+        self.requests: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        self.requests.append(url)
         if url == TOKEN_URL:
             fields = parse_qs(request.content.decode())
             self.posted.append(fields)
@@ -55,9 +55,6 @@ class Google:
             return httpx.Response(
                 200, json={"sub": self.sub, "email": self.email, "email_verified": self.verified}
             )
-        if url == REVOKE_URL:
-            self.revoked.append(parse_qs(request.content.decode())["token"][0])
-            return httpx.Response(200)
         return httpx.Response(404)
 
 
@@ -199,7 +196,7 @@ async def test_a_revoked_refresh_token_means_reconnect(h: Harness) -> None:
         await h.signin.access_token(connection.id)
 
 
-async def test_disconnecting_one_account_revokes_and_forgets_only_its_token(h: Harness) -> None:
+async def test_disconnecting_one_account_forgets_only_its_token_locally(h: Harness) -> None:
     await h.connect()
     h.google.sub = "sub-two"
     await h.connect()
@@ -207,7 +204,7 @@ async def test_disconnecting_one_account_revokes_and_forgets_only_its_token(h: H
 
     await h.signin.disconnect(first)
 
-    assert h.google.revoked == ["refresh-for-sub-one"]
+    assert "https://oauth2.googleapis.com/revoke" not in h.google.requests
     assert h.vault.get(str(first)) is None
     with pytest.raises(ReconnectRequiredError):
         await h.signin.access_token(first)

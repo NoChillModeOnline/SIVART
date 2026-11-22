@@ -65,7 +65,7 @@ were empty, and the account model had no confirmed email, no sign-in hint and no
 
    Neither provider can write. Google refresh tokens live in an encrypted `RefreshTokenVault`
    (memory only where the platform has no encryption). Disconnecting deletes the tokens; Google's
-   refresh token is also revoked.
+   refresh token can be revoked separately through the Google Account's third-party connections.
 
 6. **Routes** move to `/calendar/...` (see `apps/api/calendar_routes.py`). Viewing a month uses
    the run budget. An explicit refresh uses the owner budget, like `POST /actions`, and answers

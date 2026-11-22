@@ -115,8 +115,8 @@ existing accounts over.
 - Where the platform offers no encryption, tokens stay in memory only. There is no plaintext
   fallback. Integrations says which applies.
 - Tokens never reach the database, a log or an API response.
-- **Disconnect** deletes that connection's tokens and hides its events. For Google it also asks
-  Google to revoke the refresh token. Other connections are untouched.
+- **Disconnect** deletes that connection's local tokens and hides its events. To revoke SIVART's
+  Google access at the provider, remove it from your Google Account's third-party connections.
 
 ## Using it
 

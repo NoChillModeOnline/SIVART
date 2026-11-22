@@ -72,6 +72,8 @@ describe("addresses", () => {
   it("never lets one provider's flow open the other's host", () => {
     expect(checkedSignInUrl("outlook", "https://accounts.google.com/o/oauth2/v2/auth")).toBeNull();
     expect(checkedSignInUrl("demo", "https://login.microsoftonline.com/common")).toBeNull();
+    expect(checkedSignInUrl("google", "HTTPS://ACCOUNTS.GOOGLE.COM:443/o/oauth2/v2/auth?state=example"))
+      .toBe("https://accounts.google.com/o/oauth2/v2/auth?state=example");
   });
 
   it("only renders https links", () => {

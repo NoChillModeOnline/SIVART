@@ -15,21 +15,25 @@ export function isMicrosoftSignInUrl(url: string): boolean {
   }
 }
 
-/** True only for Google's OAuth consent page with no credentials in it. */
-export function isGoogleSignInUrl(url: string): boolean {
+/** Canonical address of Google's OAuth consent page, with no embedded credentials. */
+function googleSignInHref(url: string): string | null {
   try {
     const parsed = new URL(url);
     return parsed.origin === "https://accounts.google.com" && parsed.pathname === "/o/oauth2/v2/auth" &&
-      parsed.username === "" && parsed.password === "";
+      parsed.username === "" && parsed.password === "" ? parsed.href : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isGoogleSignInUrl(url: string): boolean {
+  return googleSignInHref(url) !== null;
 }
 
 /** The provider's sign-in address, or null when it is not on that provider's own host. */
 export function checkedSignInUrl(provider: CalendarProvider, url: string): string | null {
   if (provider === "outlook") return isMicrosoftSignInUrl(url) ? url : null;
-  if (provider === "google") return isGoogleSignInUrl(url) ? url : null;
+  if (provider === "google") return googleSignInHref(url);
   return null;
 }
 
