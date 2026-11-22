@@ -16,8 +16,7 @@ from apps.api.actions import build_actions_router, work_order_approval_check
 from apps.api.approvals import build_approvals_router
 from apps.api.auth import Limits, OwnerAccess
 from apps.api.calendar_routes import build_calendar_router
-from apps.api.google_calendar import GoogleRuntime, build_google_router
-from apps.api.integrations import OutlookFactories, OutlookRuntime, build_outlook_router
+from apps.api.calendar_runtime import CalendarFactories, CalendarRuntime
 from apps.api.login import build_session_router
 from apps.api.propose import Proposer, build_propose_router
 from apps.api.runs import build_runs_router
@@ -25,16 +24,13 @@ from apps.api.spa import SpaStaticFiles
 from apps.api.toolset import ToolDeps, build_handlers, gate_registry, proposer_registry
 from apps.api.voice import build_speech_router, build_voice_router
 from apps.api.workorders import build_workorders_router
+from packages.calendar.fetch import CALENDAR_FETCH_MONTH
+from packages.calendar.refresh import AutoRefresher
+from packages.calendar.service import MonthService
+from packages.calendar.sql import SqlCalendarStore
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
-from packages.integrations.outlook.icloud import configured_icloud
-from packages.integrations.outlook.models import CalendarAccount
-from packages.integrations.outlook.provider import CalendarProvider
-from packages.integrations.outlook.refresh import AutoRefresher
-from packages.integrations.outlook.resolve import default_resolver
-from packages.integrations.outlook.sql import SqlCalendarStore
-from packages.integrations.outlook.sync import CALENDAR_SYNC
 from packages.models.ollama import OllamaProposer, build_ollama_client
 from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
@@ -108,7 +104,7 @@ def _mount_owner_api(
     *,
     starters: list[Starter],
     closers: list[Closer],
-    outlook_factories: OutlookFactories | None,
+    calendar_factories: CalendarFactories | None,
 ) -> tuple[AsyncEngine, ApprovalStore] | None:
     """Wire registry -> policy -> gate -> executor and serve the owner endpoints from Postgres.
 
@@ -128,7 +124,7 @@ def _mount_owner_api(
             gate_registry(vault),
             internal_write_allowlist=[NOTES_CREATE.name],
             # An external read runs without approval only if named here, and is mounted here only.
-            external_read_allowlist=[CALENDAR_SYNC.name],
+            external_read_allowlist=[CALENDAR_FETCH_MONTH.name],
         ),
         approvals=store,
         audit=audit,
@@ -138,29 +134,16 @@ def _mount_owner_api(
     )
     tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
     calendars = SqlCalendarStore(database)
-    icloud = configured_icloud(settings.icloud_outlook_store_id, calendars, starters)
-    google = GoogleRuntime(settings, calendars)
-
-    async def start_google() -> Closer:
-        await google.start()
-        return google.stop
-
-    starters.append(start_google)
-    # Built even when Outlook is not configured, so the routes can say what is missing. It touches
-    # neither the network nor the disk until sign-in is used, and gives the Graph provider to the
-    # sync only once configured (an Outlook account is otherwise refused, never sample data).
-    outlook = OutlookRuntime(
+    # Built even when no provider is configured, so the routes can say what is missing. It
+    # touches the network and the disk only when used; an unconfigured provider's connections
+    # are refused, never served sample data.
+    calendar = CalendarRuntime(
         settings=settings,
         store=calendars,
         clock=utc_now,
-        factories=outlook_factories or OutlookFactories(),
+        factories=calendar_factories or CalendarFactories(),
     )
-    starters.append(outlook.start)
-    closers.append(outlook.aclose)
-    outlook_resolve = default_resolver(utc_now, outlook=outlook.provider, icloud=icloud)
-
-    def calendar_resolve(account: CalendarAccount) -> CalendarProvider | None:
-        return google.provider if account.provider == "google" else outlook_resolve(account)
+    starters.append(calendar.start)
 
     handlers = build_handlers(
         ToolDeps(
@@ -168,7 +151,7 @@ def _mount_owner_api(
             tasks=tasks,
             vault=vault,
             calendars=calendars,
-            calendar_providers=calendar_resolve,
+            calendar_providers=calendar.resolve,
         )
     )
     executor = Executor(handlers=handlers, sealer=sealer, audit=audit, on_abort=gate.mark_failed)
@@ -204,17 +187,12 @@ def _mount_owner_api(
         owner_id=owner_id,
     )
     app.include_router(build_workorders_router(access=access, service=service))
-    app.include_router(build_outlook_router(access=access, runtime=outlook))
-    app.include_router(build_google_router(access, google))
     app.include_router(
         build_calendar_router(
             access=access,
             store=calendars,
-            runtime=outlook,
-            google=google,
-            gate=gate,
-            executor=executor,
-            owner_id=owner_id,
+            runtime=calendar,
+            months=MonthService(store=calendars, gate=gate, executor=executor, owner_id=owner_id),
             clock=utc_now,
             demo_enabled=settings.demo_calendar_enabled,
         )
@@ -318,7 +296,7 @@ def create_app(
     checks: Sequence[HealthCheck] | None = None,
     check_timeout: float = DEFAULT_CHECK_TIMEOUT_SECONDS,
     *,
-    outlook_factories: OutlookFactories | None = None,
+    calendar_factories: CalendarFactories | None = None,
 ) -> FastAPI:
     """App factory. Run with: uvicorn apps.api.main:create_app --factory --no-proxy-headers"""
     settings = settings or get_settings()
@@ -374,7 +352,7 @@ def create_app(
         access,
         starters=starters,
         closers=closers,
-        outlook_factories=outlook_factories,
+        calendar_factories=calendar_factories,
     )
     if owner_api is not None:
         databases.append(owner_api[0])

@@ -167,88 +167,65 @@ export interface WorkOrderDetail extends WorkOrderSummary {
 }
 
 // ---- Integrations (calendar accounts). Mirrors apps/api/integrations.py and calendar_routes.py.
-// Labels and calendar names come from outside: render them as text only, never as markup. ----
+// Calendar (ADR 0007). Labels, titles and calendar names come from outside: render them as text
+// only, never as markup. Mirrors apps/api/calendar_routes.py by hand.
 
-export type AccountStatus =
-  | "disconnected"
+export type CalendarProvider = "outlook" | "google" | "icloud" | "demo";
+
+export type ConnectionStatus =
   | "connected"
-  | "syncing"
-  | "stale"
-  | "rate_limited"
-  | "expired"
+  | "reconnect_required"
   | "consent_required"
-  | "error";
+  | "rate_limited"
+  | "unavailable"
+  | "disconnected";
 
-export interface SyncSummary {
+export interface FetchSummary {
+  month: string;
   outcome: string;
-  fetched: number;
-  started_at: string;
   finished_at: string;
   retry_after_seconds: number | null;
 }
 
-export interface CalendarAccount {
+export interface CalendarConnection {
   id: string;
-  provider: "outlook" | "fake" | "icloud" | "google";
+  provider: CalendarProvider;
   label: string;
-  tenant_kind: string;
-  status: AccountStatus;
+  kind: "work" | "school" | "personal" | "unknown";
+  email: string | null;
+  status: ConnectionStatus;
+  needs_sign_in: boolean;
   demo: boolean;
-  last_sync: SyncSummary | null;
-  last_ok_sync: SyncSummary | null;
+  last_fetch: FetchSummary | null;
+  last_ok_fetch: FetchSummary | null;
 }
 
-export interface CalendarAccounts {
-  accounts: CalendarAccount[];
-  demo_accounts_enabled: boolean;
+export interface CalendarConnections {
+  connections: CalendarConnection[];
 }
 
-export interface CalendarInfo {
-  id: string;
-  name: string;
-  enabled: boolean;
-  demo: boolean;
-}
-
-export interface CalendarList {
-  synced: boolean;
-  calendars: CalendarInfo[];
-}
-
-export type SyncOutcome =
-  | "ok"
-  | "rate_limited"
-  | "expired"
-  | "consent_required"
-  | "error"
-  | "inconclusive"
-  | "refused";
-
-export interface SyncReport {
-  outcome: SyncOutcome;
-  reason: string | null;
-  fetched: number;
-  calendars: number | null;
-  retry_after_seconds: number | null;
-  replayed: boolean;
+export interface ProviderInfo {
+  configured: boolean;
+  sign_in_available: boolean;
+  listener: string;
+  tokens: "encrypted" | "encryption_unavailable" | "memory_only" | null;
+  steps: string[];
 }
 
 export interface SignInAttempt {
   attempt_id: string;
+  provider: CalendarProvider;
   label: string;
-  kind: string;
   status: "pending" | "connected" | "consent_required" | "abandoned" | "failed";
-  account_id: string | null;
+  connection_id: string | null;
   started_at: string;
 }
 
-export interface OutlookStatus {
-  state: "disconnected" | "configured";
-  configured: boolean;
-  steps: string[];
-  listener: { running: boolean; reason: string };
-  cache_persisted: boolean | null;
-  accounts: { id: string; label: string; tenant_kind: string; status: AccountStatus }[];
+export interface CalendarProviders {
+  outlook: ProviderInfo;
+  google: ProviderInfo;
+  icloud_configured: boolean;
+  demo_enabled: boolean;
   attempts: SignInAttempt[];
 }
 
@@ -260,22 +237,52 @@ export interface SignInStart {
 
 export type SignInKind = "work" | "school";
 
-export interface CalendarEvents {
+export interface CalendarSourceInfo {
+  id: string;
+  name: string;
+  is_default: boolean;
+  enabled: boolean;
+}
+
+export interface CalendarSources {
+  loaded: boolean;
+  calendars: CalendarSourceInfo[];
+}
+
+export interface MonthEvent {
+  connection_id: string;
+  calendar_id: string;
+  provider_event_id: string;
+  series_id: string | null;
+  title: string;
+  location: string | null;
+  all_day: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  start_date: string | null;
+  end_date: string | null; // exclusive
+  time_zone: string | null;
+  web_link: string | null;
+  meeting_link: string | null;
+}
+
+export interface ConnectionMonth {
+  connection_id: string;
+  /** "pending": the fetch is still running on the server; the stored month is shown meanwhile. */
+  state: "fetched" | "cached" | "pending" | "needs_sign_in" | "failed";
+  outcome: string | null;
+  retry_after_seconds: number | null;
+  loaded_at: string | null;
   truncated: boolean;
-  events: {
-    account_id: string;
-    calendar_id: string;
-    provider_event_id: string;
-    series_id: string | null;
-    subject: string;
-    location: string | null;
-    all_day: boolean;
-    starts_at: string | null;
-    ends_at: string | null;
-    start_date: string | null;
-    end_date: string | null;
-    time_zone: string | null;
-    source_link: string | null;
-    demo: boolean;
-  }[];
+}
+
+/** What a Refresh press answers: outcome codes, never event text. */
+export interface MonthRefresh {
+  month: string;
+  connections: ConnectionMonth[];
+}
+
+export interface CalendarMonth extends MonthRefresh {
+  events: MonthEvent[];
+  truncated: boolean;
 }

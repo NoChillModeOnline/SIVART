@@ -6,20 +6,21 @@ import type {
   CalendarEnabled,
   CalendarInfo,
   CalendarList,
+  CalendarProviders,
   ContextManifest,
   EnvStatus,
+  FetchSummary,
   McpServerStatusEvent,
   McpTool,
+  MonthRefresh,
   NodeStatus,
-  OutlookStatus,
   PendingApproval,
+  ProviderInfo,
   RunListStateEvent,
   RunReport,
   RunSummary,
   StateTransitionEvent,
   StdoutEvent,
-  SyncReport,
-  SyncSummary,
   SystemStatsEvent,
   WorkerStateEvent,
 } from "./types";
@@ -137,60 +138,67 @@ export const isContextManifest: Guard<ContextManifest> = (x): x is ContextManife
 
 // ---- Integrations ----------------------------------------------------------------------------
 
-const ACCOUNT_STATUSES = [
-  "disconnected", "connected", "syncing", "stale", "rate_limited", "expired", "consent_required", "error",
+const STATUSES = [
+  "connected", "reconnect_required", "consent_required", "rate_limited", "unavailable", "disconnected",
 ] as const;
-const SYNC_OUTCOMES = ["ok", "rate_limited", "expired", "consent_required", "error", "inconclusive", "refused"] as const;
+const PROVIDERS = ["outlook", "google", "icloud", "demo"] as const;
+const KINDS = ["work", "school", "personal", "unknown"] as const;
+const MONTH_STATES = ["fetched", "cached", "pending", "needs_sign_in", "failed"] as const;
 const isNumberOrNull = (x: unknown): x is number | null => x === null || isNumber(x);
 
-const isSyncSummary = (x: unknown): x is SyncSummary =>
-  isRecord(x) && isString(x.outcome) && isNumber(x.fetched) && isString(x.started_at) &&
-  isString(x.finished_at) && isNumberOrNull(x.retry_after_seconds);
+const isFetchSummary = (x: unknown): x is FetchSummary =>
+  isRecord(x) && isString(x.month) && isString(x.outcome) && isString(x.finished_at) &&
+  isNumberOrNull(x.retry_after_seconds);
 
 const isCalendarAccount = (x: unknown): x is CalendarAccount =>
   isRecord(x) &&
   isString(x.id) &&
-  (x.provider === "outlook" || x.provider === "fake" ||
-    x.provider === "icloud" || x.provider === "google") &&
+  PROVIDERS.some((p) => p === x.provider) &&
   isString(x.label) &&
-  isString(x.tenant_kind) &&
-  ACCOUNT_STATUSES.some((s) => s === x.status) &&
+  KINDS.some((k) => k === x.kind) &&
+  isStringOrNull(x.email) &&
+  STATUSES.some((s) => s === x.status) &&
+  isBoolean(x.needs_sign_in) &&
   isBoolean(x.demo) &&
-  (x.last_sync === null || isSyncSummary(x.last_sync)) &&
-  (x.last_ok_sync === null || isSyncSummary(x.last_ok_sync));
+  (x.last_fetch === null || isFetchSummary(x.last_fetch)) &&
+  (x.last_ok_fetch === null || isFetchSummary(x.last_ok_fetch));
 
 export const isCalendarAccounts: Guard<CalendarAccounts> = (x): x is CalendarAccounts =>
-  isRecord(x) && arrayOf(isCalendarAccount)(x.accounts) && isBoolean(x.demo_accounts_enabled);
+  isRecord(x) && arrayOf(isCalendarAccount)(x.connections);
 
 const isCalendarInfo = (x: unknown): x is CalendarInfo =>
-  isRecord(x) && isString(x.id) && isString(x.name) && isBoolean(x.enabled) && isBoolean(x.demo);
+  isRecord(x) && isString(x.id) && isString(x.name) && isBoolean(x.is_default) && isBoolean(x.enabled);
 
 export const isCalendarList: Guard<CalendarList> = (x): x is CalendarList =>
-  isRecord(x) && isBoolean(x.synced) && arrayOf(isCalendarInfo)(x.calendars);
+  isRecord(x) && isBoolean(x.loaded) && arrayOf(isCalendarInfo)(x.calendars);
 
 export const isCalendarEnabled: Guard<CalendarEnabled> = (x): x is CalendarEnabled =>
   isRecord(x) && isString(x.id) && isBoolean(x.enabled);
 
-export const isSyncReport: Guard<SyncReport> = (x): x is SyncReport =>
+export const isMonthRefresh: Guard<MonthRefresh> = (x): x is MonthRefresh =>
   isRecord(x) &&
-  SYNC_OUTCOMES.some((o) => o === x.outcome) &&
-  isStringOrNull(x.reason ?? null) &&
-  isNumber(x.fetched) &&
-  isNumberOrNull(x.calendars ?? null) &&
-  isNumberOrNull(x.retry_after_seconds ?? null) &&
-  isBoolean(x.replayed);
-
-export const isOutlookStatus: Guard<OutlookStatus> = (x): x is OutlookStatus =>
-  isRecord(x) &&
-  (x.state === "disconnected" || x.state === "configured") &&
-  isBoolean(x.configured) &&
-  arrayOf(isString)(x.steps) &&
-  isRecord(x.listener) && isBoolean(x.listener.running) && isString(x.listener.reason) &&
-  (x.cache_persisted === null || isBoolean(x.cache_persisted)) &&
+  isString(x.month) &&
   arrayOf(
-    (a): a is OutlookStatus["attempts"][number] =>
-      isRecord(a) && isString(a.attempt_id) && isString(a.label) && isString(a.kind) && isString(a.status) &&
-      isStringOrNull(a.account_id) && isString(a.started_at),
+    (c): c is MonthRefresh["connections"][number] =>
+      isRecord(c) && isString(c.connection_id) && MONTH_STATES.some((s) => s === c.state) &&
+      isStringOrNull(c.outcome) && isNumberOrNull(c.retry_after_seconds) && isStringOrNull(c.loaded_at),
+  )(x.connections);
+
+const isProviderInfo = (x: unknown): x is ProviderInfo =>
+  isRecord(x) && isBoolean(x.configured) && isBoolean(x.sign_in_available) && isString(x.listener) &&
+  (x.tokens === null || x.tokens === "encrypted" || x.tokens === "encryption_unavailable" || x.tokens === "memory_only") &&
+  arrayOf(isString)(x.steps);
+
+export const isCalendarProviders: Guard<CalendarProviders> = (x): x is CalendarProviders =>
+  isRecord(x) &&
+  isProviderInfo(x.outlook) &&
+  isProviderInfo(x.google) &&
+  isBoolean(x.icloud_configured) &&
+  isBoolean(x.demo_enabled) &&
+  arrayOf(
+    (a): a is CalendarProviders["attempts"][number] =>
+      isRecord(a) && isString(a.attempt_id) && isString(a.provider) && isString(a.label) && isString(a.status) &&
+      isStringOrNull(a.connection_id) && isString(a.started_at),
   )(x.attempts);
 
 export const isStringArray: Guard<string[]> = arrayOf(isString);

@@ -5,9 +5,9 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from packages.calendar.sql import SqlCalendarStore
 from packages.core.clock import utc_now
 from packages.core.settings import Settings
-from packages.integrations.outlook.sql import SqlCalendarStore
 from packages.models.ollama import build_ollama_client
 from packages.runs.models import RunStore
 from packages.runs.service import RunService

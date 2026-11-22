@@ -1,9 +1,10 @@
-"""Meeting-prep brief: deterministic, local store only, no model (ADR 0006).
+"""Meeting-prep brief: deterministic, local store only, no model (ADR 0007).
 
-Reads the calendar tables and nothing else. It never reproduces provider text: no subject, location,
-organizer, attendee name, calendar name, provider event id or link appears in the report or logs.
-A line is identified by the account and calendar IDs, a digest of the provider event ID, and the
-event time. The owner can find the source by account and time on the Calendar page.
+Reads the calendar tables (months already fetched) and nothing else; it never calls a provider.
+It never reproduces provider text: no subject, location, organizer, attendee name, calendar name,
+provider event id or link appears in the report or logs. A line is identified by the connection
+("account") and calendar IDs, a digest of the provider event ID, and the event time. The owner can
+find the source by account and time on the Calendar page.
 """
 
 import hashlib
@@ -13,8 +14,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from packages.integrations.outlook.models import AccountStatus, CalendarEvent
-from packages.integrations.outlook.store import CalendarStore
+from packages.calendar.models import CalendarEvent, ConnectionStatus
+from packages.calendar.store import CalendarStore
 from packages.skills.manifest import SkillManifest
 from packages.skills.registry import SkillContext, SkillRegistry
 from packages.tools.registry import RiskTier
@@ -46,7 +47,7 @@ class MeetingPrepInput(BaseModel):
 
     start: str = Field(max_length=40)  # ISO 8601 with an offset; stored as UTC
     end: str = Field(max_length=40)
-    account_ids: list[_Id] = Field(default_factory=list, max_length=MAX_FILTER_IDS)
+    account_ids: list[_Id] = Field(default_factory=list, max_length=MAX_FILTER_IDS)  # connections
     calendar_ids: list[_Id] = Field(default_factory=list, max_length=MAX_FILTER_IDS)
 
     @field_validator("start", "end")
@@ -76,7 +77,7 @@ class PrepAccount(_Frozen):
     label: str  # typed by the owner
     demo: bool
     status: str
-    last_synced: str | None  # UTC time of the newest sync that ended ok; None means never
+    last_synced: str | None  # UTC time of the newest month fetch that ended ok; None = never
 
 
 class PrepEvent(_Frozen):
@@ -109,7 +110,7 @@ manifest = SkillManifest(
     id="meeting-prep",
     version="1.0.0",
     description=(
-        "Deterministic brief of stored calendar events in a date range. Reads only local tables; "
+        "Deterministic brief of fetched calendar events in a date range. Reads only local tables; "
         "no model, no event text."
     ),
     input_model=MeetingPrepInput,
@@ -123,7 +124,7 @@ manifest = SkillManifest(
 
 def event_ref(event: CalendarEvent) -> str:
     """Stable per event key (account, calendar, provider id); never the provider's own id."""
-    key = f"{event.account_id}:{event.calendar_id}:{event.provider_event_id}"
+    key = f"{event.connection_id}:{event.calendar_id}:{event.provider_event_id}"
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
@@ -135,7 +136,7 @@ def _prep_event(event: CalendarEvent, *, demo: bool) -> PrepEvent:
     else:  # the model rules this out
         raise ValueError("an event has no start")
     return PrepEvent(
-        account_id=str(event.account_id),
+        account_id=str(event.connection_id),
         calendar_id=str(event.calendar_id),
         event_ref=event_ref(event),
         all_day=event.all_day,
@@ -174,34 +175,30 @@ def _sections(events: list[PrepEvent]) -> list[PrepSection]:
 
 async def run_meeting_prep(args: MeetingPrepInput, store: CalendarStore) -> MeetingPrepReport:
     start, end = _parse_aware(args.start), _parse_aware(args.end)
-    stored = await store.list_accounts()
+    stored = await store.list_connections()
     wanted = set(args.account_ids)
     chosen = [a for a in stored if not wanted or str(a.id) in wanted]
-    live = [a for a in chosen if a.status is not AccountStatus.DISCONNECTED]
+    live = [a for a in chosen if a.status is not ConnectionStatus.DISCONNECTED]
     accounts: list[PrepAccount] = []
     enabled: set[UUID] = set()
     for account in live:
-        last_ok = await store.last_ok_sync(account.id)
+        last_ok = await store.last_fetch(account.id, ok_only=True)
         accounts.append(
             PrepAccount(
                 id=str(account.id),
                 label=account.label,
-                demo=account.provider == "fake",
+                demo=account.is_demo,
                 status=account.status.value,
                 last_synced=None if last_ok is None else _utc_text(last_ok.finished_at),
             )
         )
-        enabled |= {c.id for c in await store.list_calendars(account.id) if c.enabled}
+        enabled |= {c.id for c in await store.list_sources(account.id) if c.enabled}
     only = {UUID(c) for c in args.calendar_ids}
     allowed = enabled & only if only else enabled
-    found = await store.list_events(
-        account_ids=[a.id for a in live], start=start, end=end, include_removed=False
-    )
-    demo_ids = {account.id for account in live if account.provider == "fake"}
+    found = await store.events_between([a.id for a in live], start, end)
+    demo_ids = {account.id for account in live if account.is_demo}
     events = [
-        _prep_event(e, demo=e.account_id in demo_ids)
-        for e in found
-        if e.calendar_id in allowed and not e.removed
+        _prep_event(e, demo=e.connection_id in demo_ids) for e in found if e.calendar_id in allowed
     ]
     truncated = len(events) > MAX_EVENTS
     events = events[:MAX_EVENTS]

@@ -1,5 +1,9 @@
 # 0006. Outlook calendar, read-only, several accounts (Phase 2)
 
+> Partly superseded by [ADR 0007](0007-unified-calendar-by-month.md): connections replace accounts, months are
+> fetched on demand instead of a fixed sync window, and routes moved to `/calendar`. The read-only, loopback
+> sign-in and token decisions below still apply.
+
 Status: proposed, revised 2026-11-14 with the owner's answers. Not accepted until the questions at the end are
 answered. Builds on 0005. This ADR proposes two changes to the safety boundary (a new risk tier, approved in
 principle by the owner, and one route that cannot use the session cookie); both are reviewed by the owner before

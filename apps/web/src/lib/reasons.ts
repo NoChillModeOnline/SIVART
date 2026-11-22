@@ -59,20 +59,18 @@ const REASONS: Record<string, string> = {
   unknown_verifier: "No verifier is registered for this step.",
   unknown_run: "That run does not exist.",
   store_unavailable: "The calendar store is not available. Nothing was changed.",
-  unknown_account: "That account no longer exists.",
+  unknown_connection: "That calendar account is no longer connected.",
   unknown_calendar: "That calendar no longer exists.",
   outlook_not_configured:
-    "Outlook sign-in is not set up. Follow the setup steps above, then restart SIVART.",
+    "Outlook sign-in is not set up. Follow the setup steps, then restart SIVART.",
+  google_not_configured:
+    "Google sign-in is not set up. Follow the setup steps, then restart SIVART.",
   sign_in_unavailable: "Sign-in is not available right now (the return address could not be opened).",
   sign_in_start_failed: "Sign-in could not be started. Nothing was changed.",
-  sign_out_failed: "The sign-in could not be removed, so the account was not removed. Try again.",
-  sync_in_progress: "A sync for this account is already running.",
-  sync_inconclusive: "The sync could not be confirmed. Try again.",
-  account_not_syncable: "This account cannot be synced right now (for example, it is disconnected).",
-  provider_unavailable: "The calendar service is not available for this account.",
-  idempotency_key_conflict: "That sync request was already used for another account.",
-  demo_accounts_disabled: "Demo accounts are switched off (DEMO_CALENDAR_ENABLED).",
-  invalid_window: "That date range is not allowed.",
+  sign_out_failed: "The sign-in could not be removed, so the account was not disconnected. Try again.",
+  reconnect_not_supported: "This account cannot be reconnected (it is not a signed-in account).",
+  demo_disabled: "Sample accounts are switched off (DEMO_CALENDAR_ENABLED).",
+  invalid_month: "That month is not allowed.",
   "rate limit exceeded":
     "Too many requests from this computer (other tabs or the desktop app share the limit). Wait a minute and try again.",
 };

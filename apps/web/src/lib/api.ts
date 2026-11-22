@@ -1,18 +1,19 @@
 import type {
   ApprovalRequest,
   ApprovalStatus,
-  CalendarAccounts,
-  CalendarList,
-  CalendarEvents,
+  CalendarConnection,
+  CalendarConnections,
+  CalendarMonth,
+  MonthRefresh,
+  CalendarProviders,
+  CalendarSources,
   Health,
-  OutlookStatus,
   ProviderStatus,
   Run,
   RunDetail,
   SignInKind,
   SignInStart,
   Skill,
-  SyncReport,
   WorkOrderDetail,
   WorkOrderSummary,
 } from "./types";
@@ -89,40 +90,44 @@ export const api = {
   cancelWorkOrder: (id: string) => json<WorkOrderDetail>(`/workorders/${id}/cancel`, { method: "POST" }),
   reconcileWorkOrder: (id: string) =>
     json<WorkOrderDetail>(`/workorders/${id}/reconcile`, { method: "POST" }),
-  outlookStatus: () => json<OutlookStatus>("/integrations/outlook"),
-  /** Starts a Microsoft sign-in; the answer carries the address to open in a browser. */
-  startSignIn: (label: string, kind: SignInKind) =>
-    json<SignInStart>("/integrations/outlook/sign-in", { method: "POST", body: JSON.stringify({ label, kind }) }),
-  googleCalendarStatus: () => json<{ configured: boolean; sign_in_available: boolean }>("/integrations/google"),
-  startGoogleCalendarSignIn: (label: string) => json<{ authorization_url: string }>(
-    "/integrations/google/sign-in", { method: "POST", body: JSON.stringify({ label }) },
-  ),
-  calendarAccounts: () => json<CalendarAccounts>("/integrations/calendar/accounts"),
-  calendarEvents: (start: string, end: string, accountId: string) => {
-    const query = new URLSearchParams({ start, end, account_id: accountId });
-    return json<CalendarEvents>(`/integrations/calendar/events?${query}`);
-  },
-  calendarList: (accountId: string) =>
-    json<CalendarList>(`/integrations/calendar/accounts/${accountId}/calendars`),
-  setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean) =>
-    json<{ id: string; enabled: boolean }>(
-      `/integrations/calendar/accounts/${accountId}/calendars/${calendarId}`,
-      { method: "PATCH", body: JSON.stringify({ enabled }) },
-    ),
-  /** The caller makes the key, one per button press, so a retried press is safe. */
-  syncAccount: (accountId: string, idempotencyKey: string) =>
-    json<SyncReport>(`/integrations/calendar/accounts/${accountId}/sync`, {
+  calendarProviders: () => json<CalendarProviders>("/calendar/providers"),
+  calendarConnections: () => json<CalendarConnections>("/calendar/connections"),
+  /** Starts a sign-in; the answer carries the provider's address to open in a browser. */
+  connectCalendar: (
+    provider: "outlook" | "google",
+    request: { label: string; kind?: SignInKind; login_hint?: string | null },
+  ) =>
+    json<SignInStart>(`/calendar/connections/${provider}`, {
       method: "POST",
-      body: JSON.stringify({ idempotency_key: idempotencyKey }),
+      body: JSON.stringify({ ...request, login_hint: request.login_hint || null }),
     }),
-  removeAccount: (accountId: string) =>
-    json<{ account_id: string; status: "removed" }>(`/integrations/calendar/accounts/${accountId}`, {
+  reconnectCalendar: (connectionId: string) =>
+    json<SignInStart>(`/calendar/connections/${connectionId}/reconnect`, { method: "POST" }),
+  disconnectCalendar: (connectionId: string) =>
+    json<{ connection_id: string; status: "removed" }>(`/calendar/connections/${connectionId}`, {
       method: "DELETE",
     }),
-  createDemoAccount: (label: string, idempotencyKey: string) =>
-    json<{ id?: string }>("/integrations/calendar/demo-accounts", {
+  calendarSources: (connectionId: string) =>
+    json<CalendarSources>(`/calendar/connections/${connectionId}/calendars`),
+  setCalendarEnabled: (connectionId: string, calendarId: string, enabled: boolean) =>
+    json<{ id: string; enabled: boolean }>(
+      `/calendar/connections/${connectionId}/calendars/${calendarId}`,
+      { method: "PATCH", body: JSON.stringify({ enabled }) },
+    ),
+  createDemoConnection: (label: string, idempotencyKey: string) =>
+    json<CalendarConnection>("/calendar/demo-connections", {
       method: "POST",
       body: JSON.stringify({ label, idempotency_key: idempotencyKey }),
+    }),
+  /** One account's month; a stale month is fetched on the server first. */
+  calendarMonth: (month: string, connectionId: string) =>
+    json<CalendarMonth>(`/calendar/months/${month}?connection_id=${encodeURIComponent(connectionId)}`),
+  /** Outcome codes only; read the month back with calendarMonth. The caller makes the key, one
+   * per press, so a retried press is one fetch. */
+  refreshCalendarMonth: (month: string, idempotencyKey: string) =>
+    json<MonthRefresh>(`/calendar/months/${month}/refresh`, {
+      method: "POST",
+      body: JSON.stringify({ idempotency_key: idempotencyKey }),
     }),
   artifactText: async (id: string) => (await send(`/artifacts/${id}`)).text(),
   /** Unauthenticated; reports dependency checks. 503 still carries a body worth showing. */

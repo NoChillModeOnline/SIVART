@@ -1,36 +1,36 @@
-"""Behaviour every CalendarStore must share. The sql param needs Postgres (marked integration)."""
+"""Behaviour every CalendarStore shares. The sql param needs Postgres (marked integration) and runs
+as the least-privilege application role, exactly as in production."""
 
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from packages.integrations.outlook.memory import InMemoryCalendarStore
-from packages.integrations.outlook.models import (
-    AccountStatus,
-    CalendarAccount,
+from packages.calendar.memory import InMemoryCalendarStore
+from packages.calendar.models import (
     CalendarEvent,
-    CalendarInfo,
-    SyncOutcome,
-    SyncResult,
+    CalendarSource,
+    Connection,
+    ConnectionStatus,
+    FetchOutcome,
+    MonthFetch,
+    Provider,
 )
-from packages.integrations.outlook.sql import SqlCalendarStore
-from packages.integrations.outlook.store import (
-    AccountUnavailableError,
+from packages.calendar.sql import SqlCalendarStore
+from packages.calendar.store import (
     CalendarStore,
-    DuplicateSyncKeyError,
+    ConnectionUnavailableError,
+    DuplicateConnectionError,
+    DuplicateFetchKeyError,
 )
-from packages.integrations.outlook.untrusted import UntrustedText
+from packages.calendar.untrusted import UntrustedText
 from packages.policy.db import APP_ROLE
 
 NOW = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
-LATER = NOW + timedelta(hours=1)
-START = datetime(2026, 11, 16, 0, 0, tzinfo=UTC)  # a sync window is [START, END)
-END = START + timedelta(days=10)
+NS = UUID("6a1d2c3b-0000-4000-8000-0000000000aa")
 
 
 @pytest.fixture(params=["memory", pytest.param("sql", marks=pytest.mark.integration)])
@@ -40,484 +40,309 @@ async def store(request: pytest.FixtureRequest) -> AsyncIterator[CalendarStore]:
         return
     url: str = request.getfixturevalue("migrated_database_url")
     owner = create_async_engine(url)
-    async with owner.begin() as connection:
-        await connection.execute(
-            text("TRUNCATE calendar_events, calendar_syncs, calendars, integration_accounts")
+    async with owner.begin() as db:
+        await db.execute(
+            text(
+                "TRUNCATE calendar_month_events, calendar_month_fetches, calendar_sources, "
+                "calendar_connections"
+            )
         )
     await owner.dispose()
-    # Runs as the least-privilege application role, exactly as in production.
     engine = create_async_engine(url, connect_args={"server_settings": {"role": APP_ROLE}})
     yield SqlCalendarStore(engine)
     await engine.dispose()
 
 
-def _key() -> str:
-    return uuid4().hex
-
-
-async def _account(
-    store: CalendarStore, label: str = "Work", kind: Literal["work", "personal"] = "work"
-) -> UUID:
-    account = CalendarAccount(
-        id=uuid4(),
-        provider="fake",
-        label=label,
-        tenant_kind=kind,
-        status=AccountStatus.CONNECTED,
-    )
-    await store.add_account(account, msal_account_id=None, at=NOW)
-    return account.id
-
-
-async def _calendar(
-    store: CalendarStore, account: UUID, provider_id: str = "primary", enabled: bool = True
-) -> UUID:
-    info = CalendarInfo(
-        id=uuid4(),
-        account_id=account,
-        provider_calendar_id=provider_id,
-        name=UntrustedText(provider_id.title()),
-        enabled=enabled,
-    )
-    (stored,) = await store.upsert_calendars(account, [info], at=NOW)
-    return stored.id
-
-
-def _event(
-    account: UUID,
-    calendar: UUID,
-    provider_event_id: str,
-    starts_at: datetime,
-    subject: str = "Planning",
-) -> CalendarEvent:
-    return CalendarEvent(
-        account_id=account,
-        calendar_id=calendar,
-        provider_event_id=provider_event_id,
-        subject=UntrustedText(subject),
-        starts_at=starts_at,
-        ends_at=starts_at + timedelta(hours=1),
-        time_zone="UTC",
-        fetched_at=NOW,
-    )
-
-
-def _all_day(account: UUID, calendar: UUID, provider_event_id: str, day: date) -> CalendarEvent:
-    return CalendarEvent(
-        account_id=account,
-        calendar_id=calendar,
-        provider_event_id=provider_event_id,
-        subject=UntrustedText("Holiday"),
-        all_day=True,
-        start_date=day,
-        end_date=day + timedelta(days=1),
-        fetched_at=NOW,
-    )
-
-
-async def _visible(store: CalendarStore, account: UUID) -> set[str]:
-    events = await store.list_events(
-        account_ids=[account], start=START - timedelta(days=30), end=END
-    )
-    return {e.provider_event_id for e in events}
-
-
-def _result(
-    account: UUID, outcome: SyncOutcome = SyncOutcome.OK, at: datetime = NOW, fetched: int = 3
-) -> SyncResult:
-    return SyncResult(
-        account_id=account,
-        outcome=outcome,
-        fetched=fetched,
-        started_at=at,
-        finished_at=at + timedelta(seconds=2),
-    )
-
-
-# --- behaviour from slice 3 that both stores must keep -----------------------------------------
-
-
-async def test_the_same_provider_event_id_in_two_accounts_is_two_events(
+async def connect(
     store: CalendarStore,
-) -> None:
-    work, personal = await _account(store, "Work"), await _account(store, "Personal", "personal")
-    work_calendar, personal_calendar = (
-        await _calendar(store, work),
-        await _calendar(store, personal),
-    )
-    at = START + timedelta(days=1)
-    await store.upsert_events([_event(work, work_calendar, "same", at)])
-    await store.upsert_events([_event(personal, personal_calendar, "same", at)])
-
-    events = await store.list_events(account_ids=[work, personal], start=START, end=END)
-
-    assert {e.account_id for e in events} == {work, personal}
-    assert len({e.key for e in events}) == 2
-
-
-async def test_a_calendar_refresh_keeps_the_stored_id_and_the_owners_choice(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    primary = await _calendar(store, account, "primary")
-    await store.set_calendar_enabled(primary, enabled=False, at=LATER)
-
-    (refreshed,) = await store.upsert_calendars(
-        account,
-        [
-            CalendarInfo(
-                id=uuid4(),
-                account_id=account,
-                provider_calendar_id="primary",
-                name=UntrustedText("Renamed"),
-                enabled=True,
-            )
-        ],
-        at=LATER,
-    )
-
-    assert refreshed.id == primary
-    assert refreshed.enabled is False
-    assert refreshed.name.reveal() == "Renamed"
-
-
-async def test_removed_events_are_hidden_and_removing_an_account_hides_only_its_events(
-    store: CalendarStore,
-) -> None:
-    work, personal = await _account(store, "Work"), await _account(store, "Personal", "personal")
-    work_calendar, personal_calendar = (
-        await _calendar(store, work),
-        await _calendar(store, personal),
-    )
-    at = START + timedelta(days=1)
-    await store.upsert_events(
-        [_event(work, work_calendar, "a", at), _event(work, work_calendar, "b", at)]
-    )
-    await store.upsert_events([_event(personal, personal_calendar, "a", at)])
-
-    await store.mark_removed(work, work_calendar, ["a"])
-    assert await _visible(store, work) == {"b"}
-
-    await store.disconnect_account(work, at=LATER)
-    assert await _visible(store, work) == set()
-    assert await _visible(store, personal) == {"a"}
-    stored = {a.id: a for a in await store.list_accounts()}
-    assert stored[work].status is AccountStatus.DISCONNECTED
-    assert stored[personal].status is AccountStatus.CONNECTED
-
-
-# --- apply_calendar_snapshot -------------------------------------------------------------------
-
-
-async def test_a_snapshot_hides_only_events_missing_from_it_inside_the_window(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    calendar = await _calendar(store, account)
-    inside = START + timedelta(days=2)
-    await store.upsert_events(
-        [
-            _event(account, calendar, "kept", inside),
-            _event(account, calendar, "gone", inside),
-            _event(account, calendar, "before", START - timedelta(days=3)),  # outside the window
-            _event(account, calendar, "after", END + timedelta(days=3)),
-        ]
-    )
-
-    hidden = await store.apply_calendar_snapshot(
-        account,
-        calendar,
-        [
-            _event(account, calendar, "kept", inside, subject="Renamed"),
-            _event(account, calendar, "new", inside),
-        ],
-        start=START,
-        end=END,
-    )
-
-    assert hidden == 1
-    events = {
-        e.provider_event_id: e
-        for e in await store.list_events(
-            account_ids=[account], start=START - timedelta(days=30), end=END + timedelta(days=30)
-        )
-    }
-    assert set(events) == {"kept", "new", "before", "after"}  # "gone" is hidden, out-of-window stay
-    assert events["kept"].subject.reveal() == "Renamed"  # and the snapshot refreshed what it holds
-
-
-async def test_an_empty_snapshot_hides_the_whole_window_but_nothing_outside_it(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    calendar = await _calendar(store, account)
-    await store.upsert_events(
-        [
-            _event(account, calendar, "inside", START + timedelta(days=1)),
-            _event(account, calendar, "outside", END + timedelta(days=1)),
-        ]
-    )
-
-    hidden = await store.apply_calendar_snapshot(account, calendar, [], start=START, end=END)
-
-    assert hidden == 1
-    assert await store.list_events(account_ids=[account], start=START, end=END) == []
-    assert await _visible_far(store, account) == {"outside"}
-
-
-async def _visible_far(store: CalendarStore, account: UUID) -> set[str]:
-    far = await store.list_events(
-        account_ids=[account], start=START - timedelta(days=400), end=END + timedelta(days=400)
-    )
-    return {e.provider_event_id for e in far}
-
-
-async def test_a_reappearing_event_is_visible_again(store: CalendarStore) -> None:
-    account = await _account(store)
-    calendar = await _calendar(store, account)
-    at = START + timedelta(days=1)
-    await store.upsert_events([_event(account, calendar, "x", at)])
-    await store.apply_calendar_snapshot(account, calendar, [], start=START, end=END)
-    assert await _visible(store, account) == set()
-
-    await store.apply_calendar_snapshot(
-        account, calendar, [_event(account, calendar, "x", at)], start=START, end=END
-    )
-
-    assert await _visible(store, account) == {"x"}
-
-
-async def test_a_snapshot_leaves_other_calendars_and_accounts_alone(store: CalendarStore) -> None:
-    work, personal = await _account(store, "Work"), await _account(store, "Personal", "personal")
-    primary, other = await _calendar(store, work, "primary"), await _calendar(store, work, "other")
-    personal_primary = await _calendar(store, personal, "primary")
-    at = START + timedelta(days=1)
-    await store.upsert_events(
-        [
-            _event(work, primary, "same", at),
-            _event(work, other, "same", at),
-            _event(personal, personal_primary, "same", at),
-        ]
-    )
-
-    await store.apply_calendar_snapshot(work, primary, [], start=START, end=END)
-
-    events = await store.list_events(account_ids=[work, personal], start=START, end=END)
-    assert {(e.account_id, e.calendar_id) for e in events} == {
-        (work, other),
-        (personal, personal_primary),
-    }
-
-
-async def test_all_day_events_count_from_midnight_utc_for_the_window(store: CalendarStore) -> None:
-    account = await _account(store)
-    calendar = await _calendar(store, account)
-    await store.upsert_events(
-        [
-            _all_day(account, calendar, "first-day", START.date()),  # 00:00 on START: inside
-            _all_day(account, calendar, "day-before", START.date() - timedelta(days=1)),
-            _all_day(
-                account, calendar, "end-day", END.date()
-            ),  # 00:00 on END: outside [START, END)
-        ]
-    )
-
-    hidden = await store.apply_calendar_snapshot(account, calendar, [], start=START, end=END)
-
-    assert hidden == 1  # only "first-day" starts inside the window
-    assert await _visible_far(store, account) == {"day-before", "end-day"}
-
-
-async def test_a_snapshot_for_a_disconnected_account_writes_nothing(store: CalendarStore) -> None:
-    account = await _account(store)
-    calendar = await _calendar(store, account)
-    at = START + timedelta(days=1)
-    await store.upsert_events([_event(account, calendar, "old", at)])
-    await store.disconnect_account(account, at=LATER)
-
-    with pytest.raises(AccountUnavailableError):
-        await store.apply_calendar_snapshot(
-            account, calendar, [_event(account, calendar, "new", at)], start=START, end=END
-        )
-
-    far = await store.list_events(account_ids=[account], start=START, end=END, include_removed=True)
-    assert {(e.provider_event_id, e.removed) for e in far} == {("old", True)}  # no "new", no unhide
-
-
-async def test_a_snapshot_for_an_unknown_account_is_refused(store: CalendarStore) -> None:
-    with pytest.raises(AccountUnavailableError):
-        await store.apply_calendar_snapshot(uuid4(), uuid4(), [], start=START, end=END)
-
-
-async def test_a_snapshot_refuses_events_of_another_calendar_and_writes_nothing(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    calendar, other = await _calendar(store, account, "a"), await _calendar(store, account, "b")
-    at = START + timedelta(days=1)
-    await store.upsert_events([_event(account, calendar, "old", at)])
-
-    with pytest.raises(ValueError, match="snapshot"):
-        await store.apply_calendar_snapshot(
-            account,
-            calendar,
-            [_event(account, calendar, "fine", at), _event(account, other, "stray", at)],
-            start=START,
-            end=END,
-        )
-
-    assert await _visible(store, account) == {"old"}  # "old" not hidden, "fine" not stored
-
-
-# --- finish_sync and sync_by_key ---------------------------------------------------------------
-
-
-async def test_finish_sync_records_the_row_and_sets_the_status_together(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    result = _result(account, SyncOutcome.RATE_LIMITED)
-    limited = result.model_copy(update={"retry_after_seconds": 30})
-
-    applied = await store.finish_sync(
-        limited, AccountStatus.RATE_LIMITED, idempotency_key=_key(), at=LATER
-    )
-
-    assert applied is True
-    assert await store.last_sync(account) == limited
-    stored = await store.get_account(account)
-    assert stored is not None
-    assert stored.status is AccountStatus.RATE_LIMITED
-
-
-async def test_finish_sync_never_reconnects_a_disconnected_account(store: CalendarStore) -> None:
-    account = await _account(store)
-    await store.disconnect_account(account, at=NOW)
-    result = _result(account)
-
-    applied = await store.finish_sync(
-        result, AccountStatus.CONNECTED, idempotency_key=_key(), at=LATER
-    )
-
-    assert applied is False  # the sync ran and is recorded, but the owner's disconnect stands
-    assert await store.last_sync(account) == result
-    stored = await store.get_account(account)
-    assert stored is not None
-    assert stored.status is AccountStatus.DISCONNECTED
-
-
-async def test_finish_sync_for_an_unknown_account_is_refused(store: CalendarStore) -> None:
-    with pytest.raises(AccountUnavailableError):
-        await store.finish_sync(
-            _result(uuid4()), AccountStatus.CONNECTED, idempotency_key=_key(), at=NOW
-        )
-
-
-async def test_sync_by_key_returns_the_recorded_result_or_nothing(store: CalendarStore) -> None:
-    account = await _account(store)
-    key = _key()
-    result = _result(account, fetched=7)
-    assert await store.sync_by_key(key) is None
-
-    await store.finish_sync(result, AccountStatus.CONNECTED, idempotency_key=key, at=NOW)
-
-    assert await store.sync_by_key(key) == result
-    assert await store.sync_by_key(_key()) is None
-
-
-async def test_a_second_finish_with_the_same_key_is_rejected_and_changes_nothing(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    key = _key()
-    first = _result(account, fetched=1)
-    await store.finish_sync(first, AccountStatus.CONNECTED, idempotency_key=key, at=NOW)
-
-    with pytest.raises(DuplicateSyncKeyError):
-        await store.finish_sync(
-            _result(account, SyncOutcome.ERROR, at=LATER, fetched=0),
-            AccountStatus.ERROR,
-            idempotency_key=key,
-            at=LATER,
-        )
-
-    assert await store.sync_by_key(key) == first
-    assert await store.last_sync(account) == first
-    stored = await store.get_account(account)
-    assert stored is not None
-    assert stored.status is AccountStatus.CONNECTED  # the rejected finish did not touch the status
-
-
-async def test_keyless_sync_rows_still_record_and_the_last_ok_skips_failures(
-    store: CalendarStore,
-) -> None:
-    account = await _account(store)
-    ok = _result(account, SyncOutcome.OK, at=NOW)
-    failed = _result(account, SyncOutcome.ERROR, at=LATER, fetched=0)
-    await store.record_sync(ok)
-    await store.record_sync(failed)
-
-    assert await store.last_sync(account) == failed
-    assert await store.last_ok_sync(account) == ok
-    assert await store.sync_by_key(_key()) is None
-
-
-# --- looking an account up by its sign-in (a repeat sign-in refreshes instead of failing) --------
-
-
-async def _signed_in(
-    store: CalendarStore, msal_id: str, provider: Literal["outlook", "fake"] = "outlook"
-) -> UUID:
-    account = CalendarAccount(
+    provider: Provider = "outlook",
+    subject: str | None = None,
+    email: str | None = None,
+    at: datetime = NOW,
+) -> Connection:
+    made = Connection(
         id=uuid4(),
         provider=provider,
-        label=f"Account {msal_id}",
-        tenant_kind="work",
-        status=AccountStatus.CONNECTED,
+        label="Work",
+        kind="work",
+        email=email,
+        status=ConnectionStatus.CONNECTED,
+        created_at=at,
+        updated_at=at,
     )
-    await store.add_account(account, msal_account_id=msal_id, at=NOW)
-    return account.id
+    await store.add_connection(made, subject=subject or uuid4().hex)
+    return made
 
 
-async def test_an_account_is_found_by_its_provider_and_sign_in_identifier(
+def calendar(connection_id: UUID, name: str = "primary", enabled: bool = True) -> CalendarSource:
+    return CalendarSource(
+        id=uuid5(NS, f"{connection_id}:{name}"),
+        connection_id=connection_id,
+        provider_calendar_id=name,
+        name=UntrustedText(name.title()),
+        is_default=name == "primary",
+        enabled=enabled,
+    )
+
+
+def event(conn: UUID, cal: UUID, event_id: str, starts: datetime, **extra: object) -> CalendarEvent:
+    return CalendarEvent.model_validate(
+        {
+            "connection_id": conn,
+            "calendar_id": cal,
+            "provider_event_id": event_id,
+            "title": UntrustedText(f"Event {event_id}"),
+            "starts_at": starts,
+            "ends_at": starts + timedelta(hours=1),
+            **extra,
+        }
+    )
+
+
+def fetch(
+    conn: UUID, month: str, outcome: FetchOutcome = FetchOutcome.OK, at: datetime = NOW
+) -> MonthFetch:
+    return MonthFetch(
+        connection_id=conn,
+        month=month,
+        outcome=outcome,
+        fetched=1,
+        retry_after_seconds=30 if outcome is FetchOutcome.RATE_LIMITED else None,
+        started_at=at,
+        finished_at=at,
+    )
+
+
+# --- connections ----------------------------------------------------------------------------------
+
+
+async def test_a_connection_round_trips_and_is_found_by_its_provider_account(
     store: CalendarStore,
 ) -> None:
-    work = await _signed_in(store, "uid-1.tenant-a")
-    personal = await _signed_in(store, "uid-2.9188040d")
-
-    found = await store.account_for_sign_in("outlook", "uid-1.tenant-a")
-    other = await store.account_for_sign_in("outlook", "uid-2.9188040d")
-
-    assert found is not None
-    assert other is not None
-    assert (found.id, other.id) == (work, personal)
-    assert found.provider == "outlook"
+    made = await connect(store, subject="home.tenant", email="ana@contoso.com")
+    assert await store.get_connection(made.id) == made
+    assert await store.connection_for_subject("outlook", "home.tenant") == made
+    assert await store.connection_for_subject("google", "home.tenant") is None
+    assert await store.subject_of(made.id) == "home.tenant"
 
 
-async def test_a_sign_in_is_never_matched_across_providers_or_when_unknown(
+async def test_the_same_provider_account_cannot_be_stored_twice(store: CalendarStore) -> None:
+    await connect(store, subject="same")
+    with pytest.raises(DuplicateConnectionError):
+        await connect(store, subject="same")
+    await connect(store, provider="google", subject="same")  # another provider is fine
+
+
+async def test_connections_list_oldest_first(store: CalendarStore) -> None:
+    late = await connect(store, at=NOW + timedelta(hours=1))
+    early = await connect(store, at=NOW)
+    assert [c.id for c in await store.list_connections()] == [early.id, late.id]
+
+
+async def test_an_update_changes_only_what_is_given(store: CalendarStore) -> None:
+    made = await connect(store, email="a@x.test")
+    later = NOW + timedelta(minutes=5)
+    await store.update_connection(made.id, at=later, status=ConnectionStatus.RECONNECT_REQUIRED)
+    after = await store.get_connection(made.id)
+    assert after is not None
+    assert (after.status, after.email, after.label) == (
+        ConnectionStatus.RECONNECT_REQUIRED,
+        "a@x.test",
+        "Work",
+    )
+    await store.update_connection(made.id, at=later, email="b@x.test")
+    again = await store.get_connection(made.id)
+    assert again is not None
+    assert again.email == "b@x.test"
+
+
+async def test_disconnecting_hides_events_and_keeps_the_rows(store: CalendarStore) -> None:
+    made = await connect(store)
+    (cal,) = await store.upsert_sources(made.id, [calendar(made.id)], at=NOW)
+    await store.apply_month(made.id, cal.id, "2026-11", [event(made.id, cal.id, "a", NOW)])
+
+    await store.disconnect(made.id, at=NOW)
+
+    gone = await store.get_connection(made.id)
+    assert gone is not None
+    assert gone.status is ConnectionStatus.DISCONNECTED
+    assert await store.month_events([made.id], "2026-11") == []
+    with pytest.raises(ConnectionUnavailableError):
+        await store.apply_month(made.id, cal.id, "2026-11", [])
+
+
+# --- calendars ------------------------------------------------------------------------------------
+
+
+async def test_upserting_calendars_keeps_the_owner_choice_and_refreshes_names(
     store: CalendarStore,
 ) -> None:
-    await _signed_in(store, "shared-id", provider="fake")
+    made = await connect(store)
+    await store.upsert_sources(
+        made.id, [calendar(made.id), calendar(made.id, "team", False)], at=NOW
+    )
+    team = next(s for s in await store.list_sources(made.id) if s.provider_calendar_id == "team")
+    await store.set_source_enabled(team.id, enabled=True, at=NOW)
 
-    assert await store.account_for_sign_in("outlook", "shared-id") is None  # other provider
-    assert await store.account_for_sign_in("outlook", "never-seen") is None
-    assert await store.account_for_sign_in("fake", "shared-id") is not None
+    renamed = calendar(made.id, "team", False).model_copy(update={"name": UntrustedText("Squad")})
+    (kept,) = await store.upsert_sources(made.id, [renamed], at=NOW)
+
+    assert kept.id == team.id
+    assert kept.enabled is True
+    assert kept.name.reveal() == "Squad"
 
 
-async def test_a_disconnected_account_is_still_found_so_signing_in_again_can_revive_it(
+async def test_a_calendar_missing_from_a_listing_is_no_longer_listed_until_it_returns(
     store: CalendarStore,
 ) -> None:
-    account = await _signed_in(store, "uid-3.tenant-b")
-    await store.disconnect_account(account, at=LATER)
+    made = await connect(store)
+    await store.upsert_sources(
+        made.id, [calendar(made.id), calendar(made.id, "team", False)], at=NOW
+    )
+    team = next(s for s in await store.list_sources(made.id) if s.provider_calendar_id == "team")
+    await store.set_source_enabled(team.id, enabled=True, at=NOW)
 
-    found = await store.account_for_sign_in("outlook", "uid-3.tenant-b")
+    await store.upsert_sources(made.id, [calendar(made.id)], at=NOW)  # team removed upstream
 
-    assert found is not None
-    assert (found.id, found.status) == (account, AccountStatus.DISCONNECTED)
+    assert [s.provider_calendar_id for s in await store.list_sources(made.id)] == ["primary"]
+    back = await store.upsert_sources(
+        made.id, [calendar(made.id), calendar(made.id, "team", False)], at=NOW
+    )
+    assert {s.provider_calendar_id: s.enabled for s in back} == {"primary": True, "team": True}
+    assert len(await store.list_sources(made.id)) == 2
 
 
-async def test_accounts_added_without_a_sign_in_never_match_a_lookup(store: CalendarStore) -> None:
-    await _account(store, "No sign-in")  # msal_account_id is None
+async def test_calendars_of_a_disconnected_connection_cannot_be_upserted(
+    store: CalendarStore,
+) -> None:
+    made = await connect(store)
+    await store.disconnect(made.id, at=NOW)
+    with pytest.raises(ConnectionUnavailableError):
+        await store.upsert_sources(made.id, [calendar(made.id)], at=NOW)
 
-    assert await store.account_for_sign_in("fake", "None") is None
-    assert await store.account_for_sign_in("fake", "") is None
+
+# --- months ---------------------------------------------------------------------------------------
+
+
+async def test_a_month_is_replaced_and_vanished_events_are_hidden(store: CalendarStore) -> None:
+    made = await connect(store)
+    (cal,) = await store.upsert_sources(made.id, [calendar(made.id)], at=NOW)
+    first = [event(made.id, cal.id, "a", NOW), event(made.id, cal.id, "b", NOW + timedelta(days=1))]
+    await store.apply_month(made.id, cal.id, "2026-11", first)
+
+    moved = event(
+        made.id, cal.id, "a", NOW + timedelta(days=2), meeting_link="https://meet.x.test/a"
+    )
+    await store.apply_month(made.id, cal.id, "2026-11", [moved])
+
+    (only,) = await store.month_events([made.id], "2026-11")
+    assert only.provider_event_id == "a"
+    assert only.starts_at == NOW + timedelta(days=2)
+    assert only.meeting_link == "https://meet.x.test/a"
+
+
+async def test_an_empty_month_hides_everything_in_that_calendar_month_only(
+    store: CalendarStore,
+) -> None:
+    made = await connect(store)
+    (cal,) = await store.upsert_sources(made.id, [calendar(made.id)], at=NOW)
+    dec = datetime(2026, 12, 3, tzinfo=UTC)
+    await store.apply_month(made.id, cal.id, "2026-11", [event(made.id, cal.id, "n", NOW)])
+    await store.apply_month(made.id, cal.id, "2026-12", [event(made.id, cal.id, "d", dec)])
+
+    await store.apply_month(made.id, cal.id, "2026-11", [])
+
+    assert await store.month_events([made.id], "2026-11") == []
+    assert [e.provider_event_id for e in await store.month_events([made.id], "2026-12")] == ["d"]
+
+
+async def test_connections_never_see_each_others_events(store: CalendarStore) -> None:
+    mine, theirs = await connect(store), await connect(store)
+    (my_cal,) = await store.upsert_sources(mine.id, [calendar(mine.id)], at=NOW)
+    (their_cal,) = await store.upsert_sources(theirs.id, [calendar(theirs.id)], at=NOW)
+    await store.apply_month(mine.id, my_cal.id, "2026-11", [event(mine.id, my_cal.id, "same", NOW)])
+    await store.apply_month(
+        theirs.id, their_cal.id, "2026-11", [event(theirs.id, their_cal.id, "same", NOW)]
+    )
+
+    assert {e.connection_id for e in await store.month_events([mine.id], "2026-11")} == {mine.id}
+    assert len(await store.month_events([mine.id, theirs.id], "2026-11")) == 2
+
+
+async def test_an_event_cannot_be_applied_to_another_connections_calendar(
+    store: CalendarStore,
+) -> None:
+    mine, theirs = await connect(store), await connect(store)
+    (their_cal,) = await store.upsert_sources(theirs.id, [calendar(theirs.id)], at=NOW)
+    with pytest.raises((ValueError, Exception)):
+        await store.apply_month(
+            mine.id, their_cal.id, "2026-11", [event(mine.id, their_cal.id, "x", NOW)]
+        )
+
+
+async def test_events_between_spans_months_once_per_event_and_includes_all_day(
+    store: CalendarStore,
+) -> None:
+    made = await connect(store)
+    (cal,) = await store.upsert_sources(made.id, [calendar(made.id)], at=NOW)
+    edge = event(made.id, cal.id, "edge", datetime(2026, 11, 30, 23, tzinfo=UTC))
+    day = event(
+        made.id,
+        cal.id,
+        "day",
+        NOW,
+        all_day=True,
+        starts_at=None,
+        ends_at=None,
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 2),
+    )
+    await store.apply_month(made.id, cal.id, "2026-11", [edge, day])  # padded windows overlap
+    await store.apply_month(made.id, cal.id, "2026-12", [edge, day])
+
+    found = await store.events_between(
+        [made.id], datetime(2026, 11, 30, tzinfo=UTC), datetime(2026, 12, 2, tzinfo=UTC)
+    )
+
+    assert sorted(e.provider_event_id for e in found) == ["day", "edge"]
+
+
+# --- fetch log ------------------------------------------------------------------------------------
+
+
+async def test_a_fetch_is_recorded_once_per_key_and_sets_the_status(store: CalendarStore) -> None:
+    made = await connect(store)
+    limited = fetch(made.id, "2026-11", FetchOutcome.RATE_LIMITED)
+    await store.record_fetch(limited, ConnectionStatus.RATE_LIMITED, idempotency_key="k1")
+
+    with pytest.raises(DuplicateFetchKeyError):
+        await store.record_fetch(limited, ConnectionStatus.RATE_LIMITED, idempotency_key="k1")
+    assert await store.fetch_by_key("k1") == limited
+    after = await store.get_connection(made.id)
+    assert after is not None
+    assert after.status is ConnectionStatus.RATE_LIMITED
+
+
+async def test_the_latest_fetch_can_be_asked_per_month_and_for_successes(
+    store: CalendarStore,
+) -> None:
+    made = await connect(store)
+    ok = fetch(made.id, "2026-11", FetchOutcome.OK, NOW)
+    failed = fetch(made.id, "2026-11", FetchOutcome.UNAVAILABLE, NOW + timedelta(minutes=1))
+    other = fetch(made.id, "2026-12", FetchOutcome.OK, NOW + timedelta(minutes=2))
+    for index, item in enumerate((ok, failed, other)):
+        await store.record_fetch(item, ConnectionStatus.CONNECTED, idempotency_key=f"k{index}")
+
+    assert await store.last_fetch(made.id) == other
+    assert await store.last_fetch(made.id, "2026-11") == failed
+    assert await store.last_fetch(made.id, "2026-11", ok_only=True) == ok
+    assert await store.last_fetch(made.id, "2027-01") is None
+
+
+async def test_a_fetch_for_a_disconnected_connection_is_refused(store: CalendarStore) -> None:
+    made = await connect(store)
+    await store.disconnect(made.id, at=NOW)
+    with pytest.raises(ConnectionUnavailableError):
+        await store.record_fetch(
+            fetch(made.id, "2026-11"), ConnectionStatus.CONNECTED, idempotency_key="k"
+        )

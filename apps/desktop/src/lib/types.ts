@@ -187,55 +187,55 @@ export interface ConfigOption {
 }
 
 // ---- Integrations (calendar accounts) -----------------------------------------------------
-// Mirrors the owner API's /integrations/outlook and /integrations/calendar answers. Text here
+// Mirrors the owner API's /calendar answers (apps/api/calendar_routes.py). Text here
 // (labels, calendar names) can come from outside: show it as text only, never as markup.
 
-export type AccountStatus =
-  | "disconnected"
-  | "connected"
-  | "syncing"
-  | "stale"
-  | "rate_limited"
-  | "expired"
-  | "consent_required"
-  | "error";
+export type CalendarProvider = "outlook" | "google" | "icloud" | "demo";
 
-export interface SyncSummary {
+export type ConnectionStatus =
+  | "connected"
+  | "reconnect_required"
+  | "consent_required"
+  | "rate_limited"
+  | "unavailable"
+  | "disconnected";
+
+export interface FetchSummary {
+  month: string;
   outcome: string;
-  fetched: number;
-  started_at: string;
   finished_at: string;
   retry_after_seconds: number | null;
 }
 
+/** One connected calendar account (`GET /calendar/connections`). Label and email are text only. */
 export interface CalendarAccount {
   id: string;
-  provider: "outlook" | "fake" | "icloud" | "google";
+  provider: CalendarProvider;
   label: string;
-  tenant_kind: string;
-  status: AccountStatus;
+  kind: "work" | "school" | "personal" | "unknown";
+  email: string | null;
+  status: ConnectionStatus;
+  needs_sign_in: boolean;
   /** True for sample-data accounts (decided by the API from the provider, never the label). */
   demo: boolean;
-  last_sync: SyncSummary | null;
-  last_ok_sync: SyncSummary | null;
+  last_fetch: FetchSummary | null;
+  last_ok_fetch: FetchSummary | null;
 }
 
 export interface CalendarAccounts {
-  accounts: CalendarAccount[];
-  /** Whether the API lets this app add demo accounts. */
-  demo_accounts_enabled: boolean;
+  connections: CalendarAccount[];
 }
 
 export interface CalendarInfo {
   id: string;
   name: string;
+  is_default: boolean;
   enabled: boolean;
-  demo: boolean;
 }
 
 export interface CalendarList {
-  /** False until the account's first sync: calendars appear only after one. */
-  synced: boolean;
+  /** False until a month was first loaded: calendars are listed by a fetch. */
+  loaded: boolean;
   calendars: CalendarInfo[];
 }
 
@@ -244,24 +244,31 @@ export interface CalendarEnabled {
   enabled: boolean;
 }
 
-export type SyncOutcome = "ok" | "rate_limited" | "expired" | "consent_required" | "error" | "inconclusive" | "refused";
-
-export interface SyncReport {
-  outcome: SyncOutcome;
-  reason: string | null;
-  fetched: number;
-  calendars: number | null;
-  retry_after_seconds: number | null;
-  replayed: boolean;
+/** What a month refresh says per account (events are not used here). */
+export interface MonthRefresh {
+  month: string;
+  connections: {
+    connection_id: string;
+    state: "fetched" | "cached" | "pending" | "needs_sign_in" | "failed";
+    outcome: string | null;
+    retry_after_seconds: number | null;
+    loaded_at: string | null;
+  }[];
 }
 
-export interface OutlookStatus {
-  state: "disconnected" | "configured";
+export interface ProviderInfo {
   configured: boolean;
-  /** Plain setup steps the API writes; shown while sign-in is not set up. */
+  sign_in_available: boolean;
+  listener: string;
+  tokens: "encrypted" | "encryption_unavailable" | "memory_only" | null;
   steps: string[];
-  listener: { running: boolean; reason: string };
-  /** True when the token cache is encrypted on disk, false when memory-only, null when unknown. */
-  cache_persisted: boolean | null;
-  attempts: { attempt_id: string; label: string; kind: string; status: string; account_id: string | null; started_at: string }[];
+}
+
+/** `GET /calendar/providers`: what is set up, and recent sign-ins. */
+export interface CalendarProviders {
+  outlook: ProviderInfo;
+  google: ProviderInfo;
+  icloud_configured: boolean;
+  demo_enabled: boolean;
+  attempts: { attempt_id: string; provider: string; label: string; status: string; connection_id: string | null; started_at: string }[];
 }

@@ -1,4 +1,4 @@
-"""Where the token cache lives, what protects it, and proof that no secret leaks (slice 6a).
+"""Where calendar tokens live, what protects them, and proof that no secret leaks (ADR 0007).
 
 The cache holds refresh tokens: anyone who can read it as the owner can read the owner's calendar.
 Nothing here needs Microsoft, a keyring or a display.
@@ -17,21 +17,21 @@ from uuid import uuid4
 
 import pytest
 import structlog
+from msal_extensions.persistence import BasePersistence  # pyright: ignore[reportMissingTypeStubs]
 
-from packages.core.settings import OUTLOOK_CALLBACK_PATH, Settings
-from packages.integrations.outlook.auth import (
-    BasePersistence,
-    MsalTokenSource,
-    OutlookSignIn,
-    PendingSignIns,
-    SignInAttempts,
-    TokenCache,
+from packages.calendar.auth.microsoft import MicrosoftSignIn, MsalTokenSource
+from packages.calendar.auth.microsoft import MsalTokenCache as TokenCache
+from packages.calendar.auth.signins import PendingSignIns, SignInAttempts, SignInRequest
+from packages.calendar.auth.tokens import (
+    RefreshTokenVault,
     TokenCacheLocationError,
     default_cache_dir,
     forbidden_roots,
+    open_persistence,
     resolve_cache_dir,
 )
-from packages.integrations.outlook.memory import InMemoryCalendarStore
+from packages.calendar.memory import InMemoryCalendarStore
+from packages.core.settings import OUTLOOK_CALLBACK_PATH, Settings
 from packages.observability.logging import configure_logging
 from tests.skips import make_symlink
 
@@ -120,7 +120,7 @@ def test_an_xdg_state_home_is_read_as_a_posix_path_whatever_the_host_is(
     # On a Windows host `Path("/home/owner/state").is_absolute()` is False (no drive letter), which
     # made the linux branch ignore XDG_STATE_HOME there. The value is a POSIX path whichever machine
     # runs this, so its absoluteness must not depend on the host. PureWindowsPath stands in for it.
-    monkeypatch.setattr("packages.integrations.outlook.auth.Path", PureWindowsPath)
+    monkeypatch.setattr("packages.calendar.auth.tokens.Path", PureWindowsPath)
 
     chosen = default_cache_dir("linux", {"XDG_STATE_HOME": "/home/owner/state"}, HOME)
 
@@ -377,7 +377,7 @@ async def test_a_full_sign_in_and_token_use_leaves_no_secret_in_logs_or_reprs(
     pending = PendingSignIns(clock)
     attempts = SignInAttempts(clock)
     client = _Msal()
-    signin = OutlookSignIn(
+    signin = MicrosoftSignIn(
         client=client,
         store=store,
         pending=pending,
@@ -387,11 +387,11 @@ async def test_a_full_sign_in_and_token_use_leaves_no_secret_in_logs_or_reprs(
     )
     tokens = MsalTokenSource(client, store)
 
-    started = await signin.start("Work", "work")
+    started = await signin.start(SignInRequest(label="Work", kind="work"))
     outcome = await signin.complete({"code": "AUTHCODE-SECRET-55", "state": "state-xyz"})
-    assert outcome.account_id is not None
-    token = await tokens.access_token(outcome.account_id)
-    await signin.sign_out(outcome.account_id)
+    assert outcome.connection_id is not None
+    token = await tokens.access_token(outcome.connection_id)
+    await signin.disconnect(outcome.connection_id)
 
     assert token == "ACCESS-SECRET-88"  # pragma: allowlist secret
     structlog.get_logger().info("done", outcome=repr(outcome), started=repr(started))
@@ -415,9 +415,42 @@ async def test_a_full_sign_in_and_token_use_leaves_no_secret_in_logs_or_reprs(
 
 
 def test_the_module_errors_carry_a_fixed_text_and_never_a_path_or_token() -> None:
-    import packages.integrations.outlook.auth as auth
+    import packages.calendar.auth.tokens as auth
 
     for name in ("TokenCacheLocationError",):
         error = getattr(auth, name)()
         assert str(error) == "token cache location is not allowed"
     assert str(uuid4()) not in str(auth.TokenCacheLocationError())
+
+
+def test_google_refresh_tokens_go_only_through_the_encrypted_store(tmp_path: Path) -> None:
+    stored: list[FakePersistence] = []
+
+    def factory(location: str) -> BasePersistence:
+        stored.append(FakePersistence(location))
+        return stored[-1]
+
+    vault = RefreshTokenVault(open_persistence(tmp_path / "tokens", "google.tokens", factory))
+    vault.put("conn-1", MARKER)
+
+    assert vault.status.persisted
+    assert vault.get("conn-1") == MARKER
+    assert stored[0].saved  # written through the protected store
+    assert not any(
+        MARKER in p.read_text(errors="ignore") for p in tmp_path.rglob("*") if p.is_file()
+    )
+    vault.remove("conn-1")
+    assert vault.get("conn-1") is None
+
+
+def test_without_encryption_google_tokens_stay_in_memory_and_nothing_is_written(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "tokens"
+    vault = RefreshTokenVault(open_persistence(folder, "google.tokens", unavailable))
+
+    vault.put("conn-1", MARKER)
+
+    assert vault.get("conn-1") == MARKER
+    assert vault.status.reason == "memory_only"
+    assert not folder.exists()

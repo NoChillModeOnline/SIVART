@@ -29,8 +29,8 @@ BUDGET_BY_PREFIX = {
     "/approvals": Budget.OWNER,
     "/actions": Budget.OWNER,
     "/propose": Budget.PROPOSE,
-    # A sync is the same effect as POST /actions for calendar.sync, so it draws the same budget.
-    "/integrations/calendar/accounts/{account_id}/sync": Budget.OWNER,
+    # An explicit month refresh is the same effect as POST /actions for calendar.fetch_month.
+    "/calendar/months/{month}/refresh": Budget.OWNER,
 }
 PUBLIC_MOUNTS = frozenset({"gui"})  # the SPA static files, mounted last when a build exists
 
@@ -98,6 +98,8 @@ def _fill(path: str) -> str:
         .replace("{request_id}", str(uuid4()))
         .replace("{artifact_id}", str(uuid4()))
         .replace("{account_id}", str(uuid4()))
+        .replace("{connection_id}", str(uuid4()))
+        .replace("{month}", "2026-11")
         .replace("{calendar_id}", str(uuid4()))
     )
 
@@ -108,26 +110,26 @@ def test_the_sweep_sees_every_budget_and_only_login_is_bearer_only() -> None:
     assert not [p for _, p, _, _ in ROUTES if "{" in _fill(p)]  # every path parameter is filled
 
 
-def test_the_outlook_and_calendar_routes_are_swept_with_their_budgets() -> None:
-    # The sign-in callback is deliberately not here: it is not an owner route. It lives on its own
-    # loopback listener (apps/api/integrations.py), so the owner API has no public route for it.
-    found = {(m, p): budget for m, p, budget, _ in ROUTES if p.startswith("/integrations")}
-    calendar = "/integrations/calendar"
+def test_the_calendar_routes_are_swept_with_their_budgets() -> None:
+    # The sign-in callbacks are deliberately not here: they are not owner routes. They live on
+    # their own loopback listeners (apps/api/calendar_callback.py).
+    found = {(m, p): budget for m, p, budget, _ in ROUTES if p.startswith("/calendar")}
+    c = "/calendar"
 
     assert found == {
-        ("GET", "/integrations/outlook"): Budget.RUN,
-        ("GET", "/integrations/google"): Budget.RUN,
-        ("POST", "/integrations/google/sign-in"): Budget.RUN,
-        ("POST", "/integrations/outlook/sign-in"): Budget.RUN,
-        ("GET", f"{calendar}/accounts"): Budget.RUN,
-        ("DELETE", f"{calendar}/accounts/{{account_id}}"): Budget.RUN,
-        ("GET", f"{calendar}/accounts/{{account_id}}/calendars"): Budget.RUN,
-        ("PATCH", f"{calendar}/accounts/{{account_id}}/calendars/{{calendar_id}}"): Budget.RUN,
-        ("GET", f"{calendar}/events"): Budget.RUN,
-        ("POST", f"{calendar}/demo-accounts"): Budget.RUN,
-        ("POST", f"{calendar}/accounts/{{account_id}}/sync"): Budget.OWNER,
+        ("GET", f"{c}/providers"): Budget.RUN,
+        ("GET", f"{c}/connections"): Budget.RUN,
+        ("POST", f"{c}/connections/outlook"): Budget.RUN,
+        ("POST", f"{c}/connections/google"): Budget.RUN,
+        ("POST", f"{c}/connections/{{connection_id}}/reconnect"): Budget.RUN,
+        ("DELETE", f"{c}/connections/{{connection_id}}"): Budget.RUN,
+        ("POST", f"{c}/demo-connections"): Budget.RUN,
+        ("GET", f"{c}/connections/{{connection_id}}/calendars"): Budget.RUN,
+        ("PATCH", f"{c}/connections/{{connection_id}}/calendars/{{calendar_id}}"): Budget.RUN,
+        ("GET", f"{c}/months/{{month}}"): Budget.RUN,
+        ("POST", f"{c}/months/{{month}}/refresh"): Budget.OWNER,
     }
-    assert not [p for _, p, _, _ in ROUTES if p.endswith("/callback")]
+    assert not [p for _, p, _, _ in ROUTES if p.endswith("/callback") or "integrations" in p]
 
 
 @pytest.mark.parametrize(("method", "path", "budget", "login"), ROUTES, ids=IDS)

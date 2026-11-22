@@ -18,7 +18,7 @@ move or remove a directory.
 | `packages/models` | Model proposers (untrusted output becomes a `Proposal`) |
 | `packages/skills`, `packages/runs`, `packages/runtime` | Skills, run store/service, providers |
 | `packages/voice` | Speech-to-text (`transcribe.py`) and text-to-speech (`speak.py`) |
-| `packages/orchestrator`, `packages/memory`, `packages/integrations` | Empty placeholders (`.gitkeep` only), reserved for later milestones |
+| `packages/memory` | Empty placeholder (`.gitkeep` only), reserved for later milestones |
 | `migrations/` | Alembic revisions |
 | `tests/{unit,integration,contract,security,evals}` | Python tests |
 | `scripts/` | Dev helpers |
