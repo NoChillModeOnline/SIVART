@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { HoldButton } from "../components/ui/hold-button";
 import { Logo } from "../components/ui/logo";
 import { Sparkline } from "../components/ui/sparkline";
+import { displayPath } from "../lib/project";
 import { reasonText } from "../lib/reasons";
 import { emergencyHalt, haltAll } from "../lib/halt";
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS } from "../lib/types";
@@ -125,10 +126,10 @@ export function TopBar() {
     >
       <Logo />
       <span className="h-7 w-px shrink-0 bg-line" aria-hidden />
-      <div className="min-w-0 leading-tight">
-        <div className="font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">Project context</div>
-        <div className="truncate font-mono text-sm text-zinc-200" data-testid="project-path" title={projectPath}>
-          {projectPath || "No project: set SIVART_APPROVED_ROOTS or start a run"}
+      <div className="min-w-[8rem] max-w-[22rem] shrink leading-tight">
+        <div className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">Project context</div>
+        <div className="truncate font-mono text-xs text-zinc-200" data-testid="project-path" title={displayPath(projectPath)}>
+          {displayPath(projectPath) || "No project: set SIVART_APPROVED_ROOTS or start a run"}
         </div>
         {origin !== null && origin !== undefined && (
           <div className="flex items-center gap-1 font-mono text-xs text-zinc-400" data-testid="repo-origin">
@@ -148,8 +149,11 @@ export function TopBar() {
         )}
       </div>
 
-      <div>
-        <div className="mb-0.5 font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">Autonomy level (UI only, not enforced)</div>
+      <div className="shrink-0 leading-tight">
+        <div className="mb-0.5 flex items-baseline gap-1.5 whitespace-nowrap font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">
+          Autonomy level
+          <span className="font-sans text-[10px] normal-case tracking-normal text-zinc-500">(UI only, not enforced)</span>
+        </div>
         <div
           role="radiogroup"
           title="UI preference only: the API does not see or enforce this. Every action still needs your approval." aria-label="Autonomy level" className="flex rounded-md border border-line bg-canvas p-0.5">

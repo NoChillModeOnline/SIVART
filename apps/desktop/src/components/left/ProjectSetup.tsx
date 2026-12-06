@@ -1,6 +1,6 @@
 import { Check, X } from "lucide-react";
 import { useState } from "react";
-import { projectChecks } from "../../lib/project";
+import { displayPath, projectChecks } from "../../lib/project";
 import { cn } from "../../lib/utils";
 import { useAgentStore } from "../../store/useAgentStore";
 import { useProjectStore } from "../../store/useProjectStore";
@@ -31,12 +31,12 @@ export function ProjectSetup() {
         >
           {!choices.includes(project) && (
             <option value="" disabled>
-              {project === "" ? "Choose a folder" : project}
+              {project === "" ? "Choose a folder" : displayPath(project)}
             </option>
           )}
           {choices.map((c) => (
             <option key={c} value={c}>
-              {c}
+              {displayPath(c)}
             </option>
           ))}
         </select>
