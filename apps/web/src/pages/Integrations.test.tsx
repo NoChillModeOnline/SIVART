@@ -15,8 +15,11 @@ const MS_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?c
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
 
 const ready = (over: Partial<ProviderInfo> = {}): ProviderInfo => ({
-  configured: true, sign_in_available: true, listener: "listening", tokens: "encrypted", steps: [], ...over,
+  configured: true, sign_in_available: true, listener: "listening", tokens: "encrypted", steps: [],
+  source: "env", credentials: null, redirect_uri: "http://127.0.0.1:8765/integrations/outlook/callback", ...over,
 });
+const unset = (over: Partial<ProviderInfo> = {}): ProviderInfo =>
+  ready({ configured: false, sign_in_available: false, listener: "not_started", source: null, ...over });
 const providers = (over: Partial<CalendarProviders> = {}): CalendarProviders => ({
   outlook: ready(), google: ready(), icloud_configured: false, demo_enabled: false, attempts: [], ...over,
 });
@@ -122,6 +125,143 @@ describe("connected accounts", () => {
   });
 });
 
+const GUID = "0f1e2d3c-4b5a-4968-8776-655443322110";
+const G_ID = "1234567890-abcdefghijklmnop.apps.googleusercontent.com";
+const G_SECRET = "GOCSPX-abcdefgh_ijkl-mnop"; // pragma: allowlist secret
+
+describe("setup guide", () => {
+  it("walks Outlook setup with the exact return address to copy", async () => {
+    serve([], providers({ outlook: unset() }));
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText: copy } });
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(card).getByText("http://127.0.0.1:8765/integrations/outlook/callback")).toBeVisible();
+    expect(within(card).getByText("Calendars.ReadBasic")).toBeVisible();
+    fireEvent.click(within(card).getByRole("button", { name: "Copy redirect address" }));
+    await waitFor(() => expect(copy).toHaveBeenCalledWith("http://127.0.0.1:8765/integrations/outlook/callback"));
+    expect(await within(card).findByText("Copied")).toBeVisible();
+  });
+
+  it("links only to Microsoft's and Google's own consoles, each opening safely in a new tab", async () => {
+    serve([], providers({ outlook: unset(), google: unset() }));
+    show();
+    await screen.findByLabelText("Connect Google account");
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(hrefs.filter((h) => h?.startsWith("https://"))).toEqual([
+      "https://entra.microsoft.com/",
+      "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+      "https://console.cloud.google.com/apis/credentials",
+    ]);
+    for (const a of screen.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("https://"))) {
+      expect(a).toHaveAttribute("target", "_blank");
+      expect(a.getAttribute("rel")).toContain("noopener");
+      expect(a.getAttribute("rel")).toContain("noreferrer");
+    }
+  });
+
+  it("saves an Outlook application id, then shows the connect form", async () => {
+    const info = providers({ outlook: unset() });
+    vi.spyOn(api, "calendarProviders").mockResolvedValueOnce(info).mockResolvedValue(
+      providers({ outlook: ready({ source: "saved", credentials: "encrypted" }) }),
+    );
+    vi.spyOn(api, "calendarConnections").mockResolvedValue({ connections: [] });
+    const save = vi.spyOn(api, "saveCalendarCredentials").mockResolvedValue(
+      ready({ source: "saved", credentials: "encrypted" }),
+    );
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    const button = within(card).getByRole("button", { name: "Save and continue" });
+    expect(button).toBeDisabled();
+    fireEvent.change(within(card).getByLabelText("Application (client) ID"), { target: { value: ` ${GUID} ` } });
+    fireEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledWith("outlook", { client_id: GUID }));
+    expect(await within(card).findByRole("button", { name: "Connect Outlook account" })).toBeVisible();
+    expect(within(card).getByText(/Sign-in app saved on this computer \(encrypted\)/)).toBeVisible();
+  });
+
+  it("saves a Google id and secret, keeps the secret hidden, and forgets both after saving", async () => {
+    serve([], providers({ google: unset() }));
+    const save = vi.spyOn(api, "saveCalendarCredentials").mockResolvedValue(unset());
+    show();
+    const card = await screen.findByLabelText("Connect Google account");
+    const secret = within(card).getByLabelText("Client secret");
+    expect(secret).toHaveAttribute("type", "password");
+    expect(secret).toHaveAttribute("autocomplete", "off");
+    const button = within(card).getByRole("button", { name: "Save and continue" });
+    fireEvent.change(within(card).getByLabelText("Client ID"), { target: { value: G_ID } });
+    expect(button).toBeDisabled(); // the secret is still empty
+    fireEvent.change(secret, { target: { value: G_SECRET } });
+    fireEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledWith("google", { client_id: G_ID, client_secret: G_SECRET }));
+    await waitFor(() => expect(within(card).getByLabelText("Client secret")).toHaveValue(""));
+    expect(within(card).getByLabelText("Client ID")).toHaveValue("");
+  });
+
+  it("says why a save was refused and never prints what was pasted", async () => {
+    serve([], providers({ google: unset() }));
+    vi.spyOn(api, "saveCalendarCredentials").mockRejectedValue(new ApiError(422, "invalid_credentials"));
+    const { container } = show();
+    const card = await screen.findByLabelText("Connect Google account");
+    fireEvent.change(within(card).getByLabelText("Client ID"), { target: { value: "wrong" } });
+    fireEvent.change(within(card).getByLabelText("Client secret"), { target: { value: G_SECRET } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save and continue" }));
+    expect(await within(card).findByText(/does not look right/)).toBeVisible();
+    expect(container.textContent).not.toContain(G_SECRET);
+  });
+
+  it("explains a refusal because the ids are already set in .env", async () => {
+    serve([], providers({ outlook: unset() }));
+    vi.spyOn(api, "saveCalendarCredentials").mockRejectedValue(new ApiError(409, "configured_in_env"));
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    fireEvent.change(within(card).getByLabelText("Application (client) ID"), { target: { value: GUID } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save and continue" }));
+    expect(await within(card).findByText(/set in \.env/)).toBeVisible();
+  });
+});
+
+describe("saved sign-in apps", () => {
+  it("says where the ids came from, and offers no removal for .env", async () => {
+    serve([], providers());
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(card).getByText("Set in .env.")).toBeVisible();
+    expect(within(card).queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("warns when saved ids are kept in memory only", async () => {
+    serve([], providers({ outlook: ready({ source: "saved", credentials: "memory_only" }) }));
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(card).getByText(/kept in memory only: enter it again after a restart/)).toBeVisible();
+  });
+
+  it("asks before removing, and removes only that provider's ids", async () => {
+    serve([], providers({ outlook: ready({ source: "saved", credentials: "encrypted" }) }));
+    const remove = vi.spyOn(api, "removeCalendarCredentials").mockResolvedValue(unset());
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Keep" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Yes, remove" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("outlook"));
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when accounts still use the ids", async () => {
+    serve([connection()], providers({ outlook: ready({ source: "saved", credentials: "encrypted" }) }));
+    vi.spyOn(api, "removeCalendarCredentials").mockRejectedValue(new ApiError(409, "accounts_connected"));
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Yes, remove" }));
+    expect(await within(card).findByText(/Disconnect the accounts that use these first/)).toBeVisible();
+  });
+});
+
 describe("connecting", () => {
   it("connects an Outlook account with an optional email hint and opens only Microsoft", async () => {
     serve([]);
@@ -163,12 +303,37 @@ describe("connecting", () => {
     expect(window.open).not.toHaveBeenCalled();
   });
 
-  it("shows setup steps for a provider that is not configured", async () => {
-    serve([], providers({ google: ready({ configured: false, steps: ["Create a Desktop app OAuth client."] }) }));
+  it("keeps the .env setup steps for a provider that is not configured, behind a disclosure", async () => {
+    serve([], providers({ google: unset({ steps: ["Create a Desktop app OAuth client."] }) }));
     show();
     const card = await screen.findByLabelText("Connect Google account");
-    expect(within(card).getByText("Create a Desktop app OAuth client.")).toBeVisible();
+    expect(within(card).getByText("Prefer to use .env?")).toBeVisible();
+    expect(within(card).getByText("Create a Desktop app OAuth client.")).toBeInTheDocument();
     expect(within(card).queryByRole("button", { name: "Connect Google account" })).toBeNull();
+  });
+
+  it("connects with one click: the account is named after its provider, then numbered", async () => {
+    serve([connection()]);
+    const start = vi.spyOn(api, "connectCalendar").mockResolvedValue({
+      authorization_url: MS_URL, attempt_id: "a", expires_in_seconds: 600,
+    });
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(card).getByLabelText("Name for this account")).toHaveAttribute("placeholder", "Outlook 2");
+    fireEvent.click(within(card).getByRole("button", { name: "Connect Outlook account" }));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(MS_URL, "_blank", "noopener"));
+    expect(start).toHaveBeenCalledWith("outlook", { label: "Outlook 2", login_hint: null, kind: "work" });
+  });
+
+  it("tucks the email and account type under Options", async () => {
+    serve([]);
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    const options = within(card).getByText("Options").closest("details");
+    expect(options).not.toBeNull();
+    expect(options).not.toHaveAttribute("open");
+    expect(options).toContainElement(within(card).getByLabelText(/Email/));
+    expect(options).toContainElement(within(card).getByLabelText("Account type"));
   });
 
   it("warns when tokens cannot be kept encrypted", async () => {

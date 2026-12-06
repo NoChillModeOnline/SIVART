@@ -16,14 +16,46 @@ async function addDemo(page: Page, label: string): Promise<void> {
 }
 
 test.describe("integrations", () => {
-  test("neither provider is set up on the throwaway stack: setup steps, no sign-in form", async ({ page }) => {
+  test("neither provider is set up on the throwaway stack: a setup guide, no sign-in form", async ({ page }) => {
     await openIntegrations(page);
     const outlook = page.getByLabel("Connect Outlook account", { exact: true });
     const google = page.getByLabel("Connect Google account", { exact: true });
-    await expect(outlook.getByText(/OUTLOOK_CLIENT_ID/)).toBeVisible();
-    await expect(google.getByText(/GOOGLE_CALENDAR_CLIENT_ID/)).toBeVisible();
+    await expect(outlook.getByRole("button", { name: "Save and continue" })).toBeVisible();
+    await expect(google.getByRole("button", { name: "Save and continue" })).toBeVisible();
+    await expect(outlook.getByRole("link", { name: "Open Microsoft Entra" })).toHaveAttribute("rel", /noopener/);
     await expect(page.getByRole("button", { name: "Connect Outlook account" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Connect Google account" })).toHaveCount(0);
+    // The .env route is still there, behind a disclosure.
+    await outlook.getByText("Prefer to use .env?").click();
+    await expect(outlook.getByText(/OUTLOOK_CLIENT_ID/)).toBeVisible();
+  });
+
+  test("a wrong id is refused without saving or echoing it", async ({ page }) => {
+    await openIntegrations(page);
+    const google = page.getByLabel("Connect Google account", { exact: true });
+    await google.getByLabel("Client ID").fill("not-a-client-id");
+    await google.getByLabel("Client secret").fill("a-secret-that-must-not-come-back");
+    await google.getByRole("button", { name: "Save and continue" }).click();
+    await expect(google.getByText(/does not look right/)).toBeVisible();
+    await expect(page.getByText("a-secret-that-must-not-come-back")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Connect Google account" })).toHaveCount(0);
+  });
+
+  test("an Outlook application id is saved from the page, turns sign-in on, and can be removed", async ({ page }) => {
+    await openIntegrations(page);
+    const outlook = page.getByLabel("Connect Outlook account", { exact: true });
+    await outlook.getByLabel("Application (client) ID").fill("0f1e2d3c-4b5a-4968-8776-655443322110");
+    await outlook.getByRole("button", { name: "Save and continue" }).click();
+
+    // No restart: the connect form is there, and one click is all it takes.
+    await expect(outlook.getByRole("button", { name: "Connect Outlook account" })).toBeVisible();
+    await expect(outlook.getByLabel("Name for this account")).toHaveAttribute("placeholder", "Outlook");
+    await expect(outlook.getByText(/Sign-in app saved on this computer/)).toBeVisible();
+
+    await outlook.getByRole("button", { name: "Remove" }).click();
+    await outlook.getByRole("button", { name: "Yes, remove" }).click();
+    await expect(outlook.getByRole("button", { name: "Save and continue" })).toBeVisible();
+    await expect(outlook.getByRole("button", { name: "Connect Outlook account" })).toHaveCount(0);
   });
 
   test("two demo accounts are separate rows; calendars switch; disconnect one", async ({ page }, info) => {

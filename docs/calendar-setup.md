@@ -118,6 +118,21 @@ existing accounts over.
 - **Disconnect** deletes that connection's local tokens and hides its events. To revoke SIVART's
   Google access at the provider, remove it from your Google Account's third-party connections.
 
+## Entering the ids in the page instead of `.env`
+
+After you register the app (the two sections above), open **Integrations**. Each provider's card
+walks the registration and has a form for what it gives back: the Application (client) ID for
+Outlook, the Client ID and Client secret for Google. **Save and continue** turns sign-in on at
+once, with no restart.
+
+- They are kept encrypted on this computer (the card says so), or in memory only where the platform
+  cannot encrypt: then enter them again after a restart.
+- `.env` always wins. A provider set up there shows "Set in .env" and cannot be changed from the
+  page. Saved ids can be removed (**Remove**) once no account uses them.
+- The page cannot set `OUTLOOK_AUTHORITY`. If the Entra app is registered for one tenant only, put
+  that setting in `.env`.
+- Design and limits: [ADR 0008](adr/0008-sign-in-app-ids-from-the-page.md), threat T26.
+
 ## Using it
 
 1. Open **Integrations** and use **Connect Outlook account** or **Connect Google account**. Name

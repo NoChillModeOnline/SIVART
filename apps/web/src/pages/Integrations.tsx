@@ -7,6 +7,7 @@ import { Input, Select } from "../components/ui/input";
 import { ApiError, api } from "../lib/api";
 import {
   FAST_POLL_MS,
+  SETUP_LINKS,
   SLOW_POLL_MS,
   STATUS_TEXT,
   attemptText,
@@ -68,7 +69,9 @@ export function Integrations() {
       {connections.data && (
         <Connections connections={connections.data.connections} reload={reload} />
       )}
-      {providers.data && <Connect providers={providers.data} reload={reload} />}
+      {providers.data && (
+        <Connect providers={providers.data} connections={connections.data?.connections ?? []} reload={reload} />
+      )}
       {providers.data && <Attempts providers={providers.data} />}
       {providers.data?.demo_enabled && <Demo reload={reload} />}
     </div>
@@ -225,13 +228,174 @@ function ConnectionRow({ connection, reload }: { connection: CalendarConnection;
 
 // --- connecting -----------------------------------------------------------------------------------
 
-function Connect({ providers, reload }: { providers: CalendarProviders; reload: () => void }) {
+function Connect({
+  providers,
+  connections,
+  reload,
+}: {
+  providers: CalendarProviders;
+  connections: CalendarConnection[];
+  reload: () => void;
+}) {
+  const count = (provider: SignInProvider) => connections.filter((c) => c.provider === provider).length;
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <ConnectCard provider="outlook" title="Connect Outlook account" info={providers.outlook} reload={reload}
+        existing={count("outlook")}
         blurb="Microsoft 365 work or school accounts and personal Outlook.com, Hotmail or Live accounts." />
       <ConnectCard provider="google" title="Connect Google account" info={providers.google} reload={reload}
+        existing={count("google")}
         blurb="Gmail and Google Workspace accounts. Invitations on the account's calendar appear too." />
+    </div>
+  );
+}
+
+/** A value to copy into the provider's page, with a button that copies it. */
+function CopyValue({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(value)?.then(() => setCopied(true)).catch(() => undefined);
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <code className="break-all rounded bg-panel-2/70 px-1.5 py-0.5 text-xs">{value}</code>
+      <Button size="sm" variant="ghost" aria-label={`Copy ${label}`} onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </span>
+  );
+}
+
+function ExternalLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return <a className="underline" href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+}
+
+/**
+ * Not set up yet: what to do at the provider (once), then paste what it gives back. The pasted
+ * values go to the API and nowhere else; they are never shown again and never kept in the page
+ * after a successful save.
+ */
+function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info: ProviderInfo; reload: () => void }) {
+  const [clientId, setClientId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const google = provider === "google";
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProblem(null);
+    setPending(true);
+    try {
+      await api.saveCalendarCredentials(
+        provider,
+        google ? { client_id: clientId.trim(), client_secret: secret.trim() } : { client_id: clientId.trim() },
+      );
+      setClientId("");
+      setSecret("");
+      reload();
+    } catch (err) {
+      setProblem(detailOf(err));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-3 text-sm">
+      <p>One-time setup (about two minutes). SIVART never sees your calendar password.</p>
+      {google ? (
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>
+            <ExternalLink href={SETUP_LINKS.googleCalendarApi}>Open the Google Calendar API page</ExternalLink> and
+            click Enable.
+          </li>
+          <li>
+            <ExternalLink href={SETUP_LINKS.googleCredentials}>Open Google Cloud Credentials</ExternalLink>, choose
+            Create credentials, then OAuth client ID, then Desktop app. If asked, set the audience to External and add
+            your own Google address as a test user.
+          </li>
+          <li>Copy the Client ID and the Client secret it shows, and paste them below.</li>
+        </ol>
+      ) : (
+        <ol className="list-decimal space-y-1 pl-5">
+          <li>
+            <ExternalLink href={SETUP_LINKS.entra}>Open Microsoft Entra</ExternalLink>, then App registrations, then
+            New registration.
+          </li>
+          <li>
+            Supported account types: accounts in any organizational directory and personal Microsoft accounts. Platform:
+            Mobile and desktop applications, with this redirect address:{" "}
+            {info.redirect_uri !== null && <CopyValue label="redirect address" value={info.redirect_uri} />}
+          </li>
+          <li>
+            Open API permissions, add Microsoft Graph, Delegated, <code className="text-xs">Calendars.ReadBasic</code>.
+          </li>
+          <li>Copy the Application (client) ID from the Overview page and paste it below.</li>
+        </ol>
+      )}
+      <form onSubmit={(e) => void save(e)} className="grid gap-2">
+        <label className="grid gap-1">
+          {google ? "Client ID" : "Application (client) ID"}
+          <Input value={clientId} maxLength={200} autoComplete="off" spellCheck={false}
+            onChange={(e) => setClientId(e.target.value)} />
+        </label>
+        {google && (
+          <label className="grid gap-1">
+            Client secret
+            <Input type="password" value={secret} maxLength={200} autoComplete="off" spellCheck={false}
+              onChange={(e) => setSecret(e.target.value)} />
+          </label>
+        )}
+        <Button type="submit" variant="primary"
+          disabled={pending || clientId.trim() === "" || (google && secret.trim() === "")}>
+          Save and continue
+        </Button>
+      </form>
+      {problem && <Notice tone="bad">{reasonText(problem)}</Notice>}
+      <details className="text-muted">
+        <summary className="cursor-pointer">Prefer to use .env?</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          {info.steps.map((step, i) => <li key={i}>{step}</li>)}
+        </ol>
+      </details>
+    </div>
+  );
+}
+
+/** Shown under the connect form once the provider is on: where the app's ids came from. */
+function SavedNote({ provider, info, reload }: { provider: SignInProvider; info: ProviderInfo; reload: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (info.source === "env") return <p className="text-xs text-muted">Set in .env.</p>;
+  if (info.source !== "saved") return null;
+  const remove = async () => {
+    setProblem(null);
+    try {
+      await api.removeCalendarCredentials(provider);
+      reload();
+    } catch (err) {
+      setProblem(detailOf(err));
+    } finally {
+      setConfirming(false);
+    }
+  };
+  return (
+    <div className="mt-2 border-t border-border pt-2 text-xs text-muted">
+      <span>
+        Sign-in app saved on this computer
+        {info.credentials === "encrypted" ? " (encrypted)." : " (kept in memory only: enter it again after a restart)."}
+      </span>{" "}
+      {confirming ? (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <span>Remove it? You can paste it again later.</span>
+          <Button size="sm" variant="danger" onClick={() => void remove()}>Yes, remove</Button>
+          <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Keep</Button>
+        </span>
+      ) : (
+        <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>Remove</Button>
+      )}
+      {problem && <div className="mt-1"><Notice tone="bad">{reasonText(problem)}</Notice></div>}
     </div>
   );
 }
@@ -241,12 +405,14 @@ function ConnectCard({
   title,
   blurb,
   info,
+  existing,
   reload,
 }: {
   provider: SignInProvider;
   title: string;
   blurb: string;
   info: ProviderInfo;
+  existing: number;
   reload: () => void;
 }) {
   const [label, setLabel] = useState("");
@@ -255,6 +421,8 @@ function ConnectCard({
   const [address, setAddress] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const name = provider === "outlook" ? "Outlook" : "Google";
+  const suggestion = existing === 0 ? name : `${name} ${existing + 1}`;
 
   const start = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,7 +431,7 @@ function ConnectCard({
     setPending(true);
     try {
       const started = await api.connectCalendar(provider, {
-        label: label.trim(),
+        label: label.trim() || suggestion,
         login_hint: hint.trim() || null,
         ...(provider === "outlook" ? { kind } : {}),
       });
@@ -287,34 +455,34 @@ function ConnectCard({
       <CardTitle>{title}</CardTitle>
       <p className="mb-2 text-sm text-muted">{blurb}</p>
       {!info.configured ? (
-        <div className="text-sm">
-          <p>Not set up yet. To set it up:</p>
-          <ol className="mt-2 list-decimal space-y-1 pl-5">
-            {info.steps.map((step, i) => <li key={i}>{step}</li>)}
-          </ol>
-        </div>
+        <SetupGuide provider={provider} info={info} reload={reload} />
       ) : !info.sign_in_available ? (
         <Notice tone="warn">Sign-in is unavailable: the return address could not be opened ({info.listener}).</Notice>
       ) : (
         <form onSubmit={(e) => void start(e)} className="grid gap-2 text-sm">
           <label className="grid gap-1">
             Name for this account
-            <Input value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} placeholder="Work, Personal…" />
+            <Input value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} placeholder={suggestion} />
           </label>
-          <label className="grid gap-1">
-            Email (optional, preselects the account)
-            <Input type="email" value={hint} maxLength={254} onChange={(e) => setHint(e.target.value)} />
-          </label>
-          {provider === "outlook" && (
-            <label className="grid gap-1">
-              Account type
-              <Select value={kind} onChange={(e) => setKind(e.target.value as SignInKind)}>
-                <option value="work">Work</option>
-                <option value="school">School</option>
-              </Select>
-            </label>
-          )}
-          <Button type="submit" variant="primary" disabled={pending || label.trim() === ""}>{title}</Button>
+          <details className="rounded-lg border border-border px-3 py-2">
+            <summary className="cursor-pointer text-muted">Options</summary>
+            <div className="mt-2 grid gap-2">
+              <label className="grid gap-1">
+                Email (optional, preselects the account)
+                <Input type="email" value={hint} maxLength={254} onChange={(e) => setHint(e.target.value)} />
+              </label>
+              {provider === "outlook" && (
+                <label className="grid gap-1">
+                  Account type
+                  <Select value={kind} onChange={(e) => setKind(e.target.value as SignInKind)}>
+                    <option value="work">Work</option>
+                    <option value="school">School</option>
+                  </Select>
+                </label>
+              )}
+            </div>
+          </details>
+          <Button type="submit" variant="primary" disabled={pending}>{title}</Button>
           <p className="text-muted">
             The account chooser always appears, so you can pick a different account or add a second one.
           </p>
@@ -323,6 +491,7 @@ function ConnectCard({
           ) : null}
         </form>
       )}
+      {info.configured && <SavedNote provider={provider} info={info} reload={reload} />}
       {address !== null && (
         <p className="mt-2 break-all text-sm">
           A sign-in tab was opened. If it did not open, <a className="underline" href={address} target="_blank" rel="noopener noreferrer">continue here</a>.

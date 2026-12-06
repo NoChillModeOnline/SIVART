@@ -101,6 +101,7 @@ def _fill(path: str) -> str:
         .replace("{connection_id}", str(uuid4()))
         .replace("{month}", "2026-11")
         .replace("{calendar_id}", str(uuid4()))
+        .replace("{provider}", "outlook")
     )
 
 
@@ -119,6 +120,8 @@ def test_the_calendar_routes_are_swept_with_their_budgets() -> None:
     assert found == {
         ("GET", f"{c}/providers"): Budget.RUN,
         ("GET", f"{c}/connections"): Budget.RUN,
+        ("PUT", f"{c}/providers/{{provider}}/credentials"): Budget.RUN,
+        ("DELETE", f"{c}/providers/{{provider}}/credentials"): Budget.RUN,
         ("POST", f"{c}/connections/outlook"): Budget.RUN,
         ("POST", f"{c}/connections/google"): Budget.RUN,
         ("POST", f"{c}/connections/{{connection_id}}/reconnect"): Budget.RUN,
