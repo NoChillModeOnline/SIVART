@@ -24,7 +24,7 @@ const event = (
 ): RunEventView => ({ seq, kind, source, payload, at: "2026-01-01T00:00:00Z" });
 
 describe("Sidebar", () => {
-  it("links the built pages and marks the rest as deferred without linking them", () => {
+  it("links the built pages and lists the rest under Planned without linking them", () => {
     render(
       <MemoryRouter>
         <Sidebar collapsed={false} />
@@ -37,7 +37,11 @@ describe("Sidebar", () => {
       expect(screen.queryByRole("link", { name: new RegExp(name) })).toBeNull();
       expect(screen.getByText(name).closest("[aria-disabled='true']")).not.toBeNull();
     }
-    expect(screen.getAllByText("Deferred")).toHaveLength(6);
+    const planned = screen.getByText("Planned").closest("details");
+    expect(planned).not.toBeNull();
+    expect(planned).not.toHaveAttribute("open");
+    expect(planned?.querySelectorAll("[aria-disabled='true']")).toHaveLength(6);
+    expect(screen.queryByText("Deferred")).toBeNull();
   });
 
   it("keeps labels available to screen readers when collapsed", () => {

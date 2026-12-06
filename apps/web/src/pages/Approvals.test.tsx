@@ -93,7 +93,12 @@ describe("Approvals page", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("hidden")).toBeInTheDocument();
     expect(screen.getByText("abcdef012345")).toBeInTheDocument();
-    expect(screen.getByText(/left\)/)).toBeInTheDocument();
+    expect(screen.getByText(/\d+[hms] left/)).toBeInTheDocument();
+    // The window drains from full: this request has an hour and was made just now.
+    const drain = document.querySelector<HTMLElement>("[data-drain]");
+    expect(drain).not.toBeNull();
+    expect(Number(drain?.dataset["drain"])).toBeGreaterThan(95);
+    expect(drain).toHaveAttribute("aria-hidden", "true");
   });
 
   it("needs a second click that previews the exact tool and arguments before approving", async () => {

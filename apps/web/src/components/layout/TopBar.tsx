@@ -53,7 +53,12 @@ function EmergencyStop() {
 
   return (
     <div className="flex items-center gap-2">
-      <Button variant="danger" size="sm" onClick={() => void press()}>
+      <Button
+        variant={armed ? "danger" : "secondary"}
+        size="sm"
+        className={armed ? undefined : "border-bad bg-transparent text-bad"}
+        onClick={() => void press()}
+      >
         <OctagonX aria-hidden="true" className="h-4 w-4" />
         {armed ? "Confirm: stop all runs" : "Emergency stop"}
       </Button>
@@ -73,7 +78,7 @@ export function TopBar({
   onSignOut,
 }: Props) {
   return (
-    <header className="flex flex-wrap items-center gap-3 border-b border-border bg-panel px-3 py-2">
+    <header className="flex flex-wrap items-center gap-3 border-b border-border/70 bg-bg/50 px-4 py-2 backdrop-blur-md">
       <Button
         variant="ghost"
         size="icon"
@@ -86,10 +91,10 @@ export function TopBar({
           <PanelLeftClose aria-hidden="true" className="h-4 w-4" />
         )}
       </Button>
-      <span className="font-semibold tracking-wide">SIVART</span>
-      <Badge title="Single workspace for now; a selector comes with multi-workspace support">
-        Workspace: SIVART
-      </Badge>
+      <span className="flex items-center gap-2 font-display text-lg font-semibold tracking-[0.2em]">
+        <span aria-hidden="true" className="live-dot text-accent" />
+        SIVART
+      </span>
       <Button variant="secondary" size="sm" onClick={onOpenPalette} className="min-w-40 justify-start">
         <Search aria-hidden="true" className="h-4 w-4" />
         <span>Search or jump to…</span>

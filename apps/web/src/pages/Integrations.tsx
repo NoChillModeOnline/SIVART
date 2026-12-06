@@ -58,7 +58,7 @@ export function Integrations() {
   const error = providers.error ?? connections.error;
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Integrations</h1>
+      <h1 className="text-3xl">Integrations</h1>
       <p className="text-muted">
         Calendar accounts SIVART can read. Read-only: SIVART never changes a calendar. Their events
         appear together on the <Link className="underline" to="/calendar">Calendar</Link> page.
@@ -164,7 +164,7 @@ function ConnectionRow({ connection, reload }: { connection: CalendarConnection;
 
   const hint = statusHint(connection.status);
   return (
-    <li aria-label={`Account ${connection.label}`} className="rounded-md border border-border p-3 text-sm">
+    <li aria-label={`Account ${connection.label}`} className="rounded-lg border border-border bg-panel-2/40 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{connection.label}</span>
         <span className="text-muted">{whoText(connection)}</span>

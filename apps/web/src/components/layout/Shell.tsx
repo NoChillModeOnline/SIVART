@@ -74,7 +74,7 @@ export function Shell() {
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1">
           <Sidebar collapsed={collapsed} />
-          <main id="main" tabIndex={-1} className="min-w-0 flex-1 overflow-auto p-4 focus:outline-none">
+          <main id="main" tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-5 py-6 focus:outline-none md:px-8">
             <Outlet />
           </main>
         </div>

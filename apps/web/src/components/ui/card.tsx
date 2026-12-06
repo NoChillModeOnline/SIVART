@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils";
 export function Card({ className, ...props }: HTMLAttributes<HTMLElement>) {
   return (
     <section
-      className={cn("rounded-lg border border-border bg-panel p-4", className)}
+      className={cn("glass p-5", className)}
       {...props}
     />
   );
@@ -13,7 +13,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLElement>) {
 export function CardTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="text-sm font-semibold">{children}</h2>
+      <h2 className="text-base">{children}</h2>
       {aside}
     </div>
   );

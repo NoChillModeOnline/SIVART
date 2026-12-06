@@ -1,36 +1,73 @@
 @import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/sora";
 
-/* Restrained, dark-first. Colours are tokens; components never hard-code a hex value. */
+/*
+ * Luminous glass console. A deep indigo-black base, translucent panels with hairline light edges,
+ * and one signal gradient (cyan to violet) reserved for the action you can take.
+ * Amber means "waiting on you"; green means done and verified. Colours are tokens;
+ * components never hard-code a hex value.
+ */
 :root {
   color-scheme: dark;
-  --bg: #0e1116;
-  --panel: #151a21;
-  --panel-2: #1b212a;
-  --border: #2a323d;
-  --text: #e6e9ee;
-  --muted: #9aa4b2;
-  --accent: #6ea8fe;
-  --accent-text: #0b1220;
-  --ok: #3fb68b;
-  --warn: #e0a84b;
-  --bad: #ef6b6b;
-  --bad-text: #0b1220;
+  --bg: #060a13;
+  --panel: #0d1524;
+  --panel-2: #152038;
+  --border: #213050;
+  --text: #e8eeff;
+  --muted: #8b98b9;
+  --accent: #55d6ff;
+  --accent-2: #8e7dff;
+  --accent-text: #04101c;
+  --ok: #3df0b0;
+  --warn: #ffb84d;
+  --bad: #ff6b86;
+  --bad-text: #1f030a;
+  --glass: rgb(16 25 44 / 0.62);
+  --glass-edge: rgb(150 180 255 / 0.14);
+  --glow: rgb(85 214 255 / 0.22);
+  --approve-from: #ffc95c;
+  --approve-to: #ff9f45;
+  --approve-text: #1f1203;
+  --grid: rgb(120 150 220 / 0.05);
+  --aurora-a: rgb(85 214 255 / 0.10);
+  --aurora-b: rgb(142 125 255 / 0.12);
+  /* One colour per connected calendar account, in the order the accounts are listed. */
+  --cal-1: #55d6ff;
+  --cal-2: #a08bff;
+  --cal-3: #3df0b0;
+  --cal-4: #ff8fb1;
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f7f9;
+  --bg: #edf1fa;
   --panel: #ffffff;
-  --panel-2: #eef0f3;
-  --border: #d3d8df;
-  --text: #14181f;
-  --muted: #566170;
-  --accent: #1f5fbf;
+  --panel-2: #e4eaf7;
+  --border: #c9d3ea;
+  --text: #0e1730;
+  --muted: #4a5878;
+  --accent: #0a6fc2;
+  --accent-2: #5b45e0;
   --accent-text: #ffffff;
-  --ok: #17785a;
-  --warn: #8a5a00;
-  --bad: #b3261e;
+  --ok: #0f7d55;
+  --warn: #8f5a00;
+  --bad: #c0283f;
   --bad-text: #ffffff;
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-edge: rgb(40 70 140 / 0.16);
+  --glow: rgb(10 111 194 / 0.18);
+  --approve-from: #f5b03f;
+  --approve-to: #ea7d33;
+  --approve-text: #1f1203;
+  --grid: rgb(40 70 140 / 0.06);
+  --aurora-a: rgb(10 111 194 / 0.10);
+  --aurora-b: rgb(91 69 224 / 0.10);
+  --cal-1: #0a6fc2;
+  --cal-2: #5b45e0;
+  --cal-3: #0f7d55;
+  --cal-4: #c2336b;
 }
 
 @theme inline {
@@ -41,13 +78,15 @@
   --color-text: var(--text);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
   --color-accent-text: var(--accent-text);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
   --color-bad-text: var(--bad-text);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-display: "Sora Variable", "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
 html,
@@ -58,11 +97,149 @@ body,
 
 body {
   margin: 0;
-  background: var(--bg);
+  background-color: var(--bg);
+  /* A faint aurora and a fine grid sit behind everything and never scroll. */
+  background-image:
+    radial-gradient(60rem 36rem at 8% -10%, var(--aurora-a), transparent 70%),
+    radial-gradient(52rem 34rem at 100% 0%, var(--aurora-b), transparent 70%),
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: auto, auto, 44px 44px, 44px 44px;
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.55;
+  font-feature-settings: "tnum" 1;
+}
+
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+/* Glass: a translucent panel with a hairline edge and a thin light along its top. */
+.glass {
+  position: relative;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  border-radius: 14px;
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 18px 40px -26px rgb(0 0 0 / 0.7);
+}
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0 18px auto 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* A request waiting on the owner: amber light, stronger when little time is left. */
+.glass[data-pending="true"] {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 0 0 1px color-mix(in srgb, var(--warn) 10%, transparent),
+    0 0 36px -8px color-mix(in srgb, var(--warn) 32%, transparent);
+}
+.glass[data-pending="true"]::before {
+  background: linear-gradient(90deg, transparent, var(--warn), transparent);
+  opacity: 0.9;
+}
+.glass[data-pending="true"][data-urgent="true"] {
+  border-color: color-mix(in srgb, var(--bad) 60%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 0 40px -6px color-mix(in srgb, var(--bad) 40%, transparent);
+}
+
+/* The signal gradient is for actions. */
+.btn-signal {
+  background-image: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--accent-text);
+  box-shadow: 0 6px 22px -8px var(--glow), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.btn-signal:hover {
+  filter: brightness(1.08);
+}
+.btn-approve {
+  background-image: linear-gradient(135deg, var(--approve-from), var(--approve-to));
+  color: var(--approve-text);
+  box-shadow: 0 6px 22px -8px color-mix(in srgb, var(--approve-to) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.btn-approve:hover {
+  filter: brightness(1.07);
+}
+
+/* How much of the request's window is left. The ring drains; the text beside it says the same in words. */
+.ring-track {
+  stroke: var(--border);
+}
+.ring-fill {
+  stroke: var(--warn);
+  transition: stroke-dasharray 1s linear;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--warn) 70%, transparent));
+}
+.ring-fill[data-urgent="true"] {
+  stroke: var(--bad);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--bad) 80%, transparent));
+}
+
+/* An event's chip carries its account's colour on the left edge and a faint tint. */
+.cal-chip {
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  border-radius: 5px;
+}
+.cal-dot {
+  background: var(--c);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--c) 70%, transparent);
+}
+
+/* A live dot breathes. It is the one motion that runs on its own. */
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: breathe 2.4s ease-out infinite;
+}
+
+/* The seal lands once, when a decision is made. It answers an action. */
+@keyframes seal-in {
+  from {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.seal {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.7rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 650;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  animation: seal-in 240ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 
 :focus-visible {
@@ -80,6 +257,7 @@ dialog::backdrop {
   *::before,
   *::after {
     animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

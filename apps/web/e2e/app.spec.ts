@@ -106,13 +106,14 @@ test.describe("controls", () => {
     await expect(page.getByRole("heading", { name: "Runs", exact: true })).toBeVisible();
   });
 
-  test("unbuilt modules are marked deferred and cannot be opened", async ({ page }) => {
+  test("unbuilt modules sit under Planned and cannot be opened", async ({ page }) => {
     await signedIn(page);
     const nav = page.getByRole("navigation", { name: "Primary" });
     for (const name of ["Projects", "Automations", "Memory", "Research", "Content", "Settings"]) {
       await expect(nav.getByRole("link", { name })).toHaveCount(0);
     }
-    await expect(nav.getByText("Deferred")).toHaveCount(6);
+    await expect(nav.getByText("Planned")).toBeVisible();
+    await expect(nav.getByText("Deferred")).toHaveCount(0);
   });
 
   test("the theme choice survives a reload", async ({ page }) => {

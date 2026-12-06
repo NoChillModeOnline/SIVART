@@ -51,7 +51,7 @@ function ArtifactViewer({ artifact }: { artifact: Artifact }) {
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
       {text !== null && (
-        <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-bg p-3 font-mono text-xs">
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-bg/60 p-3 font-mono text-xs">
           {text}
         </pre>
       )}
@@ -143,7 +143,7 @@ export function Runs() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Runs</h1>
+      <h1 className="text-3xl">Runs</h1>
       {(runs.data ?? []).some((run) => run.status === "queued") && <WorkerNotice />}
       <div className="grid gap-4 xl:grid-cols-[minmax(16rem,22rem)_1fr]">
         <div>
@@ -160,7 +160,7 @@ export function Runs() {
                   <Link
                     to={`/runs/${run.id}`}
                     aria-current={run.id === id ? "page" : undefined}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-panel p-3 hover:bg-panel-2 aria-[current=page]:border-accent"
+                    className="glass flex items-center justify-between gap-2 p-3 transition-shadow hover:border-accent/50 aria-[current=page]:border-accent aria-[current=page]:shadow-[0_0_28px_-10px_var(--glow)]"
                   >
                     <span>
                       <span className="block font-medium">{run.skill_id}</span>

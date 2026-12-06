@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, Notice } from "../components/ui/card";
 import { Select } from "../components/ui/input";
 import { ApiError, api } from "../lib/api";
+import { cn } from "../lib/utils";
 import {
   byDay,
   chipTime,
@@ -36,6 +38,10 @@ import type {
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CHIPS_PER_DAY = 3;
 const REFRESH_MS = 120_000;
+
+const ACCOUNT_COLOURS = 4;
+const colourVar = (index: number): CSSProperties =>
+  ({ "--c": `var(--cal-${(index % ACCOUNT_COLOURS) + 1})` }) as CSSProperties;
 
 const detailOf = (e: unknown): string => (e instanceof ApiError ? e.detail : "unreachable");
 
@@ -186,20 +192,29 @@ export function Calendar() {
   }
 
   const live = connections ?? [];
+  const accountIndex = (id: string) => Math.max(0, live.findIndex((c) => c.id === id));
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-lg font-semibold">Calendar</h1>
-        <Button size="sm" variant="ghost" aria-label="Previous month" onClick={() => go(-1)}>‹</Button>
-        <h2 className="min-w-40 text-center font-medium" aria-live="polite">{monthTitle(month)}</h2>
-        <Button size="sm" variant="ghost" aria-label="Next month" onClick={() => go(1)}>›</Button>
-        <Button size="sm" variant="ghost" onClick={() => { setMonth(monthKeyOf(new Date())); setSelected(today); }}>
-          Today
-        </Button>
-        <Button size="sm" disabled={refreshing || live.length === 0} onClick={() => void refresh()}>
-          {refreshing ? "Refreshing…" : "Refresh"}
-        </Button>
-      </div>
+    <div className="flex max-w-7xl flex-col gap-5">
+      <header className="glass flex flex-wrap items-center gap-2 px-5 py-3">
+        <h1 className="w-full text-2xl sm:mr-auto sm:w-auto">Calendar</h1>
+        <div className="flex w-full items-center justify-between sm:w-auto">
+          <Button size="icon" variant="ghost" aria-label="Previous month" onClick={() => go(-1)}>
+            <ChevronLeft aria-hidden="true" className="h-5 w-5" />
+          </Button>
+          <h2 className="px-2 text-center text-xl sm:min-w-48" aria-live="polite">{monthTitle(month)}</h2>
+          <Button size="icon" variant="ghost" aria-label="Next month" onClick={() => go(1)}>
+            <ChevronRight aria-hidden="true" className="h-5 w-5" />
+          </Button>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={() => { setMonth(monthKeyOf(new Date())); setSelected(today); }}>
+            Today
+          </Button>
+          <Button size="sm" variant="primary" disabled={refreshing || live.length === 0} onClick={() => void refresh()}>
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </Button>
+        </div>
+      </header>
 
       {problem && <Notice tone="bad">{reasonText(problem)}</Notice>}
       {note && <Notice>{note}</Notice>}
@@ -256,7 +271,13 @@ export function Calendar() {
             </label>
             <ul className="flex flex-wrap gap-2" aria-label="Accounts">
               {live.map((c) => (
-                <li key={c.id} className="flex items-center gap-1 rounded-md border border-border px-2 py-1">
+                <li
+                  key={c.id}
+                  data-account={accountIndex(c.id)}
+                  style={colourVar(accountIndex(c.id))}
+                  className="flex items-center gap-2 rounded-full border border-border bg-panel-2/60 px-3 py-1"
+                >
+                  <span aria-hidden="true" className="cal-dot h-2 w-2 rounded-full" />
                   <span className="font-medium">{c.label}</span>
                   <span className="text-muted">{PROVIDER_NAME[c.provider]}</span>
                   <Badge tone={statusTone(c.status)}>{STATUS_TEXT[c.status]}</Badge>
@@ -274,9 +295,10 @@ export function Calendar() {
             </Notice>
           ))}
 
-          <div role="grid" aria-label={monthTitle(month)} className="grid grid-cols-7 overflow-hidden rounded-md border border-border text-sm">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div role="grid" aria-label={monthTitle(month)} className="glass grid grid-cols-[repeat(7,minmax(0,1fr))] overflow-hidden text-sm">
             {WEEKDAYS.map((name) => (
-              <div key={name} role="columnheader" className="border-b border-border bg-panel-2 px-2 py-1 text-xs text-muted">{name}</div>
+              <div key={name} role="columnheader" className="border-b border-border/60 bg-panel-2/40 px-3 py-2 text-xs font-semibold text-muted">{name}</div>
             ))}
             {grid.map((day) => {
               const key = dayKey(day);
@@ -288,21 +310,34 @@ export function Calendar() {
                   type="button"
                   role="gridcell"
                   aria-selected={key === selected}
+                  aria-current={key === today ? "date" : undefined}
                   aria-label={`${day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${list.length} event${list.length === 1 ? "" : "s"}`}
                   onClick={() => setSelected(key)}
-                  className={[
-                    "flex min-h-20 flex-col items-stretch gap-0.5 border-b border-r border-border p-1 text-left align-top",
-                    inMonth ? "" : "text-muted",
-                    key === selected ? "bg-panel-2" : "hover:bg-panel",
-                  ].join(" ")}
+                  className={cn(
+                    "flex min-h-24 cursor-pointer flex-col items-stretch gap-1 border-b border-r border-border/40 p-1.5 text-left align-top transition-colors",
+                    inMonth ? "" : "opacity-45",
+                    key === selected
+                      ? "bg-accent/10 shadow-[inset_0_0_0_1.5px_var(--accent)]"
+                      : "hover:bg-panel-2/50",
+                  )}
                 >
-                  <span className={key === today ? "self-start rounded-full bg-accent px-1.5 text-accent-text" : "self-start px-1.5"}>
+                  <span
+                    className={cn(
+                      "grid h-6 min-w-6 place-items-center self-start rounded-full px-1 font-mono text-xs",
+                      key === today && "bg-accent font-semibold text-accent-text shadow-[0_0_14px_var(--glow)]",
+                    )}
+                  >
                     {day.getDate()}
                   </span>
                   {list.slice(0, CHIPS_PER_DAY).map((event) => (
-                    <span key={eventKey(event)} className="truncate rounded border border-border px-1 text-xs">
-                      {chipTime(event) && <span className="text-muted">{chipTime(event)} </span>}
+                    <span
+                      key={eventKey(event)}
+                      data-account={accountIndex(event.connection_id)}
+                      style={colourVar(accountIndex(event.connection_id))}
+                      className="cal-chip truncate px-1.5 py-0.5 text-xs"
+                    >
                       {event.title || "Untitled event"}
+                      {chipTime(event) && <span className="text-muted"> {chipTime(event)}</span>}
                     </span>
                   ))}
                   {list.length > CHIPS_PER_DAY && (
@@ -313,9 +348,9 @@ export function Calendar() {
             })}
           </div>
 
-          <section aria-label="Selected day" className="flex flex-col gap-2">
+          <section aria-label="Selected day" className="glass flex flex-col gap-3 p-5 xl:sticky xl:top-2">
             <div className="flex items-center gap-2">
-              <h2 className="mr-auto font-medium">
+              <h2 className="mr-auto text-lg">
                 {new Date(`${selected}T00:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
               </h2>
               <Button size="sm" disabled={dayEvents.length === 0} onClick={() => void prepare()}>Prepare</Button>
@@ -334,9 +369,13 @@ export function Calendar() {
                   const open = safeHref(event.web_link);
                   return (
                     <li key={eventKey(event)}>
-                      <Card>
+                      <Card
+                        data-account={accountIndex(event.connection_id)}
+                        style={{ ...colourVar(accountIndex(event.connection_id)), borderLeftColor: "var(--c)" }}
+                        className="border-l-[3px] p-4"
+                      >
                         <p className="font-medium">{event.title || "Untitled event"}</p>
-                        <p>{whenText(event)}</p>
+                        <p className="font-mono text-sm text-muted">{whenText(event)}</p>
                         {event.location && <p className="text-muted">{event.location}</p>}
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
                           {join && (
@@ -358,6 +397,7 @@ export function Calendar() {
               </ul>
             )}
           </section>
+          </div>
         </>
       )}
     </div>

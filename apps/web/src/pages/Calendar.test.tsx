@@ -218,3 +218,34 @@ it("drops a late answer for a month that is no longer shown", async () => {
   expect(await screen.findByText(/No events in/)).toBeVisible();
   expect(screen.queryByText("Old month")).toBeNull();
 });
+
+it("colours each account differently, the same in the grid and in the account list", async () => {
+  serve([outlook, google], {
+    events: [
+      event({}),
+      event({ connection_id: "g", calendar_id: "cal-g", provider_event_id: "d", title: "Dentist", starts_at: at(14), ends_at: at(15) }),
+    ],
+  });
+  show();
+  await screen.findByRole("list", { name: "Events" });
+  const chip = (title: string) =>
+    [...document.querySelectorAll<HTMLElement>("[role=gridcell] [data-account]")].find((el) => el.textContent?.includes(title));
+  const work = chip("Standup")?.dataset["account"];
+  const gmail = chip("Dentist")?.dataset["account"];
+  expect(work).toBeDefined();
+  expect(gmail).toBeDefined();
+  expect(work).not.toBe(gmail);
+  const accounts = within(screen.getByRole("list", { name: "Accounts" }));
+  expect(accounts.getByText("Work").closest("li")).toHaveAttribute("data-account", work);
+  expect(accounts.getByText("Gmail").closest("li")).toHaveAttribute("data-account", gmail);
+});
+
+it("marks today in the grid for assistive technology", async () => {
+  serve([outlook], { events: [event({})] });
+  show();
+  await screen.findByRole("list", { name: "Events" });
+  const today = document.querySelector("[role=gridcell][aria-current=date]");
+  expect(today).not.toBeNull();
+  expect(today?.getAttribute("aria-label")).toContain(String(now.getDate()));
+  expect(document.querySelectorAll("[aria-current=date]")).toHaveLength(1);
+});
