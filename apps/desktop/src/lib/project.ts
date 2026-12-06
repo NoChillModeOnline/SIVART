@@ -3,12 +3,20 @@ import { useProjectStore } from "../store/useProjectStore";
 import { ipc } from "./ipc";
 
 /**
+ * A path as a person should read it: the Windows verbatim prefix is dropped (`\\?\D:\x` becomes
+ * `D:\x`, `\\?\UNC\srv\share` becomes `\\srv\share`). For display only; send the original to the API.
+ */
+export function displayPath(path: string): string {
+  return path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
+}
+
+/**
  * Normalise for comparison only: forward slashes, no trailing slash, case-folded on Windows paths.
  * The Rust side canonicalizes roots, which on Windows yields `\\?\F:\x` or `\\?\UNC\srv\share`;
  * those are rewritten to the plain `F:\x` and `\\srv\share` the folder picker gives.
  */
 function norm(path: string): string {
-  const plain = path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
+  const plain = displayPath(path);
   const slashed = plain.replaceAll("\\", "/").replace(/\/+$/, "");
   return /^[a-zA-Z]:/.test(slashed) ? slashed.toLowerCase() : slashed;
 }
