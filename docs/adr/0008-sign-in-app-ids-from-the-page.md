@@ -32,10 +32,11 @@ scripted for Google; only the copying, the file edit and the restart can.
    (`env` or `saved`) and how they are kept. A secret is a `SecretStr` from acceptance onward.
 5. **Same guard as every owner route.** The routes use `access.guard(Budget.RUN)` and are in the
    route sweep.
-6. **Setup links.** The setup guide links to Microsoft's and Google's own consoles. The addresses
-   are constants in `apps/web/src/lib/integrations.ts`, never taken from the API or from text, and
-   a test pins them. This widens "the GUI opens only Microsoft's and Google's own sign-in hosts" to
-   those consoles, and nothing else.
+6. **Setup addresses are text.** The setup guide names Microsoft's and Google's consoles as
+   addresses to copy, with a Copy button. They are constants in `apps/web/src/lib/integrations.ts`,
+   never taken from the API, and are never rendered as links or opened by the app, so "the GUI opens
+   only Microsoft's and Google's own sign-in hosts" is unchanged. A test asserts the page has no
+   link to any outside address.
 7. **Tests never touch the owner's store.** The throwaway e2e stack sets its own token folder and
    callback port.
 

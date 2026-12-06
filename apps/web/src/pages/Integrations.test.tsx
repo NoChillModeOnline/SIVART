@@ -143,21 +143,22 @@ describe("setup guide", () => {
     expect(await within(card).findByText("Copied")).toBeVisible();
   });
 
-  it("links only to Microsoft's and Google's own consoles, each opening safely in a new tab", async () => {
+  it("names the provider consoles as text to copy and links to none of them", async () => {
     serve([], providers({ outlook: unset(), google: unset() }));
-    show();
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText: copy } });
+    const { container } = show();
     await screen.findByLabelText("Connect Google account");
-    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs.filter((h) => h?.startsWith("https://"))).toEqual([
+    const addresses = [
       "https://entra.microsoft.com/",
       "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
       "https://console.cloud.google.com/apis/credentials",
-    ]);
-    for (const a of screen.getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("https://"))) {
-      expect(a).toHaveAttribute("target", "_blank");
-      expect(a.getAttribute("rel")).toContain("noopener");
-      expect(a.getAttribute("rel")).toContain("noreferrer");
-    }
+    ];
+    for (const address of addresses) expect(screen.getByText(address)).toBeVisible();
+    // No link on the page goes anywhere outside this app: the GUI opens only sign-in hosts.
+    expect(container.querySelectorAll('a[href^="http"]')).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Copy Microsoft Entra address" }));
+    await waitFor(() => expect(copy).toHaveBeenCalledWith("https://entra.microsoft.com/"));
   });
 
   it("saves an Outlook application id, then shows the connect form", async () => {

@@ -97,7 +97,7 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   each provider's listener is bound to `127.0.0.1` only, serves one path with fixed responses that reflect nothing,
   writes no access line (`SilentProtocol`), keeps `proxy_headers` off and has a per-client failure limit. Redirect
   hosts are `127.0.0.1`. Routes that start sign-in use `OwnerAccess.guard`; the GUI opens only Microsoft's and Google's
-  own sign-in hosts, plus the fixed setup-console links in `apps/web/src/lib/integrations.ts` (ADR 0008). Sign-in
+  own sign-in hosts; the setup guide shows console addresses as text to copy and links to none (ADR 0008). Sign-in
   app ids pasted into Integrations (`PUT /calendar/providers/{provider}/credentials`, `packages/calendar/auth/clients.py`)
   are checked, kept only in the encrypted token store (else memory), and never in a response, log or error; `.env` wins.
 - GUI (`apps/web`): hash routes only; never store the owner token or render report text as HTML; keep colours as
