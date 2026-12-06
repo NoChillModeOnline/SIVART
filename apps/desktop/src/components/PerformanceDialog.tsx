@@ -3,7 +3,7 @@ import { EFFECTS, GPU_PREFS, usePerfStore, type Effects, type GpuPreference } fr
 import { cn } from "../lib/utils";
 
 const EFFECT_HELP: Record<Effects, string> = {
-  full: "Starfield, pointer depth and every flourish.",
+  full: "Pointer depth and every flourish.",
   balanced: "Status lights and pipeline motion only. 3D view capped at 30 fps and standard sharpness.",
   off: "Flat and still. Lowest CPU and GPU use.",
 };

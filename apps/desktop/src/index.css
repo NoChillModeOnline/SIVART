@@ -1,91 +1,142 @@
 /* Fonts are bundled (the app's CSP forbids remote fonts and it must work offline). */
+@import "@fontsource-variable/hanken-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/sora";
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 @import "@xyflow/react/dist/style.css";
 @config "../tailwind.config.js";
 
-/* ---- Themes -------------------------------------------------------------------------------
-   Components use the token classes (canvas, pane, line, scanner...) and Tailwind's zinc scale.
-   Tailwind v4 emits the zinc scale as CSS variables, so a theme only has to redefine variables.
-   Depth tokens (--edge-hi, --shadow-pane, --c-grid) let each theme set its own light and shadow. */
-
+/*
+ * Luminous glass console: the same theme as the web app (apps/web/src/index.css). The first two
+ * blocks below are kept identical to it; change a colour in both places or in neither.
+ * A deep indigo-black base, translucent panels with hairline light edges, and one signal gradient
+ * (cyan to violet) reserved for the action you can take. Amber means "waiting on you"; green means
+ * done and verified. Components use tokens; they never hard-code a hex value.
+ */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --c-canvas: #0b0d11;
-  --c-pane: #12161f;
-  --c-raised: #181e2b;
-  --c-line: #232a38;
-  --c-text: #e4e4e7;
-  --c-accent: #38bdf8;
-  --c-accent-line: rgb(56 189 248 / 0.15);
-  --c-scanner: #06b6d4;
-  --c-planner: #8b5cf6;
-  --c-worker: #f59e0b;
-  --c-auditor: #10b981;
-  --c-fault: #ef4444;
-  --edge-hi: rgb(255 255 255 / 0.06);
-  --shadow-pane: 0 14px 32px -18px rgb(0 0 0 / 0.85);
-  --c-grid: rgb(255 255 255 / 0.035);
-  --glow: 0.5;
+  --bg: #060a13;
+  --panel: #0d1524;
+  --panel-2: #152038;
+  --border: #213050;
+  --text: #e8eeff;
+  --muted: #8b98b9;
+  --accent: #55d6ff;
+  --accent-2: #8e7dff;
+  --accent-text: #04101c;
+  --ok: #3df0b0;
+  --warn: #ffb84d;
+  --bad: #ff6b86;
+  --bad-text: #1f030a;
+  --glass: rgb(16 25 44 / 0.62);
+  --glass-edge: rgb(150 180 255 / 0.14);
+  --glow: rgb(85 214 255 / 0.22);
+  --approve-from: #ffc95c;
+  --approve-to: #ff9f45;
+  --approve-text: #1f1203;
+  --grid: rgb(120 150 220 / 0.05);
+  --aurora-a: rgb(85 214 255 / 0.10);
+  --aurora-b: rgb(142 125 255 / 0.12);
+  --fx: 0.5;
 }
 
-/* Dark, with stronger borders and brighter secondary text. */
-:root[data-theme="contrast"] {
-  color-scheme: dark;
-  --c-canvas: #000000;
-  --c-pane: #0a0a0a;
-  --c-raised: #141414;
-  --c-line: #71717a;
-  --c-accent: #7dd3fc;
-  --c-accent-line: rgb(125 211 252 / 0.4);
-  --c-text: #ffffff;
-  --c-scanner: #22d3ee;
-  --c-planner: #a78bfa;
-  --c-worker: #fbbf24;
-  --c-auditor: #34d399;
-  --c-fault: #f87171;
-  --edge-hi: rgb(255 255 255 / 0.1);
-  --shadow-pane: none;
-  --c-grid: rgb(255 255 255 / 0.05);
-  --glow: 0.25;
-  --color-zinc-300: #ffffff;
-  --color-zinc-400: #e4e4e7;
-  --color-zinc-500: #d4d4d8;
-  --color-zinc-600: #a1a1aa;
-  --color-zinc-800: #27272a;
-}
-
-/* Light: the zinc scale is inverted, accents are darkened to stay readable on white. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --c-canvas: #f4f4f5;
-  --c-pane: #ffffff;
-  --c-raised: #f4f4f5;
-  --c-line: #d4d4d8;
-  --c-accent: #0369a1;
-  --c-accent-line: rgb(3 105 161 / 0.25);
-  --c-text: #18181b;
-  --c-scanner: #0e7490;
-  --c-planner: #6d28d9;
-  --c-worker: #b45309;
-  --c-auditor: #047857;
-  --c-fault: #b91c1c;
-  --edge-hi: rgb(255 255 255 / 0.9);
-  --shadow-pane: 0 8px 22px -14px rgb(24 24 27 / 0.28);
-  --c-grid: rgb(24 24 27 / 0.05);
-  --glow: 0.18;
-  --color-zinc-100: #18181b;
-  --color-zinc-200: #27272a;
-  --color-zinc-300: #3f3f46;
-  --color-zinc-400: #52525b;
-  --color-zinc-500: #71717a;
-  --color-zinc-600: #a1a1aa;
-  --color-zinc-700: #d4d4d8;
-  --color-zinc-800: #e4e4e7;
-  --color-zinc-900: #f4f4f5;
+  --bg: #edf1fa;
+  --panel: #ffffff;
+  --panel-2: #e4eaf7;
+  --border: #c9d3ea;
+  --text: #0e1730;
+  --muted: #4a5878;
+  --accent: #0a6fc2;
+  --accent-2: #5b45e0;
+  --accent-text: #ffffff;
+  --ok: #0f7d55;
+  --warn: #8f5a00;
+  --bad: #c0283f;
+  --bad-text: #ffffff;
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-edge: rgb(40 70 140 / 0.16);
+  --glow: rgb(10 111 194 / 0.18);
+  --approve-from: #f5b03f;
+  --approve-to: #ea7d33;
+  --approve-text: #1f1203;
+  --grid: rgb(40 70 140 / 0.06);
+  --aurora-a: rgb(10 111 194 / 0.10);
+  --aurora-b: rgb(91 69 224 / 0.10);
+  --fx: 0.18;
+}
+
+/* Dark, with stronger borders and brighter secondary text. Desktop only. */
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --panel: #0a0a0a;
+  --panel-2: #141414;
+  --border: #71717a;
+  --text: #ffffff;
+  --muted: #e4e4e7;
+  --accent: #7dd3fc;
+  --accent-2: #a78bfa;
+  --accent-text: #000000;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --glass: rgb(10 10 10 / 0.9);
+  --glass-edge: rgb(255 255 255 / 0.4);
+  --glow: rgb(125 211 252 / 0.3);
+  --grid: rgb(255 255 255 / 0.05);
+  --aurora-a: rgb(125 211 252 / 0.06);
+  --aurora-b: rgb(167 139 250 / 0.06);
+  --fx: 0.25;
+}
+
+/* The desktop's older names point at the shared tokens: the four stages are the web's accent,
+   accent-2, warn and ok, and every pane surface is a glass panel. */
+:root {
+  --c-canvas: var(--bg);
+  --c-pane: var(--panel);
+  --c-raised: var(--panel-2);
+  --c-line: var(--border);
+  --c-text: var(--text);
+  --c-accent: var(--accent);
+  --c-scanner: var(--accent);
+  --c-planner: var(--accent-2);
+  --c-worker: var(--warn);
+  --c-auditor: var(--ok);
+  --c-fault: var(--bad);
+  --c-accent-line: color-mix(in srgb, var(--accent) 15%, transparent);
+  /* Tailwind's zinc scale, which the components still use for text and rules, follows the theme. */
+  --color-zinc-100: var(--text);
+  --color-zinc-200: var(--text);
+  --color-zinc-300: color-mix(in srgb, var(--text) 82%, var(--muted));
+  --color-zinc-400: var(--muted);
+  --color-zinc-500: color-mix(in srgb, var(--muted) 78%, var(--bg));
+  --color-zinc-600: color-mix(in srgb, var(--muted) 52%, var(--bg));
+  --color-zinc-700: var(--border);
+  --color-zinc-800: var(--panel-2);
+  --color-zinc-900: var(--panel);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-text: var(--accent-text);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-bad-text: var(--bad-text);
+  --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-display: "Sora Variable", "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
 html,
@@ -95,21 +146,37 @@ body,
   margin: 0;
 }
 
-/* Atmosphere: three soft stage-coloured glows and a faint grid that fades out downwards. */
 body {
-  background:
-    radial-gradient(900px 480px at 12% -8%, color-mix(in srgb, var(--c-planner) calc(var(--glow) * 26%), transparent), transparent 65%),
-    radial-gradient(800px 420px at 100% 0%, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 22%), transparent), transparent 60%),
-    radial-gradient(700px 400px at 50% 112%, color-mix(in srgb, var(--c-auditor) calc(var(--glow) * 16%), transparent), transparent 60%),
-    var(--c-canvas);
-  color: var(--c-text);
-  font-family: "Inter Variable", system-ui, sans-serif;
+  background-color: var(--bg);
+  /* A faint aurora and a fine grid sit behind everything and never scroll. */
+  background-image:
+    radial-gradient(60rem 36rem at 8% -10%, var(--aurora-a), transparent 70%),
+    radial-gradient(52rem 34rem at 100% 0%, var(--aurora-b), transparent 70%),
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: auto, auto, 44px 44px, 44px 44px;
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font-sans);
+  /* The desktop is denser than the web app, so its text is one step smaller. */
   font-size: 13px;
+  line-height: 1.5;
+  font-feature-settings: "tnum" 1;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
 #root {
   position: relative;
+}
+
+/* In the base layer, so a utility such as font-mono or tracking-wide on a heading still wins. */
+@layer base {
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
 }
 
 /* Numbers in telemetry line up and do not jitter as they change. */
@@ -119,20 +186,24 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Surfaces -------------------------------------------------------------------------------- */
+/* ---- Surfaces: the same glass as the web app ------------------------------------------------- */
 
-/* A raised card: a lit top edge, a faint gradient and a soft shadow give panes depth. */
 .surface {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, color-mix(in srgb, var(--c-pane) 90%, white 10%) 90%, transparent) 0%,
-    color-mix(in srgb, var(--c-pane) 89%, transparent) 42%
-  );
-  border: 1px solid var(--c-line);
-  box-shadow:
-    inset 0 1px 0 var(--edge-hi),
-    0 0 0 1px var(--c-accent-line),
-    var(--shadow-pane);
+  position: relative;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 18px 40px -26px rgb(0 0 0 / 0.7);
+}
+.surface::before {
+  content: "";
+  position: absolute;
+  inset: 0 18px auto 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent);
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 /* Pane title bar: a wash of the pane's accent colour fading across, and a glowing marker dot. */
@@ -144,20 +215,25 @@ pre {
   height: 6px;
   border-radius: 999px;
   background: var(--accent, var(--c-scanner));
-  box-shadow: 0 0 calc(var(--glow) * 16px) var(--accent, var(--c-scanner));
+  box-shadow: 0 0 calc(var(--fx) * 16px) var(--accent, var(--c-scanner));
 }
 
-/* Brand ring (the four stages), used in the top bar. */
-.brand-ring {
-  background: conic-gradient(
-    from 0deg,
-    var(--c-scanner) 0 23%, transparent 23% 25%,
-    var(--c-planner) 25% 48%, transparent 48% 50%,
-    var(--c-worker) 50% 73%, transparent 73% 75%,
-    var(--c-auditor) 75% 98%, transparent 98%
-  );
-  mask-image: radial-gradient(circle, transparent 46%, #000 48%);
-  filter: drop-shadow(0 0 calc(var(--glow) * 10px) color-mix(in srgb, var(--c-planner) 60%, transparent));
+/* The signal gradient is for actions; amber is the action that hands over your authority. */
+.btn-signal {
+  background-image: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: var(--accent-text);
+  box-shadow: 0 6px 22px -8px var(--glow), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.btn-signal:hover {
+  filter: brightness(1.08);
+}
+.btn-approve {
+  background-image: linear-gradient(135deg, var(--approve-from), var(--approve-to));
+  color: var(--approve-text);
+  box-shadow: 0 6px 22px -8px color-mix(in srgb, var(--approve-to) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+.btn-approve:hover {
+  filter: brightness(1.07);
 }
 
 /* A status light. --led sets the colour; .led-live adds a slow ping (a scaled ring: GPU-composited). */
@@ -167,7 +243,7 @@ pre {
   height: 8px;
   border-radius: 999px;
   background: var(--led, var(--c-line));
-  box-shadow: 0 0 calc(var(--glow) * 12px) var(--led, transparent);
+  box-shadow: 0 0 calc(var(--fx) * 12px) var(--led, transparent);
 }
 .led-live::after {
   content: "";
@@ -187,6 +263,33 @@ pre {
     opacity: 0;
     transform: scale(2.6);
   }
+}
+
+/* The Backdrop element only carries the pointer offset; the grid itself is the body's background. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* A live dot breathes. It is the one motion that runs on its own (as in the web app). */
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: breathe 2.4s ease-out infinite;
 }
 
 /* ---- 3D ------------------------------------------------------------------------------------- */
@@ -218,71 +321,7 @@ pre {
   opacity: 1;
 }
 
-/* Backdrop: a faint grid and a perspective floor behind the panes. Real elements, so the pointer offset
-   (--px/--py) is set on this subtree only. Everything moves with transform/translate, which the GPU
-   composites without repainting. */
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  overflow: hidden;
-}
-.backdrop-grid {
-  position: absolute;
-  inset: -4%;
-  background-image:
-    linear-gradient(var(--c-grid) 1px, transparent 1px), linear-gradient(90deg, var(--c-grid) 1px, transparent 1px);
-  background-size: 28px 28px;
-  translate: calc(var(--px, 0) * 12px) calc(var(--py, 0) * 9px);
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 0%, transparent 100%);
-  will-change: translate;
-}
-.backdrop-floor {
-  position: absolute;
-  left: -35%;
-  right: -35%;
-  bottom: 0;
-  height: 52vh;
-  overflow: hidden;
-  mask-image: linear-gradient(to top, #000 0%, transparent 82%);
-  transform-origin: 50% 100%;
-  transform: perspective(520px) rotateX(66deg);
-  translate: calc(var(--px, 0) * -26px) 0;
-}
-.backdrop-floor::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -64px;
-  bottom: 0;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--c-planner) calc(var(--glow) * 60%), transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--c-scanner) calc(var(--glow) * 50%), transparent) 1px, transparent 1px);
-  background-size: 64px 64px;
-  animation: floor-drift 7s linear infinite;
-  will-change: transform;
-}
-@keyframes floor-drift {
-  to {
-    transform: translateY(64px);
-  }
-}
 
-/* The brand ring turns on its vertical axis. */
-.brand-spin {
-  perspective: 160px;
-}
-.brand-spin > .brand-turn {
-  animation: brand-turn 10s linear infinite;
-  transform-style: preserve-3d;
-}
-@keyframes brand-turn {
-  to {
-    transform: rotateY(360deg);
-  }
-}
 
 /* Dialogs and toasts pop out of the screen in perspective. Radix centres dialogs with the separate
    `translate` property, so animating `transform` here does not fight it. */
@@ -357,27 +396,18 @@ pre {
   animation: node-sweep 1.2s ease-in-out infinite;
 }
 
-/* Effects level (Performance dialog; data-fx on the root). "off" shows no decoration and no motion;
-   "balanced" keeps status feedback but drops the starfield, tilt and parallax (handled in code). */
-:root[data-fx="off"] .backdrop,
-:root[data-fx="off"] .starfield {
-  display: none;
-}
+/* Effects level (Performance dialog; data-fx on the root). "off" shows no motion; "balanced" keeps
+   status feedback but drops the tilt and parallax (handled in code). */
 :root[data-fx="off"] *,
 :root[data-fx="off"] *::before,
 :root[data-fx="off"] *::after {
   animation: none !important;
   transition: none !important;
 }
-:root[data-fx="balanced"] .backdrop-floor::before,
-:root[data-fx="balanced"] .brand-turn {
-  animation-play-state: paused;
-}
 
 /* While the window is unfocused or hidden, pause purely decorative motion (not status animations). */
-:root[data-idle="1"] .backdrop-floor::before,
-:root[data-idle="1"] .brand-turn,
-:root[data-idle="1"] .led-live::after {
+:root[data-idle="1"] .led-live::after,
+:root[data-idle="1"] .live-dot {
   animation-play-state: paused;
 }
 
