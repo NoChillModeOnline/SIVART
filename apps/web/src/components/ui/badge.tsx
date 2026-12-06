@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
 
 const TONES: Record<Tone, string> = {
-  neutral: "border-border text-muted",
+  neutral: "border-border bg-transparent text-muted",
   accent: "border-accent text-accent",
   ok: "border-ok text-ok",
   warn: "border-warn text-warn",
@@ -20,7 +20,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
+        "inline-flex items-center rounded-full border bg-current/10 px-2.5 py-0.5 text-xs font-medium",
         TONES[tone],
         className,
       )}

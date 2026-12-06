@@ -36,8 +36,11 @@ export function Login() {
 
   return (
     <div className="flex h-full items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <h1 className="mb-1 text-lg font-semibold">SIVART</h1>
+      <Card className="w-full max-w-sm p-7">
+        <h1 className="mb-1 flex items-center gap-3 text-3xl tracking-[0.14em]">
+          <span aria-hidden="true" className="live-dot text-accent" />
+          SIVART
+        </h1>
         <p className="mb-4 text-muted">Sign in with the owner token from your server configuration.</p>
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1">
@@ -49,7 +52,7 @@ export function Login() {
               autoComplete="off"
               spellCheck={false}
               required
-              className="rounded-md border border-border bg-bg px-3 py-2"
+              className="rounded-lg border border-border bg-panel-2/70 px-3 py-2 backdrop-blur"
             />
           </label>
           {error && <Notice tone="bad">{error}</Notice>}

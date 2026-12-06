@@ -67,7 +67,7 @@ function SkillForm({ skill }: { skill: Skill }) {
               required={required.has(name)}
               spellCheck={false}
               placeholder="Path inside an approved root"
-              className="rounded-md border border-border bg-bg px-3 py-2 font-mono"
+              className="rounded-lg border border-border bg-panel-2/70 px-3 py-2 backdrop-blur font-mono"
             />
             {spec.description && <span className="text-xs text-muted">{spec.description}</span>}
           </label>
@@ -100,7 +100,7 @@ export function Skills() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Skills</h1>
+      <h1 className="text-3xl">Skills</h1>
       <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
         <ul className="flex flex-col gap-2" aria-label="Registered skills">
           {list.map((skill) => (
@@ -109,7 +109,7 @@ export function Skills() {
                 type="button"
                 onClick={() => setSelected(skill.id)}
                 aria-pressed={skill.id === active?.id}
-                className="w-full rounded-lg border border-border bg-panel p-3 text-left hover:bg-panel-2 aria-pressed:border-accent"
+                className="glass w-full p-3 text-left transition-shadow hover:border-accent/50 cursor-pointer aria-pressed:border-accent aria-pressed:shadow-[0_0_28px_-10px_var(--glow)]"
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="font-medium">{skill.id}</span>

@@ -30,7 +30,7 @@ export function Command() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Command</h1>
+      <h1 className="text-3xl">Command</h1>
       <p className="text-sm text-muted">
         Try <span className="font-mono">add task: buy milk</span>. Nothing runs until you approve it.
       </p>
@@ -46,7 +46,7 @@ export function Command() {
         </label>
         <textarea
           id="signal"
-          className="min-h-24 rounded-md border border-border bg-panel-2 p-2"
+          className="min-h-24 rounded-lg border border-border bg-panel-2/70 px-3 py-2 backdrop-blur"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

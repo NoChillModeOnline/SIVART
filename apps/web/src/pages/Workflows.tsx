@@ -55,7 +55,7 @@ function List() {
   const rows: WorkOrderSummary[] = list.data ?? [];
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Workflows</h1>
+      <h1 className="text-3xl">Workflows</h1>
       {list.error && !list.data && <Notice tone="bad">{reasonText(list.error.detail)}</Notice>}
       {list.error && list.data && (
         <Notice tone="warn">
@@ -131,7 +131,7 @@ function Detail({ id }: { id: string }) {
           All workflows
         </Link>
       </p>
-      <h1 className="text-lg font-semibold">{order.title ?? "Work order"}</h1>
+      <h1 className="text-3xl">{order.title ?? "Work order"}</h1>
       <Card aria-label="Work order">
         <CardTitle aside={<WorkOrderBadge status={order.status} updatedAt={order.updated_at} now={now} />}>
           Status

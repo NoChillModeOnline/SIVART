@@ -7,9 +7,9 @@ import { usePoll } from "../lib/usePoll";
 import { cn, formatTime } from "../lib/utils";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardTitle, Notice } from "../components/ui/card";
+import { Card, Notice } from "../components/ui/card";
 
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -42,10 +42,32 @@ function tone(status: string): "ok" | "neutral" | "warn" | "bad" {
   return status === "pending" ? "warn" : "bad";
 }
 
+const RING_LENGTH = 2 * Math.PI * 22;
+
+/** The share of the request's window still left. Decorative: the countdown text carries the meaning. */
+function CountdownRing({ percent, urgent }: { percent: number; urgent: boolean }) {
+  return (
+    <svg viewBox="0 0 52 52" width="52" height="52" aria-hidden="true" data-drain={Math.round(percent)} className="shrink-0 -rotate-90">
+      <circle className="ring-track" cx="26" cy="26" r="22" fill="none" strokeWidth="4" />
+      <circle
+        className="ring-fill"
+        data-urgent={urgent ? "true" : undefined}
+        cx="26"
+        cy="26"
+        r="22"
+        fill="none"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray={`${(percent / 100) * RING_LENGTH} ${RING_LENGTH}`}
+      />
+    </svg>
+  );
+}
+
 /** Under this many seconds the countdown is emphasised, so a request about to lapse stands out. */
 const URGENT_SECONDS = 60;
 
-function ApprovalRow({
+export function ApprovalRow({
   item,
   now,
   onDecided,
@@ -88,6 +110,9 @@ function ApprovalRow({
     else if (e.key === "d" || e.key === "D") void decide(false);
   };
 
+  const windowSeconds = Math.max(1, secondsLeft(item.expires_at, Date.parse(item.created_at)));
+  const drain = open ? Math.min(100, Math.max(0, (left / windowSeconds) * 100)) : 0;
+
   return (
     <li>
       <Card
@@ -95,16 +120,26 @@ function ApprovalRow({
         aria-keyshortcuts={canDecide ? "A D" : undefined}
         tabIndex={canDecide ? 0 : undefined}
         onKeyDown={onKeyDown}
+        data-pending={open ? "true" : undefined}
+        data-urgent={open && left <= URGENT_SECONDS ? "true" : undefined}
       >
-        <CardTitle aside={<Badge tone={tone(lapsed ? "expired" : item.status)}>{lapsed ? "expired" : item.status}</Badge>}>
-          <span className="font-mono">{item.tool}</span>
-        </CardTitle>
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {open && <CountdownRing percent={drain} urgent={left <= URGENT_SECONDS} />}
+          <h2 className="min-w-0 flex-1 font-mono text-lg [overflow-wrap:anywhere]">{item.tool}</h2>
+          {open ? (
+            <span className={cn("font-mono text-sm", left <= URGENT_SECONDS ? "font-semibold text-bad" : "text-warn")}>
+              {countdownText(left)}
+            </span>
+          ) : (
+            <Badge tone={tone(item.status)}>{item.status}</Badge>
+          )}
+        </div>
         <div
           ref={confirmRef}
           role={armed ? "group" : undefined}
           aria-label={armed ? "Confirm approval" : undefined}
           tabIndex={armed ? -1 : undefined}
-          className={cn(armed && "rounded-md border border-warn p-3")}
+          className={cn(armed && "rounded-lg border border-warn bg-warn/10 p-3")}
         >
           {armed && (
             <p className="mb-2 text-sm font-medium">
@@ -115,12 +150,8 @@ function ApprovalRow({
         </div>
         <p className="mt-3 text-xs text-muted">
           Requested by {item.requested_by} · Created {formatTime(item.created_at)} · Expires {formatTime(item.expires_at)}
-          {open && (
-            <span className={cn("ml-1", left <= URGENT_SECONDS ? "font-semibold text-warn" : "font-medium")}>
-              ({countdownText(left)})
-            </span>
-          )}{" "}
-          · Hash <span className="font-mono">{item.fingerprint.slice(0, 12)}</span>
+          {" "}
+          · Payload hash <span className="font-mono">{item.fingerprint.slice(0, 12)}</span>
           {item.decided_at && ` · Decided ${formatTime(item.decided_at)}${item.decided_by ? ` by ${item.decided_by}` : ""}`}
         </p>
         {canDecide && (
@@ -128,7 +159,7 @@ function ApprovalRow({
             <div className="flex flex-wrap items-center gap-6">
               {armed ? (
                 <>
-                  <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>
+                  <Button variant="approve" disabled={busy} onClick={() => void decide(true)}>
                     Confirm approve {item.tool}
                   </Button>
                   <Button disabled={busy} onClick={() => setArmed(false)}>
@@ -137,12 +168,12 @@ function ApprovalRow({
                 </>
               ) : (
                 <>
-                  <Button variant="primary" disabled={busy} onClick={() => setArmed(true)}>
+                  <Button variant="approve" disabled={busy} onClick={() => setArmed(true)}>
                     Approve
                   </Button>
                   <Button
                     variant="secondary"
-                    className="border-bad text-bad"
+                    className="border-bad bg-transparent text-bad"
                     disabled={busy}
                     onClick={() => void decide(false)}
                   >
@@ -158,6 +189,9 @@ function ApprovalRow({
         )}
         {item.status === "approved" && (
           <p role="status" className="mt-3 text-sm">
+            <span aria-hidden="true" className="seal mr-3 text-ok">
+              Approved
+            </span>
             Approved. Nothing has run yet. If this belongs to a work order, open{" "}
             <a className="text-accent underline" href="#/workflows">
               Workflows
@@ -167,6 +201,9 @@ function ApprovalRow({
         )}
         {item.status === "denied" && (
           <p role="status" className="mt-3 text-sm">
+            <span aria-hidden="true" className="seal mr-3 text-muted">
+              Denied
+            </span>
             Denied. Nothing will run.
           </p>
         )}
@@ -201,8 +238,8 @@ export function Approvals() {
   const waiting = rows.filter((r) => r.status === "pending").length;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
-      <h1 className="text-lg font-semibold">Approvals</h1>
+    <div className="flex max-w-3xl flex-col gap-5">
+      <h1 className="text-3xl">Approvals</h1>
       <div
         role="tablist"
         aria-label="Approval filter"
