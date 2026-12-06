@@ -15,6 +15,16 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # ignored for loopback), so this path is registered once in the Entra app and never changed.
 OUTLOOK_CALLBACK_PATH = "/integrations/outlook/callback"
 _GUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+
+
+def entra_client_id(value: object) -> str | None:
+    """`value` trimmed, if it is a well-formed GUID (an Entra application id); otherwise None."""
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped if _GUID.fullmatch(stripped) else None
+
+
 _AUTHORITY_HOST = "login.microsoftonline.com"
 _AUTHORITY_TENANTS = frozenset({"common", "organizations", "consumers"})
 
@@ -197,8 +207,7 @@ class Settings(BaseSettings):
     @property
     def outlook_client_id_checked(self) -> str | None:
         """The Entra application id if it is a well-formed GUID; otherwise None (sign-in off)."""
-        value = self.outlook_client_id.strip()
-        return value if _GUID.fullmatch(value) else None
+        return entra_client_id(self.outlook_client_id)
 
     @property
     def outlook_authority_checked(self) -> str | None:

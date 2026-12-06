@@ -5,8 +5,10 @@ together in one month; a second account of a provider can be connected; disconne
 the others working. Plus auth, budgets, reconnect, calendars, months, validation and text limits.
 """
 
+import json
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -33,6 +35,7 @@ from tests.calendar_rig import (
     NOW,
     OWNER,
     FakeMsal,
+    Files,
     Gated,
     Scripted,
     add_connection,
@@ -129,23 +132,19 @@ def no_encryption(_location: str) -> Any:
     raise RuntimeError("no encryption on this host")
 
 
-@pytest.fixture
-async def h() -> AsyncIterator[Harness]:
+@asynccontextmanager
+async def harness(
+    settings: Settings,
+    persistence: Callable[[str], Any] = no_encryption,
+) -> AsyncGenerator[Harness]:
     rig = gated()
     msal, google = FakeMsal(), GoogleServer()
-    settings = Settings(
-        _env_file=None,  # type: ignore[call-arg]
-        outlook_client_id=CLIENT_ID,
-        outlook_redirect_uri=f"http://127.0.0.1:{free_port()}{OUTLOOK_CALLBACK_PATH}",
-        google_calendar_client_id="desktop-client",
-        google_calendar_client_secret=SecretStr("desktop-secret"),
-    )
     runtime = CalendarRuntime(
         settings=settings,
         store=rig.store,
         clock=lambda: NOW,
         factories=CalendarFactories(
-            persistence=no_encryption,
+            persistence=persistence,
             msal=lambda _client_id, _authority, _cache: msal,
             http=lambda: httpx.AsyncClient(transport=httpx.MockTransport(google)),
             google_port=free_port(),
@@ -174,9 +173,24 @@ async def h() -> AsyncIterator[Harness]:
         base_url="http://test",
         headers={"Authorization": f"Bearer {TOKEN}"},
     )
-    async with client:
-        yield Harness(client, rig, runtime, msal, google)
-    await stop()
+    try:
+        async with client:
+            yield Harness(client, rig, runtime, msal, google)
+    finally:
+        await stop()
+
+
+@pytest.fixture
+async def h() -> AsyncIterator[Harness]:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        outlook_client_id=CLIENT_ID,
+        outlook_redirect_uri=f"http://127.0.0.1:{free_port()}{OUTLOOK_CALLBACK_PATH}",
+        google_calendar_client_id="desktop-client",
+        google_calendar_client_secret=SecretStr("desktop-secret"),
+    )
+    async with harness(settings) as built:
+        yield built
 
 
 # --- the acceptance checks ------------------------------------------------------------------------
@@ -509,3 +523,235 @@ async def test_the_event_cap_is_per_account_so_a_busy_one_cannot_crowd_out_anoth
     truncated = {c["connection_id"]: c["truncated"] for c in body["connections"]}
     assert truncated == {str(busy.id): True, str(quiet.id): False}
     assert body["truncated"] is True
+
+
+# --- sign-in app credentials pasted into Integrations (ADR 0008) -----------------------------
+
+GUID = "0f1e2d3c-4b5a-4968-8776-655443322110"
+GOOGLE_ID = "1234567890-abcdefghijklmnop.apps.googleusercontent.com"
+GOOGLE_SECRET = "GOCSPX-abcdefgh_ijkl-mnop"  # pragma: allowlist secret
+SECRETS = (GUID, GOOGLE_ID, GOOGLE_SECRET)
+
+
+def bare_settings(directory: Any) -> Settings:
+    """Nothing in `.env`: both providers start unconfigured. Tokens go to a throwaway folder."""
+    return Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        outlook_redirect_uri=f"http://127.0.0.1:{free_port()}{OUTLOOK_CALLBACK_PATH}",
+        outlook_token_cache_dir=str(directory),
+    )
+
+
+@pytest.fixture
+async def bare(tmp_path: Any) -> AsyncIterator[Harness]:
+    async with harness(bare_settings(tmp_path), Files()) as built:
+        yield built
+
+
+async def providers_of(h: Harness) -> dict[str, Any]:
+    body: Any = (await h.client.get("/calendar/providers")).json()
+    assert isinstance(body, dict)
+    return body  # type: ignore[no-any-return]
+
+
+async def save(h: Harness, provider: str, **body: Any) -> httpx.Response:
+    return await h.client.put(f"/calendar/providers/{provider}/credentials", json=body)
+
+
+async def test_an_unconfigured_provider_says_what_to_register_and_where(bare: Harness) -> None:
+    body = await providers_of(bare)
+
+    assert body["outlook"]["configured"] is False
+    assert body["outlook"]["source"] is None
+    assert body["outlook"]["redirect_uri"].endswith(OUTLOOK_CALLBACK_PATH)
+    assert body["google"]["configured"] is False
+    assert body["google"]["source"] is None
+
+
+async def test_saving_an_entra_id_turns_outlook_on_without_a_restart(bare: Harness) -> None:
+    saved = await save(bare, "outlook", client_id=GUID)
+
+    assert saved.status_code == 200, saved.text
+    view = saved.json()
+    assert (view["configured"], view["source"], view["sign_in_available"]) == (True, "saved", True)
+    assert view["credentials"] == "encrypted"
+    started = await bare.client.post("/calendar/connections/outlook", json={"label": "Work"})
+    assert started.status_code == 200
+    assert signed_url(started).startswith("https://login.microsoftonline.com/")
+
+
+async def test_saving_a_google_pair_turns_google_on_without_a_restart(bare: Harness) -> None:
+    saved = await save(bare, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET)
+
+    assert saved.status_code == 200, saved.text
+    view = saved.json()
+    assert (view["configured"], view["source"], view["sign_in_available"]) == (True, "saved", True)
+    started = await bare.client.post("/calendar/connections/google", json={"label": "Gmail"})
+    assert started.status_code == 200
+    assert signed_url(started).startswith("https://accounts.google.com/")
+
+
+async def test_a_saved_provider_signs_an_account_in_and_shows_its_events(bare: Harness) -> None:
+    await save(bare, "outlook", client_id=GUID)
+
+    work = await bare.connect_outlook("uid-work", "me@contoso.com")
+    bare.serve(work, timed("standup", NOV_3))
+
+    body = (await bare.month()).json()
+    assert [e["connection_id"] for e in body["events"]] == [str(work)]
+
+
+@pytest.mark.parametrize(
+    ("provider", "body"),
+    [
+        ("outlook", {"client_id": "not-a-guid"}),
+        ("outlook", {"client_id": GUID, "extra": "field"}),
+        ("outlook", {"client_id": 7}),
+        ("outlook", {}),
+        ("outlook", {"client_id": f"{GUID}/../x"}),
+        ("google", {"client_id": GOOGLE_ID}),
+        ("google", {"client_id": "desktop-client", "client_secret": GOOGLE_SECRET}),
+        ("google", {"client_id": GOOGLE_ID, "client_secret": "has a space inside"}),
+        ("google", {"client_id": GOOGLE_ID, "client_secret": GOOGLE_SECRET, "extra": 1}),
+    ],
+)
+async def test_bad_credentials_are_refused_with_a_code_and_save_nothing(
+    bare: Harness, provider: str, body: dict[str, Any]
+) -> None:
+    response = await save(bare, provider, **body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_credentials"}
+    assert (await providers_of(bare))[provider]["configured"] is False
+
+
+@pytest.mark.parametrize("raw", [b"not json", b"[]", b'"text"', b"x" * 5000, b""])
+async def test_a_body_that_is_not_a_small_json_object_is_refused(bare: Harness, raw: bytes) -> None:
+    response = await bare.client.put(
+        "/calendar/providers/google/credentials",
+        content=raw,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_credentials"}
+
+
+async def test_no_response_ever_echoes_a_submitted_value(bare: Harness) -> None:
+    responses = [
+        await save(
+            bare, "google", client_id=GOOGLE_ID, client_secret="bad secret " + GOOGLE_SECRET
+        ),
+        await save(bare, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET),
+        await save(bare, "outlook", client_id=GUID),
+        await bare.client.get("/calendar/providers"),
+        await save(bare, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET),  # again: 409
+        await bare.client.delete("/calendar/providers/google/credentials"),
+    ]
+
+    for response in responses:
+        for value in SECRETS:
+            assert value not in response.text
+    assert [r.status_code for r in responses] == [422, 200, 200, 200, 409, 200]
+
+
+async def test_saving_logs_nothing_that_contains_a_value(bare: Harness) -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        await save(bare, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET)
+        await save(bare, "outlook", client_id=GUID)
+        await save(bare, "outlook", client_id="nope")
+
+    assert SECRETS[0] not in json.dumps(logs, default=str)
+    assert SECRETS[1] not in json.dumps(logs, default=str)
+    assert SECRETS[2] not in json.dumps(logs, default=str)
+
+
+async def test_ids_from_env_cannot_be_replaced_or_removed_from_the_page(h: Harness) -> None:
+    replace = await save(h, "outlook", client_id=GUID)
+    remove = await h.client.delete("/calendar/providers/outlook/credentials")
+    replace_google = await save(h, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET)
+
+    assert (replace.status_code, replace.json()) == (409, {"detail": "configured_in_env"})
+    assert (remove.status_code, remove.json()) == (409, {"detail": "configured_in_env"})
+    assert (replace_google.status_code, replace_google.json()) == (
+        409,
+        {"detail": "configured_in_env"},
+    )
+    assert (await providers_of(h))["outlook"]["source"] == "env"
+
+
+async def test_saved_ids_are_replaced_by_removing_them_first(bare: Harness) -> None:
+    await save(bare, "outlook", client_id=GUID)
+
+    again = await save(bare, "outlook", client_id="11111111-2222-4333-8444-555555555555")
+
+    assert (again.status_code, again.json()) == (409, {"detail": "already_configured"})
+
+
+async def test_removing_saved_ids_turns_the_provider_off_and_frees_its_port(bare: Harness) -> None:
+    await save(bare, "outlook", client_id=GUID)
+    port = bare.runtime.settings.outlook_callback_port
+    assert port is not None
+
+    removed = await bare.client.delete("/calendar/providers/outlook/credentials")
+
+    assert removed.status_code == 200
+    assert (removed.json()["configured"], removed.json()["source"]) == (False, None)
+    with socket.socket() as sock:  # the callback listener is gone
+        sock.bind(("127.0.0.1", port))
+    started = await bare.client.post("/calendar/connections/outlook", json={"label": "Work"})
+    assert started.status_code != 200
+    assert (await bare.client.delete("/calendar/providers/outlook/credentials")).status_code == 200
+
+
+async def test_ids_cannot_be_removed_while_an_account_uses_them(bare: Harness) -> None:
+    await save(bare, "outlook", client_id=GUID)
+    await bare.connect_outlook("uid-work", "me@contoso.com")
+
+    removed = await bare.client.delete("/calendar/providers/outlook/credentials")
+
+    assert (removed.status_code, removed.json()) == (409, {"detail": "accounts_connected"})
+    assert (await providers_of(bare))["outlook"]["configured"] is True
+
+
+async def test_saved_ids_survive_a_restart_when_the_platform_encrypts(tmp_path: Any) -> None:
+    files = Files()
+    async with harness(bare_settings(tmp_path), files) as first:
+        saved = await save(first, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET)
+        assert saved.json()["credentials"] == "encrypted"
+        await save(first, "outlook", client_id=GUID)
+
+    async with harness(bare_settings(tmp_path), files) as second:
+        body = await providers_of(second)
+
+    assert (body["google"]["configured"], body["google"]["source"]) == (True, "saved")
+    assert (body["outlook"]["configured"], body["outlook"]["source"]) == (True, "saved")
+    assert body["google"]["sign_in_available"] is True
+
+
+async def test_without_encryption_saved_ids_are_forgotten_on_restart(tmp_path: Any) -> None:
+    async with harness(bare_settings(tmp_path)) as first:  # no_encryption
+        saved = await save(first, "outlook", client_id=GUID)
+        assert saved.json()["credentials"] == "memory_only"  # this host cannot encrypt: say so
+    async with harness(bare_settings(tmp_path)) as second:
+        body = await providers_of(second)
+
+    assert body["outlook"]["configured"] is False
+
+
+async def test_an_id_is_refused_when_env_settings_would_keep_sign_in_off(tmp_path: Any) -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        outlook_authority="https://evil.example/common",
+        outlook_token_cache_dir=str(tmp_path),
+    )
+    async with harness(settings, Files()) as built:
+        response = await save(built, "outlook", client_id=GUID)
+
+        assert (response.status_code, response.json()) == (
+            409,
+            {"detail": "sign_in_settings_invalid"},
+        )
+        assert (await providers_of(built))["outlook"]["configured"] is False

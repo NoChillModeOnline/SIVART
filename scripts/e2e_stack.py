@@ -160,6 +160,10 @@ def main() -> int:
             "WEB_DIST": str(ROOT / "apps" / "web" / "dist"),
             # The throwaway stack may create labelled demo calendar accounts (off everywhere else).
             "DEMO_CALENDAR_ENABLED": "true",
+            # Sign-in app ids saved from Integrations go to this folder and callback port, never to
+            # the owner's real per-user token store or to the port a real API listens on.
+            "OUTLOOK_TOKEN_CACHE_DIR": str(base / "tokens"),
+            "OUTLOOK_REDIRECT_URI": f"http://127.0.0.1:{_free_port()}/integrations/outlook/callback",
         }
         migrate_env = {**env, "PYTHONPATH": str(ROOT), "MIGRATION_DATABASE_URL": owner_db_url}
         subprocess.run(

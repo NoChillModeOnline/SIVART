@@ -1,5 +1,15 @@
 import type { CalendarConnection, CalendarProvider, ConnectionStatus, SignInAttempt } from "./types";
 
+/**
+ * The setup pages the guide links to: Microsoft's and Google's own consoles. Fixed here, never taken
+ * from the API or from any text, and opened only from the setup guide (ADR 0008).
+ */
+export const SETUP_LINKS = {
+  entra: "https://entra.microsoft.com/",
+  googleCalendarApi: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+  googleCredentials: "https://console.cloud.google.com/apis/credentials",
+} as const;
+
 /** Microsoft's sign-in host: one of the two addresses this app ever opens in a new tab. */
 export const MICROSOFT_SIGN_IN_PREFIX = "https://login.microsoftonline.com/";
 

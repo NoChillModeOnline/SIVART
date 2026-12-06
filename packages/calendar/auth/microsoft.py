@@ -405,18 +405,21 @@ class MicrosoftSetup:
     steps: tuple[str, ...]
 
 
-def microsoft_setup(settings: Settings) -> MicrosoftSetup:
-    """Plain setup steps until Microsoft sign-in is configured; never sample data."""
+def microsoft_setup(settings: Settings, saved_client_id: str | None = None) -> MicrosoftSetup:
+    """Plain setup steps until Microsoft sign-in is configured; never sample data. An application
+    id the owner saved in Integrations counts as much as one in `.env`."""
     steps: list[str] = []
-    if settings.outlook_client_id_checked is None:
+    if settings.outlook_client_id_checked is None and saved_client_id is None:
         steps.append(
             "In the Microsoft Entra admin center register an app for accounts in any "
             "organizational directory and personal Microsoft accounts, platform 'Mobile and "
             f"desktop applications', redirect URI http://127.0.0.1:8765{OUTLOOK_CALLBACK_PATH}, "
             "and the delegated permission Calendars.ReadBasic (see docs/calendar-setup.md)."
         )
-        steps.append("Copy the Application (client) ID into .env as OUTLOOK_CLIENT_ID.")
-        steps.append("Restart SIVART, then connect an Outlook account.")
+        steps.append(
+            "Paste the Application (client) ID into Integrations, or put it in .env as "
+            "OUTLOOK_CLIENT_ID and restart SIVART."
+        )
     if settings.outlook_redirect_uri_checked is None:
         steps.append(
             f"OUTLOOK_REDIRECT_URI must be http://127.0.0.1:<port>{OUTLOOK_CALLBACK_PATH}."

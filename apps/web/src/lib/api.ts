@@ -8,6 +8,7 @@ import type {
   CalendarProviders,
   CalendarSources,
   Health,
+  ProviderInfo,
   ProviderStatus,
   Run,
   RunDetail,
@@ -92,6 +93,17 @@ export const api = {
     json<WorkOrderDetail>(`/workorders/${id}/reconcile`, { method: "POST" }),
   calendarProviders: () => json<CalendarProviders>("/calendar/providers"),
   calendarConnections: () => json<CalendarConnections>("/calendar/connections"),
+  /** Saves a sign-in app's id (and, for Google, secret). Nothing in the answer repeats them. */
+  saveCalendarCredentials: (
+    provider: "outlook" | "google",
+    credentials: { client_id: string; client_secret?: string },
+  ) =>
+    json<ProviderInfo>(`/calendar/providers/${provider}/credentials`, {
+      method: "PUT",
+      body: JSON.stringify(credentials),
+    }),
+  removeCalendarCredentials: (provider: "outlook" | "google") =>
+    json<ProviderInfo>(`/calendar/providers/${provider}/credentials`, { method: "DELETE" }),
   /** Starts a sign-in; the answer carries the provider's address to open in a browser. */
   connectCalendar: (
     provider: "outlook" | "google",

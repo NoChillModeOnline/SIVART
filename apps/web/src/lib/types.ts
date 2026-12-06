@@ -210,6 +210,12 @@ export interface ProviderInfo {
   listener: string;
   tokens: "encrypted" | "encryption_unavailable" | "memory_only" | null;
   steps: string[];
+  /** Where the sign-in app's id comes from; the id itself is never sent. */
+  source: "env" | "saved" | null;
+  /** How ids saved from the page are kept (only when `source` is "saved"). */
+  credentials: "encrypted" | "encryption_unavailable" | "memory_only" | null;
+  /** The return address to register with the provider (Outlook only needs this). */
+  redirect_uri: string | null;
 }
 
 export interface SignInAttempt {

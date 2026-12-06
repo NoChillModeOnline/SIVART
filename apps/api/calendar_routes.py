@@ -9,18 +9,19 @@ callers of `reveal()`, and only in the owner-only GETs for a month and a connect
 Organizer and attendees are never returned. Failures are reason codes, never messages.
 """
 
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from apps.api.auth import Budget, OwnerAccess
-from apps.api.calendar_runtime import CalendarRuntime, ProviderState
+from apps.api.calendar_runtime import CalendarRuntime, CredentialError, ProviderState
 from apps.api.responses import respond
 from packages.calendar.auth.signins import SignInAttempt, SignInRequest, SignInStart
 from packages.calendar.models import (
@@ -45,6 +46,7 @@ MAX_TEXT = 500  # characters of a title, location or calendar name shown
 MAX_KEY_LENGTH = 64
 DEMO_NAMESPACE = UUID("3b1f6c0a-8d2e-4f1b-9c57-2a6e0d9b4c11")
 NO_STORE = {"Cache-Control": "no-store"}
+MAX_CREDENTIAL_BODY = 2048  # bytes; a client id and secret are far smaller
 
 
 def _key(value: str) -> str:
@@ -101,6 +103,9 @@ class ProviderView(BaseModel):
     listener: str
     tokens: Literal["encrypted", "encryption_unavailable", "memory_only"] | None
     steps: list[str]
+    source: Literal["env", "saved"] | None  # where the sign-in app's id comes from; never its value
+    credentials: Literal["encrypted", "encryption_unavailable", "memory_only"] | None
+    redirect_uri: str | None
 
 
 class AttemptView(BaseModel):
@@ -251,6 +256,9 @@ def _provider_view(state: ProviderState) -> ProviderView:
         listener=state.listener.reason,
         tokens=None if state.tokens is None else state.tokens.reason,
         steps=list(state.steps),
+        source=state.source,
+        credentials=None if state.credentials is None else state.credentials.reason,
+        redirect_uri=state.redirect_uri,
     )
 
 
@@ -421,6 +429,44 @@ def build_calendar_router(
             demo_enabled=demo_enabled,
             attempts=[_attempt_view(a) for a in runtime.attempts.recent()],
         )
+
+    async def credentials_body(request: Request) -> dict[str, object]:
+        """The pasted ids as a small JSON object. Parsed by hand: FastAPI's own 422 would echo the
+        submitted values back, and a secret must never leave in a response."""
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_CREDENTIAL_BODY:
+            raise HTTPException(422, "invalid_credentials")
+        raw = await request.body()
+        if not raw or len(raw) > MAX_CREDENTIAL_BODY:
+            raise HTTPException(422, "invalid_credentials")
+        try:
+            parsed: object = json.loads(raw)
+        except ValueError:
+            raise HTTPException(422, "invalid_credentials") from None
+        if not isinstance(parsed, dict):
+            raise HTTPException(422, "invalid_credentials")
+        return {str(k): v for k, v in parsed.items()}  # type: ignore[misc]
+
+    @run.put("/providers/{provider}/credentials", response_model=ProviderView)
+    async def save_credentials(
+        provider: Literal["outlook", "google"], request: Request
+    ) -> ProviderView:
+        """Save a sign-in app's id (and, for Google, secret) and turn the provider on now. The
+        values are checked, kept encrypted where the platform allows, and never returned."""
+        values = await credentials_body(request)
+        try:
+            await runtime.save_credentials(provider, values)
+        except CredentialError as exc:
+            raise HTTPException(exc.status, exc.code) from None
+        return _provider_view(runtime.state(provider))
+
+    @run.delete("/providers/{provider}/credentials", response_model=ProviderView)
+    async def remove_credentials(provider: Literal["outlook", "google"]) -> ProviderView:
+        try:
+            await runtime.remove_credentials(provider)
+        except CredentialError as exc:
+            raise HTTPException(exc.status, exc.code) from None
+        return _provider_view(runtime.state(provider))
 
     @run.get("/connections", response_model=ConnectionsResponse)
     async def list_connections() -> ConnectionsResponse:

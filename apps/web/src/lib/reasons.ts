@@ -65,6 +65,14 @@ const REASONS: Record<string, string> = {
     "Outlook sign-in is not set up. Follow the setup steps, then restart SIVART.",
   google_not_configured:
     "Google sign-in is not set up. Follow the setup steps, then restart SIVART.",
+  invalid_credentials:
+    "That does not look right. Copy the whole value from the provider's page, with nothing else. Nothing was saved.",
+  configured_in_env: "These are set in .env, so they cannot be changed here.",
+  already_configured: "Sign-in is already set up. Remove the saved ones first to replace them.",
+  accounts_connected: "Disconnect the accounts that use these first. Nothing was removed.",
+  sign_in_settings_invalid:
+    "OUTLOOK_AUTHORITY or OUTLOOK_REDIRECT_URI in .env is not valid, so sign-in cannot start. Fix it there first.",
+  save_failed: "They could not be saved on this computer. Nothing was changed.",
   sign_in_unavailable: "Sign-in is not available right now (the return address could not be opened).",
   sign_in_start_failed: "Sign-in could not be started. Nothing was changed.",
   sign_out_failed: "The sign-in could not be removed, so the account was not disconnected. Try again.",

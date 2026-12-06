@@ -10,8 +10,11 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
+
+from msal_extensions.persistence import BasePersistence  # pyright: ignore[reportMissingTypeStubs]
 
 from packages.calendar.auth.microsoft import MicrosoftSignIn, MsalTokenSource
 from packages.calendar.auth.signins import PendingSignIns, SignInAttempts, SignInRequest
@@ -334,3 +337,40 @@ async def fetch(
         month=month,
         idempotency_key=key or uuid4().hex,
     )
+
+
+class MemoryPersistence(BasePersistence):  # pyright: ignore[reportUntypedBaseClass]
+    """A stand-in for the platform's encrypted file: it holds what was saved, in memory."""
+
+    def __init__(self, location: str | None = None) -> None:
+        self.content: str | None = None
+        self._location = location
+
+    def save(self, content: str) -> None:
+        self.content = content
+        if self._location is not None:  # like the real store, saving leaves a file behind
+            Path(self._location).write_text("stand-in", encoding="utf-8")
+
+    def load(self) -> str:
+        if self.content is None:
+            raise FileNotFoundError
+        return self.content
+
+    def time_last_modified(self) -> float:
+        return 0.0
+
+    def touch(self) -> None:
+        return None
+
+    def get_location(self) -> str:
+        return "memory"
+
+
+class Files:
+    """One in-memory file per location: a second runtime (a restart) finds what the first saved."""
+
+    def __init__(self) -> None:
+        self.by_location: dict[str, MemoryPersistence] = {}
+
+    def __call__(self, location: str) -> BasePersistence:
+        return self.by_location.setdefault(location, MemoryPersistence(location))
