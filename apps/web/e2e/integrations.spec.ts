@@ -22,7 +22,8 @@ test.describe("integrations", () => {
     const google = page.getByLabel("Connect Google account", { exact: true });
     await expect(outlook.getByRole("button", { name: "Save and continue" })).toBeVisible();
     await expect(google.getByRole("button", { name: "Save and continue" })).toBeVisible();
-    await expect(outlook.getByRole("link", { name: "Open Microsoft Entra" })).toHaveAttribute("rel", /noopener/);
+    await expect(outlook.getByText("https://entra.microsoft.com/")).toBeVisible();
+    await expect(outlook.getByRole("link")).toHaveCount(0); // the guide names the console; it links to nothing
     await expect(page.getByRole("button", { name: "Connect Outlook account" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Connect Google account" })).toHaveCount(0);
     // The .env route is still there, behind a disclosure.

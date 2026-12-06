@@ -7,7 +7,7 @@ import { Input, Select } from "../components/ui/input";
 import { ApiError, api } from "../lib/api";
 import {
   FAST_POLL_MS,
-  SETUP_LINKS,
+  SETUP_ADDRESSES,
   SLOW_POLL_MS,
   STATUS_TEXT,
   attemptText,
@@ -266,10 +266,6 @@ function CopyValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ExternalLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return <a className="underline" href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-}
-
 /**
  * Not set up yet: what to do at the provider (once), then paste what it gives back. The pasted
  * values go to the API and nowhere else; they are never shown again and never kept in the page
@@ -307,26 +303,26 @@ function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info
       {google ? (
         <ol className="list-decimal space-y-1 pl-5">
           <li>
-            <ExternalLink href={SETUP_LINKS.googleCalendarApi}>Open the Google Calendar API page</ExternalLink> and
-            click Enable.
+            In your browser, open the Google Calendar API page and click Enable:{" "}
+            <CopyValue label="Google Calendar API address" value={SETUP_ADDRESSES.googleCalendarApi} />
           </li>
           <li>
-            <ExternalLink href={SETUP_LINKS.googleCredentials}>Open Google Cloud Credentials</ExternalLink>, choose
-            Create credentials, then OAuth client ID, then Desktop app. If asked, set the audience to External and add
-            your own Google address as a test user.
+            Then open Google Cloud Credentials, choose Create credentials, then OAuth client ID, then Desktop app. If
+            asked, set the audience to External and add your own Google address as a test user:{" "}
+            <CopyValue label="Google Cloud Credentials address" value={SETUP_ADDRESSES.googleCredentials} />
           </li>
           <li>Copy the Client ID and the Client secret it shows, and paste them below.</li>
         </ol>
       ) : (
         <ol className="list-decimal space-y-1 pl-5">
           <li>
-            <ExternalLink href={SETUP_LINKS.entra}>Open Microsoft Entra</ExternalLink>, then App registrations, then
-            New registration.
+            In your browser, open Microsoft Entra, then App registrations, then New registration:{" "}
+            <CopyValue label="Microsoft Entra address" value={SETUP_ADDRESSES.entra} />
           </li>
           <li>
             Supported account types: accounts in any organizational directory and personal Microsoft accounts. Platform:
             Mobile and desktop applications, with this redirect address:{" "}
-            {info.redirect_uri !== null && <CopyValue label="redirect address" value={info.redirect_uri} />}
+            {info.redirect_uri &&<CopyValue label="redirect address" value={info.redirect_uri} />}
           </li>
           <li>
             Open API permissions, add Microsoft Graph, Delegated, <code className="text-xs">Calendars.ReadBasic</code>.
