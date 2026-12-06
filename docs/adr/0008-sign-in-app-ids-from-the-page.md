@@ -46,8 +46,11 @@ scripted for Google; only the copying, the file edit and the restart can.
   pass through `ActionGate`.
 - The Google client secret is not confidential for a Desktop client, but it is still treated as a
   secret here.
-- The page cannot set `OUTLOOK_AUTHORITY`. An app registered for one tenant needs that setting in
-  `.env` (the default `common` endpoint refuses it).
+- An app registered for one tenant needs its Directory (tenant) id: the Outlook form takes it as an
+  optional second value, checked (a GUID or `common`/`organizations`/`consumers`, never a free
+  address), kept beside the app id and read back through the same check. It only picks the one path
+  segment of `https://login.microsoftonline.com/`; `OUTLOOK_AUTHORITY` in `.env` still wins when it
+  is not the default.
 - Anything that can reach the owner API with the owner's token can replace unconfigured ids and so
   point sign-in at an app it controls. It could already do that by connecting any account; the
   sign-in still happens on Microsoft's or Google's own page, and tokens come back only to

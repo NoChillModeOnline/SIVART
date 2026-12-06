@@ -14,6 +14,7 @@ from packages.calendar.auth.clients import (
     checked_google_id,
     checked_google_secret,
     checked_outlook_id,
+    checked_tenant,
 )
 from packages.calendar.auth.tokens import RefreshTokenVault
 from tests.calendar_rig import MemoryPersistence
@@ -139,3 +140,60 @@ def test_without_encryption_the_store_is_memory_only_and_says_so() -> None:
     assert saved.status.persisted is False
     assert saved.status.reason == "memory_only"
     assert SavedClients(RefreshTokenVault(None)).google() is None  # a restart forgets it
+
+
+TENANT = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (TENANT, TENANT),
+        (f"  {TENANT.upper()} ", TENANT),
+        ("common", "common"),
+        ("Organizations", "organizations"),
+        ("consumers", "consumers"),
+    ],
+)
+def test_a_tenant_is_a_directory_id_or_a_named_audience_lowercased(
+    value: str, expected: str
+) -> None:
+    assert checked_tenant(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        " ",
+        "contoso.onmicrosoft.com",
+        f"{TENANT}/x",
+        f"{TENANT}?x=1",
+        "../common",
+        "a b",
+        5,
+        None,
+    ],
+)
+def test_anything_else_is_not_a_tenant(value: Any) -> None:
+    assert checked_tenant(value) is None
+
+
+def test_a_saved_tenant_comes_back_and_is_cleared_with_the_app_id() -> None:
+    saved = SavedClients(RefreshTokenVault(None))
+    assert saved.tenant() is None
+
+    saved.save_outlook(GUID, TENANT)
+    assert saved.tenant() == TENANT
+    saved.save_outlook(GUID, None)  # saving without one forgets an earlier one
+    assert saved.tenant() is None
+    saved.save_outlook(GUID, "organizations")
+    saved.clear("outlook")
+    assert (saved.outlook(), saved.tenant()) == (None, None)
+
+
+def test_a_tenant_read_back_is_checked_again() -> None:
+    vault = RefreshTokenVault(None)
+    vault.put("outlook.tenant", "https://evil.example/x")
+
+    assert SavedClients(vault).tenant() is None

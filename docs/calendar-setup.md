@@ -55,8 +55,8 @@ last loaded events. The other connections are fetched and shown as usual.
 1. Open the [Microsoft Entra admin center](https://entra.microsoft.com) and go to **App
    registrations → New registration**.
 2. Under **Supported account types**, choose **Accounts in any organizational directory and
-   personal Microsoft accounts**. Choose a narrower type only to restrict it, and then set
-   `OUTLOOK_AUTHORITY` to match.
+   personal Microsoft accounts**. For one organization only, paste its **Directory (tenant) ID**
+   too (under "App registered for one organization only?" on the page), or set `OUTLOOK_AUTHORITY`.
 3. Under **Redirect URI**, choose the platform **Public client/native (mobile & desktop)** and
    enter `http://127.0.0.1:8765/integrations/outlook/callback`. Use `127.0.0.1`, not `localhost`.
 4. Under **API permissions**, add **Microsoft Graph → Delegated → `Calendars.ReadBasic`**. Some
@@ -129,8 +129,8 @@ once, with no restart.
   cannot encrypt: then enter them again after a restart.
 - `.env` always wins. A provider set up there shows "Set in .env" and cannot be changed from the
   page. Saved ids can be removed (**Remove**) once no account uses them.
-- The page cannot set `OUTLOOK_AUTHORITY`. If the Entra app is registered for one tenant only, put
-  that setting in `.env`.
+- A single-tenant Entra app needs its Directory (tenant) ID in the page's optional field (or
+  `OUTLOOK_AUTHORITY` in `.env`, which wins).
 - Design and limits: [ADR 0008](adr/0008-sign-in-app-ids-from-the-page.md), threat T26.
 
 ## Using it

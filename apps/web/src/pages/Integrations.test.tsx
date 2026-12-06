@@ -126,7 +126,8 @@ describe("connected accounts", () => {
 });
 
 const GUID = "0f1e2d3c-4b5a-4968-8776-655443322110";
-const G_ID = "1234567890-abcdefghijklmnop.apps.googleusercontent.com";
+const TENANT = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const G_ID ="1234567890-abcdefghijklmnop.apps.googleusercontent.com";
 const G_SECRET = "GOCSPX-abcdefgh_ijkl-mnop"; // pragma: allowlist secret
 
 describe("setup guide", () => {
@@ -188,6 +189,19 @@ describe("setup guide", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith("outlook", { client_id: GUID }));
     expect(await within(card).findByRole("button", { name: "Connect Outlook account" })).toBeVisible();
     expect(within(card).getByText(/Sign-in app saved on this computer \(encrypted\)/)).toBeVisible();
+  });
+
+  it("sends a directory (tenant) id too when the app is single-tenant, and only then", async () => {
+    serve([], providers({ outlook: unset(), google: unset() }));
+    const save = vi.spyOn(api, "saveCalendarCredentials").mockResolvedValue(unset());
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(screen.getByLabelText("Connect Google account")).queryByLabelText(/tenant/i)).toBeNull();
+    fireEvent.change(within(card).getByLabelText("Application (client) ID"), { target: { value: GUID } });
+    fireEvent.change(within(card).getByLabelText(/Directory \(tenant\) ID/), { target: { value: ` ${TENANT} ` } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save and continue" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("outlook", { client_id: GUID, tenant: TENANT }));
+    await waitFor(() => expect(within(card).getByLabelText(/Directory \(tenant\) ID/)).toHaveValue(""));
   });
 
   it("saves a Google id and secret, keeps the secret hidden, and forgets both after saving", async () => {
