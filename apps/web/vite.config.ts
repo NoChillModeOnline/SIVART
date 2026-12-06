@@ -11,6 +11,8 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    // Fail if 5173 is taken instead of quietly moving to another port: the owner expects one address.
+    strictPort: true,
     proxy: Object.fromEntries(API_PATHS.map((path) => [path, API])),
   },
   build: { outDir: "dist", sourcemap: false },
