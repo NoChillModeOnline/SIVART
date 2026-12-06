@@ -143,6 +143,15 @@ describe("setup guide", () => {
     expect(await within(card).findByText("Copied")).toBeVisible();
   });
 
+  it("shows no empty redirect address when an older API does not send one", async () => {
+    const old = unset();
+    delete (old as { redirect_uri?: unknown }).redirect_uri;
+    serve([], providers({ outlook: old }));
+    show();
+    const card = await screen.findByLabelText("Connect Outlook account");
+    expect(within(card).queryByRole("button", { name: "Copy redirect address" })).toBeNull();
+  });
+
   it("names the provider consoles as text to copy and links to none of them", async () => {
     serve([], providers({ outlook: unset(), google: unset() }));
     const copy = vi.fn().mockResolvedValue(undefined);

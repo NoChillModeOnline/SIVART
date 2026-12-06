@@ -322,7 +322,7 @@ function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info
           <li>
             Supported account types: accounts in any organizational directory and personal Microsoft accounts. Platform:
             Mobile and desktop applications, with this redirect address:{" "}
-            {info.redirect_uri !== null && <CopyValue label="redirect address" value={info.redirect_uri} />}
+            {info.redirect_uri &&<CopyValue label="redirect address" value={info.redirect_uri} />}
           </li>
           <li>
             Open API permissions, add Microsoft Graph, Delegated, <code className="text-xs">Calendars.ReadBasic</code>.
