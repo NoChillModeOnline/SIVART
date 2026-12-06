@@ -1,16 +1,11 @@
-/** The SIVART mark: a ring split into the four stage colours around a bright core, plus the wordmark. */
-export function Logo({ size = 26 }: { size?: number }) {
+/** The SIVART wordmark, the same as the web app's: a breathing live dot and the name in the display face. */
+export function Logo() {
   return (
-    <div className="flex items-center gap-2.5" aria-label="SIVART OS">
-      <span className="brand-spin relative inline-block shrink-0" style={{ width: size, height: size }} aria-hidden>
-        <span className="brand-turn absolute inset-0">
-          <span className="brand-ring absolute inset-0 rounded-full" />
-          <span className="absolute inset-[34%] rounded-full bg-[var(--c-text)] opacity-90" />
-        </span>
-      </span>
+    <div className="flex shrink-0 items-center gap-2 whitespace-nowrap" aria-label="SIVART OS">
+      <span aria-hidden className="live-dot text-accent" />
       <span className="leading-none">
-        <span className="block text-[15px] font-semibold tracking-[0.2em]">SIVART</span>
-        <span className="mt-0.5 block font-mono text-xs uppercase tracking-[0.32em] text-zinc-400">agent os</span>
+        <span className="block font-display text-base font-semibold tracking-[0.2em]">SIVART</span>
+        <span className="mt-0.5 block font-mono text-xs uppercase tracking-[0.32em] text-muted">agent os</span>
       </span>
     </div>
   );

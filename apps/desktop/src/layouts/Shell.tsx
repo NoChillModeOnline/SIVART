@@ -8,7 +8,6 @@ import { useParallax } from "../lib/useParallax";
 import { usePerformance } from "../lib/usePerformance";
 import { Backdrop } from "../components/ui/Backdrop";
 import { PerformanceDialog } from "../components/PerformanceDialog";
-import { Starfield } from "../components/ui/Starfield";
 import { ConnectDialog } from "../components/ConnectDialog";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { RunDialog } from "../components/RunDialog";
@@ -95,7 +94,6 @@ export function Shell() {
   return (
     <div className="flex h-full flex-col gap-2 p-2">
       <Backdrop />
-      <Starfield />
       <PerformanceDialog />
       <TopBar />
       <ConnectionBanner />

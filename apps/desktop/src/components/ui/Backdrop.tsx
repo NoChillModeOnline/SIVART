@@ -2,9 +2,8 @@ import { useEffect, useRef } from "react";
 import { subscribeParallax } from "../../lib/useParallax";
 
 /**
- * The grid texture and the perspective floor behind the panes. They are real elements (not pseudo-
- * elements) so the pointer offset can be set as a variable on this small subtree only. The floor's
- * drift is a transform animation, which the GPU composites without repainting.
+ * The fine grid behind the panes, the same grid as the web app's page background. It is a real element
+ * so the pointer offset can be set as a variable on this small subtree only.
  */
 export function Backdrop() {
   const ref = useRef<HTMLDivElement>(null);
@@ -19,9 +18,6 @@ export function Backdrop() {
     [],
   );
   return (
-    <div ref={ref} aria-hidden className="backdrop">
-      <div className="backdrop-grid" />
-      <div className="backdrop-floor" />
-    </div>
+    <div ref={ref} aria-hidden className="backdrop" />
   );
 }

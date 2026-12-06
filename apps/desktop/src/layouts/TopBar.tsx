@@ -118,7 +118,7 @@ export function TopBar() {
 
   return (
     <header
-      className="surface flex h-14 items-center gap-5 rounded-lg px-4"
+      className="surface flex h-14 items-center gap-3 rounded-lg px-3"
       role="banner"
       data-pane="Top bar"
       tabIndex={-1}
@@ -175,7 +175,7 @@ export function TopBar() {
       {/* Hidden in a narrow window so the buttons on the right keep their room. */}
       <Telemetry />
 
-      <div className="ml-auto flex items-center gap-2 min-[1351px]:ml-0">
+      <div className="ml-auto flex shrink-0 items-center gap-2 min-[1351px]:ml-0">
         {halted && (
           <Button variant="ghost" onClick={resume}>
             Halted. Resume UI
