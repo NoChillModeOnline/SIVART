@@ -82,6 +82,18 @@ def outlook_authority_url(value: str) -> str | None:
     return raw.rstrip("/") if ok else None
 
 
+OUTLOOK_DEFAULT_AUTHORITY = f"https://{_AUTHORITY_HOST}/common"
+
+
+def entra_tenant(value: object) -> str | None:
+    """A directory (tenant) id or `common`/`organizations`/`consumers`, trimmed and lowercased;
+    None for anything else. It becomes one path segment of Microsoft's sign-in address."""
+    if not isinstance(value, str):
+        return None
+    tenant = value.strip().lower()
+    return tenant if tenant in _AUTHORITY_TENANTS or _GUID.fullmatch(tenant) else None
+
+
 def outlook_redirect_url(value: str) -> str | None:
     """The redirect URI if it is loopback http with a port and exactly the callback path."""
     raw = value.strip(" ")

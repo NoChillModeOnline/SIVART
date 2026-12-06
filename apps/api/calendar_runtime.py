@@ -31,6 +31,7 @@ from packages.calendar.auth.clients import (
     checked_google_id,
     checked_google_secret,
     checked_outlook_id,
+    checked_tenant,
 )
 from packages.calendar.auth.google import GOOGLE_CALLBACK_PATH, GoogleSignIn
 from packages.calendar.auth.microsoft import (
@@ -62,7 +63,7 @@ from packages.calendar.providers.google import GoogleCalendarProvider
 from packages.calendar.providers.graph import GraphCalendarProvider
 from packages.calendar.providers.icloud import ICloudCalendarProvider
 from packages.calendar.store import CalendarStore
-from packages.core.settings import OUTLOOK_CALLBACK_PATH, Settings
+from packages.core.settings import OUTLOOK_CALLBACK_PATH, OUTLOOK_DEFAULT_AUTHORITY, Settings
 
 log = structlog.get_logger(__name__)
 
@@ -148,6 +149,7 @@ class CalendarRuntime:
     _vault: RefreshTokenVault | None = field(init=False, default=None)
     _clients_vault: RefreshTokenVault | None = field(init=False, default=None)
     _saved_outlook: str | None = field(init=False, default=None)
+    _saved_tenant: str | None = field(init=False, default=None)
     _saved_google: tuple[str, SecretStr] | None = field(init=False, default=None)
     _closers: dict[str, Closer] = field(init=False, default_factory=lambda: dict[str, Closer]())
     _config_lock: asyncio.Lock = field(init=False, default_factory=asyncio.Lock)
@@ -236,6 +238,16 @@ class CalendarRuntime:
         """`.env` wins; an id saved from Integrations is used only when `.env` has none."""
         return self.settings.outlook_client_id_checked or self._saved_outlook
 
+    def _outlook_authority(self) -> str | None:
+        """`.env` wins: a tenant saved from Integrations applies only while OUTLOOK_AUTHORITY is
+        left at its default."""
+        authority = self.settings.outlook_authority_checked
+        if authority is None or self._saved_tenant is None:
+            return authority
+        if authority != OUTLOOK_DEFAULT_AUTHORITY:
+            return authority
+        return f"{OUTLOOK_DEFAULT_AUTHORITY.rsplit('/', 1)[0]}/{self._saved_tenant}"
+
     def _google_credentials(self) -> tuple[str, SecretStr] | None:
         secret = self.settings.google_calendar_client_secret
         client_id = self.settings.google_calendar_client_id.strip()
@@ -258,6 +270,9 @@ class CalendarRuntime:
             else None
         )
         self._saved_outlook = None if self._env_outlook or saved is None else saved.outlook()
+        self._saved_tenant = (
+            None if self._saved_outlook is None or saved is None else saved.tenant()
+        )
         self._saved_google = None if self._env_google or saved is None else saved.google()
         self.microsoft_setup = microsoft_setup(self.settings, self._saved_outlook)
 
@@ -267,7 +282,7 @@ class CalendarRuntime:
 
     def _build_microsoft(self) -> None:
         client_id = self._outlook_client_id()
-        authority = self.settings.outlook_authority_checked
+        authority = self._outlook_authority()
         redirect = self.settings.outlook_redirect_uri_checked
         if self._http is None or client_id is None or authority is None or redirect is None:
             return
@@ -444,10 +459,12 @@ class CalendarRuntime:
 
     # --- sign-in app credentials saved from Integrations (ADR 0008) --------------------------
 
-    def _write_saved(self, provider: ClientProvider, client_id: str, secret: str | None) -> None:
+    def _write_saved(
+        self, provider: ClientProvider, client_id: str, secret: str | None, tenant: str | None
+    ) -> None:
         saved = SavedClients(self.clients_vault())
         if provider == "outlook":
-            saved.save_outlook(client_id)
+            saved.save_outlook(client_id, tenant)
         elif secret is not None:
             saved.save_google(client_id, secret)
 
@@ -472,7 +489,7 @@ class CalendarRuntime:
                 raise CredentialError("configured_in_env")
             if self._is_configured(provider):
                 raise CredentialError("already_configured")
-            client_id, secret = self._checked(provider, values)
+            client_id, secret, tenant = self._checked(provider, values)
             if provider == "outlook" and (
                 self.settings.outlook_authority_checked is None
                 or self.settings.outlook_redirect_uri_checked is None
@@ -484,13 +501,14 @@ class CalendarRuntime:
                     provider,
                     client_id,
                     None if secret is None else secret.get_secret_value(),
+                    tenant,
                 )
             except Exception as exc:
                 log.warning("calendar.credentials_save_failed", error_type=type(exc).__name__)
                 raise CredentialError("save_failed") from None
             self._ensure_http()
             if provider == "outlook":
-                self._saved_outlook = client_id
+                self._saved_outlook, self._saved_tenant = client_id, tenant
                 self.microsoft_setup = microsoft_setup(self.settings, client_id)
                 self._build_microsoft()
                 await self._start_outlook()
@@ -501,17 +519,22 @@ class CalendarRuntime:
     @staticmethod
     def _checked(
         provider: ClientProvider, values: dict[str, object]
-    ) -> tuple[str, SecretStr | None]:
+    ) -> tuple[str, SecretStr | None, str | None]:
         if provider == "outlook":
             outlook_id = checked_outlook_id(values.get("client_id"))
-            if outlook_id is None or set(values) != {"client_id"}:
+            tenant = checked_tenant(values.get("tenant")) if "tenant" in values else None
+            if (
+                outlook_id is None
+                or not set(values) <= {"client_id", "tenant"}
+                or ("tenant" in values and tenant is None)
+            ):
                 raise CredentialError("invalid_credentials")
-            return outlook_id, None
+            return outlook_id, None, tenant
         google_id = checked_google_id(values.get("client_id"))
         secret = checked_google_secret(values.get("client_secret"))
         if google_id is None or secret is None or set(values) != {"client_id", "client_secret"}:
             raise CredentialError("invalid_credentials")
-        return google_id, secret
+        return google_id, secret, None
 
     async def remove_credentials(self, provider: ClientProvider) -> None:
         """Forget saved ids and stop that provider's listener. Refused while an account uses them
@@ -541,7 +564,8 @@ class CalendarRuntime:
                 log.warning("calendar.credentials_clear_failed", error_type=type(exc).__name__)
                 raise CredentialError("save_failed") from None
             if provider == "outlook":
-                self.microsoft, self._graph, self._saved_outlook = None, None, None
+                self.microsoft, self._graph = None, None
+                self._saved_outlook = self._saved_tenant = None
                 self.microsoft_setup = microsoft_setup(self.settings, None)
             else:
                 self.google, self._google_provider, self._saved_google = None, None, None

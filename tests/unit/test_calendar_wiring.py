@@ -117,7 +117,12 @@ async def test_both_callbacks_listen_and_the_owner_routes_are_mounted(tmp_path: 
 
 async def test_an_unconfigured_api_starts_no_listener(tmp_path: Path) -> None:
     recorder = Recorder()
-    settings = Settings(_env_file=None, database_url=URL, owner_api_token=TOKEN)  # type: ignore[call-arg]
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        database_url=URL,
+        owner_api_token=TOKEN,
+        outlook_token_cache_dir=str(tmp_path),  # never the real folder: it may hold saved ids
+    )
     app = create_app(settings, checks=[], calendar_factories=factories(recorder, free_port()))
 
     async with running(app) as api:

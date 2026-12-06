@@ -274,6 +274,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
 function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info: ProviderInfo; reload: () => void }) {
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
+  const [tenant, setTenant] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const google = provider === "google";
@@ -285,10 +286,15 @@ function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info
     try {
       await api.saveCalendarCredentials(
         provider,
-        google ? { client_id: clientId.trim(), client_secret: secret.trim() } : { client_id: clientId.trim() },
+        google
+          ? { client_id: clientId.trim(), client_secret: secret.trim() }
+          : tenant.trim() === ""
+            ? { client_id: clientId.trim() }
+            : { client_id: clientId.trim(), tenant: tenant.trim() },
       );
       setClientId("");
       setSecret("");
+      setTenant("");
       reload();
     } catch (err) {
       setProblem(detailOf(err));
@@ -320,7 +326,7 @@ function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info
             <CopyValue label="Microsoft Entra address" value={SETUP_ADDRESSES.entra} />
           </li>
           <li>
-            Supported account types: accounts in any organizational directory and personal Microsoft accounts. Platform:
+            Supported account types: accounts in any organizational directory and personal Microsoft accounts (or one organization only: then also paste the Directory ID below). Platform:
             Mobile and desktop applications, with this redirect address:{" "}
             {info.redirect_uri &&<CopyValue label="redirect address" value={info.redirect_uri} />}
           </li>
@@ -342,6 +348,16 @@ function SetupGuide({ provider, info, reload }: { provider: SignInProvider; info
             <Input type="password" value={secret} maxLength={200} autoComplete="off" spellCheck={false}
               onChange={(e) => setSecret(e.target.value)} />
           </label>
+        )}
+        {!google && (
+          <details className="text-muted">
+            <summary className="cursor-pointer">App registered for one organization only?</summary>
+            <label className="mt-2 grid gap-1">
+              Directory (tenant) ID, from the same Overview page
+              <Input value={tenant} maxLength={64} autoComplete="off" spellCheck={false}
+                onChange={(e) => setTenant(e.target.value)} />
+            </label>
+          </details>
         )}
         <Button type="submit" variant="primary"
           disabled={pending || clientId.trim() === "" || (google && secret.trim() === "")}>

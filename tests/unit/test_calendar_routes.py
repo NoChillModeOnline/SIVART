@@ -9,7 +9,7 @@ import json
 import socket
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -97,6 +97,7 @@ class Harness:
     runtime: CalendarRuntime
     msal: FakeMsal
     google: GoogleServer
+    authorities: list[str] = field(default_factory=lambda: list[str]())
 
     async def connect_outlook(self, uid: str, email: str, label: str = "Work") -> UUID:
         self.msal.exchange = granted(uid, email=email)
@@ -139,13 +140,19 @@ async def harness(
 ) -> AsyncGenerator[Harness]:
     rig = gated()
     msal, google = FakeMsal(), GoogleServer()
+    authorities: list[str] = []
+
+    def build_msal(_client_id: str, authority: str, _cache: Any) -> FakeMsal:
+        authorities.append(authority)
+        return msal
+
     runtime = CalendarRuntime(
         settings=settings,
         store=rig.store,
         clock=lambda: NOW,
         factories=CalendarFactories(
             persistence=persistence,
-            msal=lambda _client_id, _authority, _cache: msal,
+            msal=build_msal,
             http=lambda: httpx.AsyncClient(transport=httpx.MockTransport(google)),
             google_port=free_port(),
         ),
@@ -175,7 +182,7 @@ async def harness(
     )
     try:
         async with client:
-            yield Harness(client, rig, runtime, msal, google)
+            yield Harness(client, rig, runtime, msal, google, authorities)
     finally:
         await stop()
 
@@ -755,3 +762,106 @@ async def test_an_id_is_refused_when_env_settings_would_keep_sign_in_off(tmp_pat
             {"detail": "sign_in_settings_invalid"},
         )
         assert (await providers_of(built))["outlook"]["configured"] is False
+
+
+TENANT = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+AUTHORITY = "https://login.microsoftonline.com"
+
+
+async def start_outlook(h: Harness) -> None:
+    assert (
+        await h.client.post("/calendar/connections/outlook", json={"label": "Work"})
+    ).status_code == 200
+
+
+async def test_a_saved_tenant_id_is_the_sign_in_authority(bare: Harness) -> None:
+    saved = await save(bare, "outlook", client_id=GUID, tenant=TENANT)
+
+    assert saved.status_code == 200, saved.text
+    await start_outlook(bare)
+    assert bare.authorities == [f"{AUTHORITY}/{TENANT}"]
+
+
+@pytest.mark.parametrize("tenant", ["organizations", "consumers", "common", f"  {TENANT.upper()} "])
+async def test_a_tenant_can_be_a_directory_id_or_a_named_audience(
+    bare: Harness, tenant: str
+) -> None:
+    assert (await save(bare, "outlook", client_id=GUID, tenant=tenant)).status_code == 200
+
+    await start_outlook(bare)
+    assert bare.authorities == [f"{AUTHORITY}/{tenant.strip().lower()}"]
+
+
+async def test_no_tenant_keeps_the_default_authority(bare: Harness) -> None:
+    await save(bare, "outlook", client_id=GUID)
+
+    await start_outlook(bare)
+    assert bare.authorities == [f"{AUTHORITY}/common"]
+
+
+@pytest.mark.parametrize(
+    "tenant",
+    [
+        "",
+        "contoso.onmicrosoft.com",
+        f"{TENANT}/x",
+        "https://evil.example/" + TENANT,
+        7,
+        None,
+        "a b",
+    ],
+)
+async def test_a_bad_tenant_is_refused_and_saves_nothing(bare: Harness, tenant: Any) -> None:
+    response = await save(bare, "outlook", client_id=GUID, tenant=tenant)
+
+    assert (response.status_code, response.json()) == (422, {"detail": "invalid_credentials"})
+    assert (await providers_of(bare))["outlook"]["configured"] is False
+
+
+async def test_google_takes_no_tenant(bare: Harness) -> None:
+    response = await save(
+        bare, "google", client_id=GOOGLE_ID, client_secret=GOOGLE_SECRET, tenant=TENANT
+    )
+
+    assert (response.status_code, response.json()) == (422, {"detail": "invalid_credentials"})
+
+
+async def test_a_saved_tenant_survives_a_restart_and_is_forgotten_on_removal(tmp_path: Any) -> None:
+    files = Files()
+    async with harness(bare_settings(tmp_path), files) as first:
+        await save(first, "outlook", client_id=GUID, tenant=TENANT)
+    async with harness(bare_settings(tmp_path), files) as second:
+        await start_outlook(second)
+        assert second.authorities == [f"{AUTHORITY}/{TENANT}"]
+        assert (
+            await second.client.delete("/calendar/providers/outlook/credentials")
+        ).status_code == 200
+        await save(second, "outlook", client_id=GUID)
+        await start_outlook(second)
+        assert second.authorities[-1] == f"{AUTHORITY}/common"
+
+
+async def test_an_authority_set_in_env_wins_over_a_saved_tenant(tmp_path: Any) -> None:
+    settings = bare_settings(tmp_path).model_copy(
+        update={"outlook_authority": f"{AUTHORITY}/organizations"}
+    )
+    async with harness(settings, Files()) as built:
+        assert (await save(built, "outlook", client_id=GUID, tenant=TENANT)).status_code == 200
+        await start_outlook(built)
+
+        assert built.authorities == [f"{AUTHORITY}/organizations"]
+
+
+async def test_the_tenant_is_never_in_a_response_or_a_log(bare: Harness) -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        responses = [
+            await save(bare, "outlook", client_id=GUID, tenant=TENANT),
+            await bare.client.get("/calendar/providers"),
+            await bare.client.delete("/calendar/providers/outlook/credentials"),
+        ]
+
+    for response in responses:
+        assert TENANT not in response.text
+    assert TENANT not in json.dumps(logs, default=str)
