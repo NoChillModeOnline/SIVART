@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  agents: undefined as unknown,
   attach: undefined as undefined | (() => Promise<unknown>),
   calls: [] as string[],
   channels: [] as { onmessage?: (bytes: number[]) => void }[],
@@ -18,6 +19,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
   invoke: (command: string) => {
     state.calls.push(command);
+    if (command === "list_coding_agents") return Promise.resolve(state.agents);
     return command === "attach_coding_agent" && state.attach ? state.attach() : Promise.resolve();
   },
 }));
@@ -47,6 +49,7 @@ import CodingAgentView from "./CodingAgentView";
 
 beforeEach(() => {
   state.attach = undefined;
+  state.agents = undefined;
   state.calls = [];
   state.channels = [];
   state.written = [];
@@ -60,6 +63,22 @@ describe("CodingAgentView folder", () => {
     render(<CodingAgentView active />);
     expect(screen.getByText("D:\\App Development\\SIVART")).toBeInTheDocument();
     useAgentStore.setState({ projectPath: "" });
+  });
+});
+
+describe("CodingAgentView installed clients", () => {
+  it("greys out the ones that are not installed and starts on one that is", async () => {
+    state.attach = () => Promise.reject("terminal_not_running");
+    state.agents = [
+      { id: "claude", installed: false },
+      { id: "codex", installed: true },
+      { id: "gemini", installed: false },
+    ];
+    render(<CodingAgentView active />);
+    const missing = await screen.findByRole("option", { name: /Claude Code.*\(not installed\)/ });
+    expect(missing).toBeDisabled();
+    expect(screen.getByRole("option", { name: /Codex/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("combobox")).toHaveValue("codex"));
   });
 });
 

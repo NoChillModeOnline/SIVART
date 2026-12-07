@@ -13,6 +13,12 @@ const errors: Record<string, string> = {
   terminal_already_running: "A coding session is already running.",
 };
 
+const CLIENTS = [
+  { id: "claude", label: "Claude Code — code exploration and implementation" },
+  { id: "codex", label: "Codex — coding, debugging, and tests" },
+  { id: "gemini", label: "Gemini (Antigravity CLI) — architecture and design" },
+];
+
 export default function CodingAgentView({ active }: { active: boolean }) {
   const path = useAgentStore((state) => state.projectPath);
   const host = useRef<HTMLDivElement>(null);
@@ -24,6 +30,23 @@ export default function CodingAgentView({ active }: { active: boolean }) {
   const [status, setStatus] = useState<"idle" | "starting" | "running" | "stopping">("idle");
   const [error, setError] = useState("");
   const native = isTauri();
+  const [installed, setInstalled] = useState<Record<string, boolean> | null>(null);
+
+  // Which clients are on PATH. Until it answers (or if it fails) every client stays selectable.
+  useEffect(() => {
+    if (!native) return;
+    invoke<unknown>("list_coding_agents")
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        const found: Record<string, boolean> = {};
+        for (const item of list as { id?: unknown; installed?: unknown }[]) {
+          if (typeof item.id === "string") found[item.id] = item.installed === true;
+        }
+        setInstalled(found);
+        setAgent((current) => (found[current] === false ? (CLIENTS.find((c) => found[c.id])?.id ?? current) : current));
+      })
+      .catch(() => undefined);
+  }, [native]);
 
   /** Output from the native session, for the run `id`; an empty chunk means the session ended. */
   function listen(id: number): Channel<number[]> {
@@ -139,9 +162,15 @@ export default function CodingAgentView({ active }: { active: boolean }) {
         <label>
           Coding client{" "}
           <select value={agent} onChange={(event) => setAgent(event.target.value)} disabled={status !== "idle"} className="rounded bg-canvas p-1">
-            <option value="claude">Claude Code — code exploration and implementation</option>
-            <option value="codex">Codex — coding, debugging, and tests</option>
-            <option value="gemini">Gemini (Antigravity CLI) — architecture and design</option>
+            {CLIENTS.map((c) => {
+              const missing = installed?.[c.id] === false;
+              return (
+                <option key={c.id} value={c.id} disabled={missing}>
+                  {c.label}
+                  {missing ? " (not installed)" : ""}
+                </option>
+              );
+            })}
           </select>
         </label>
         <button className="rounded border border-line px-2 py-1" disabled={!native || !path || status !== "idle"} onClick={() => void start()}>Start</button>

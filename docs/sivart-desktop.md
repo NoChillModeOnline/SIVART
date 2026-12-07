@@ -296,6 +296,9 @@ last 256 KiB of output and a reloaded page re-attaches to it (`attach_coding_age
 session. The clients use their own sign-in,
 permissions and usage limits. The desktop launch excludes inherited provider API keys for Anthropic, OpenAI, Google, and Perplexity.
 
+The client list marks which of the three fixed clients are on `PATH` ("(not installed)" and disabled). The check only looks
+for the file; it never runs a program, and no other client can be added without a code change.
+
 ## One-click start
 
 Double-click `Start SIVART.bat` (or run `.\scripts\start-sivart.ps1`). It starts Docker and the database if they are
