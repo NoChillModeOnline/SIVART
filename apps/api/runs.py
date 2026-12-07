@@ -22,6 +22,7 @@ from apps.api.session import small_int
 from packages.core.clock import utc_now
 from packages.runs.models import TERMINAL, ArtifactRecord, RunEvent, RunRecord, RunStore
 from packages.runs.service import InvalidRunInputError, RunService, UnknownSkillError
+from packages.runtime.local_models import ChoiceUnavailable, LocalModel, ModelCatalog
 from packages.runtime.router import Selection, WorkerState, cache_worker_probe
 from packages.skills.paths import PathDeniedError, resolve_within
 from packages.skills.registry import SkillRegistry
@@ -86,6 +87,8 @@ def build_runs_router(
     clock: Callable[[], datetime] = utc_now,
     poll_seconds: float = 0.5,
     worker_state: Callable[[], Awaitable[WorkerState]] | None = None,
+    catalog: ModelCatalog | None = None,
+    pinned: bool = False,
 ) -> APIRouter:
     guard = access.guard(Budget.RUN)
     state_of_worker = worker_state or cache_worker_probe(
@@ -137,6 +140,41 @@ def build_runs_router(
             reason=selection.reason,
             worker=worker,
         )
+
+    class ModelsView(BaseModel):
+        detected: list[LocalModel]
+        selected: LocalModel | None
+        pinned: bool  # OLLAMA_MODEL in .env wins over any pick
+
+    if catalog is not None:
+        models: ModelCatalog = catalog
+
+        async def models_view() -> ModelsView:
+            detected = await models.detect()
+            picked = models.read_choice()
+            return ModelsView(
+                detected=detected, selected=picked if picked in detected else None, pinned=pinned
+            )
+
+        @router.get("/models")
+        async def list_models() -> ModelsView:
+            """The model servers found on this machine and the owner's pick. Names only."""
+            return await models_view()
+
+        @router.put("/models/selection")
+        async def choose_model(body: LocalModel) -> ModelsView:
+            if body not in await models.detect():  # only what is installed right now
+                raise HTTPException(422, "unknown_model")
+            try:
+                models.write_choice(body)
+            except ChoiceUnavailable:
+                raise HTTPException(503, "choice_unavailable") from None
+            return await models_view()
+
+        @router.delete("/models/selection")
+        async def clear_model() -> ModelsView:
+            models.clear_choice()
+            return await models_view()
 
     @router.post("/runs", status_code=202)
     async def create_run(body: CreateRun) -> RunRecord:

@@ -97,21 +97,44 @@ impl Drop for Session {
     }
 }
 
+/// The fixed clients: id the page sends, program looked for on PATH. Nothing else is ever started.
+const AGENTS: &[(&str, &str)] = &[("claude", "claude"), ("codex", "codex"), ("gemini", "agy")];
+
 fn executable(agent: &str) -> Result<PathBuf, &'static str> {
-    let program = match agent {
-        "claude" => "claude",
-        "codex" => "codex",
-        "gemini" => "agy",
-        _ => return Err("unknown_coding_agent"),
-    };
-    let program = format!("{program}{}", std::env::consts::EXE_SUFFIX);
-    std::env::var_os("PATH")
+    let (_, program) = AGENTS
         .iter()
+        .find(|(id, _)| *id == agent)
+        .ok_or("unknown_coding_agent")?;
+    find(program, std::env::var_os("PATH").as_deref()).ok_or("coding_agent_not_installed")
+}
+
+/// A file named `program` in an absolute folder of `path`. It only looks; it never runs anything.
+fn find(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let program = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    path.iter()
         .flat_map(|path| std::env::split_paths(path))
         .filter(|dir| dir.is_absolute())
         .filter_map(|dir| dir.join(&program).canonicalize().ok())
         .find(|path| path.is_file())
-        .ok_or("coding_agent_not_installed")
+}
+
+#[derive(serde::Serialize)]
+pub struct AgentStatus {
+    id: &'static str,
+    installed: bool,
+}
+
+/// Which of the fixed clients are on PATH, so the page can grey out the rest.
+#[tauri::command]
+pub fn list_coding_agents() -> Vec<AgentStatus> {
+    let path = std::env::var_os("PATH");
+    AGENTS
+        .iter()
+        .map(|(id, program)| AgentStatus {
+            id,
+            installed: find(program, path.as_deref()).is_some(),
+        })
+        .collect()
 }
 
 fn working_directory(path: &str, roots: &[PathBuf]) -> Result<PathBuf, &'static str> {
@@ -311,6 +334,23 @@ mod tests {
         assert_eq!(working_directory(path, &[]), Err("path_denied"));
         let canonical = folder.canonicalize().unwrap();
         assert_eq!(working_directory(path, &[canonical.clone()]), Ok(canonical));
+    }
+
+    #[test]
+    fn find_only_looks_in_absolute_folders_for_a_file() {
+        let dir = std::env::temp_dir().join(format!("sivart-find-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = format!("fakeagent{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(dir.join(&name), b"never run").unwrap();
+        std::fs::create_dir_all(dir.join(format!("diragent{}", std::env::consts::EXE_SUFFIX))).unwrap();
+        let path = std::env::join_paths([dir.clone()]).unwrap();
+        assert!(find("fakeagent", Some(&path)).is_some());
+        assert!(find("missing", Some(&path)).is_none());
+        assert!(find("diragent", Some(&path)).is_none()); // a folder is not a program
+        assert!(find("fakeagent", None).is_none());
+        let relative = std::env::join_paths(["."]).unwrap();
+        assert!(find("fakeagent", Some(&relative)).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

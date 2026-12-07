@@ -277,6 +277,15 @@ Not done:
 - The desktop only calls approve and deny; it has no "execute" call. Whether execute is needed was not examined.
 - Nothing was verified against a live API or in the running desktop window; no e2e was run.
 
+## Local model
+
+The left pane's **Local model** card lists the models found on this computer: Ollama, LM Studio, llama.cpp
+server and Jan, each on its fixed `127.0.0.1` port. Nothing is scanned beyond those four. **Automatic** (the
+default) uses the first Ollama model, as before. Picking another model sends run summaries to that server; the
+pick is kept in the same per-user folder as the calendar tokens, never in the repo, and is ignored if the model
+is no longer installed. Only Ollama is ever used without a pick, so a stray process on a common port (8080)
+never receives project facts. `OLLAMA_MODEL` in `.env` still overrides everything and locks the card.
+
 ## Coding Agents terminal
 
 In the desktop app, open **Coding Agents** beside Terminal and Runs. Select Claude Code, Codex, or Gemini and
@@ -286,6 +295,9 @@ the terminal session. Switching tabs or reloading the window keeps the session o
 last 256 KiB of output and a reloaded page re-attaches to it (`attach_coding_agent`). Closing the window ends the
 session. The clients use their own sign-in,
 permissions and usage limits. The desktop launch excludes inherited provider API keys for Anthropic, OpenAI, Google, and Perplexity.
+
+The client list marks which of the three fixed clients are on `PATH` ("(not installed)" and disabled). The check only looks
+for the file; it never runs a program, and no other client can be added without a code change.
 
 ## One-click start
 

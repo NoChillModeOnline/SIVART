@@ -91,6 +91,7 @@ export function reasonText(code: string | null | undefined): string {
 const ROUTING: Record<string, string> = {
   ollama_available: "Local model (Ollama)",
   ollama_detected: "Local model (Ollama), found automatically",
+  local_chosen: "Local model you picked in the desktop app",
   ollama_unavailable: "No model: Ollama is configured but not reachable",
   no_model_configured: "No model configured",
   model_not_used: "No model used (this skill is deterministic)",

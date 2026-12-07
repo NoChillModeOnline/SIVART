@@ -208,6 +208,25 @@ async fn decide_approval(state: State<'_, AppState>, id: String, approve: bool) 
 // process never opens a provider's address or any other program. ---
 
 #[tauri::command]
+async fn list_local_models(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    state.api()?.local_models().await
+}
+
+#[tauri::command]
+async fn choose_local_model(
+    state: State<'_, AppState>,
+    runtime: String,
+    model: String,
+) -> Result<serde_json::Value, String> {
+    state.api()?.choose_model(&runtime, &model).await
+}
+
+#[tauri::command]
+async fn clear_local_model(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    state.api()?.clear_model().await
+}
+
+#[tauri::command]
 async fn integrations_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     state.api()?.integrations_status().await
 }
@@ -344,12 +363,16 @@ pub fn run() {
             apply_file_patch,
             decide_approval,
             integrations_status,
+            list_local_models,
+            choose_local_model,
+            clear_local_model,
             calendar_accounts,
             calendar_list,
             set_calendar_enabled,
             refresh_calendar_account,
             remove_calendar_account,
             create_demo_account,
+            coding_agent::list_coding_agents,
             coding_agent::start_coding_agent,
             coding_agent::attach_coding_agent,
             coding_agent::write_coding_agent,

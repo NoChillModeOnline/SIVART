@@ -6,6 +6,7 @@ from typing import Literal
 import httpx
 import structlog
 
+from packages.runtime.local_models import ModelCatalog
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.ollama import OllamaProvider, installed_models
 from packages.runtime.provider import ModelProvider
@@ -28,6 +29,7 @@ async def select_provider(
     client: httpx.AsyncClient,
     ollama_model: str | None,
     fallback_models: Sequence[str] = (),
+    catalog: ModelCatalog | None = None,
 ) -> Selection:
     """Deterministic, local-only routing. It never falls through to a paid provider by itself.
 
@@ -36,6 +38,10 @@ async def select_provider(
     is used (`ollama_detected`), so nothing has to be typed into .env.
     """
     if not ollama_model:
+        # The owner's pick, if that model is still installed. Never a server the owner did not pick.
+        picked = catalog.read_choice() if catalog is not None else None
+        if catalog is not None and picked is not None and picked in await catalog.detect():
+            return Selection(catalog.provider(picked), "local_chosen")
         # shortcut: the first model the server lists, no ranking by size; pin one with OLLAMA_MODEL.
         for name in await installed_models(client):
             return Selection(OllamaProvider(client=client, model=name), "ollama_detected")

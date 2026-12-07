@@ -56,6 +56,8 @@ pub const DETAIL_CODES: &[&str] = &[
     "reconnect_not_supported",
     "demo_disabled",
     "invalid_month",
+    "unknown_model",
+    "choice_unavailable",
 ];
 
 /// The most of an error body that is read. A longer body is cut, fails to parse and is ignored.
@@ -79,6 +81,18 @@ pub fn reason_for(status: u16, body: &[u8]) -> String {
         }
     }
     status_reason(status)
+}
+
+/// The local model servers the API knows (`Runtime` in `packages/runtime/local_models.py`).
+pub const RUNTIMES: &[&str] = &["ollama", "lmstudio", "llamacpp", "jan"];
+
+/// A model pick: a known runtime and a plain model name. The API re-checks it against what it detects.
+pub fn model_pick(runtime: &str, model: &str) -> Result<Value, String> {
+    let ok = !model.is_empty() && model.chars().count() <= 200 && !model.chars().any(char::is_control);
+    if !RUNTIMES.contains(&runtime) || !ok {
+        return Err("invalid_model".into());
+    }
+    Ok(json!({ "runtime": runtime, "model": model }))
 }
 
 /// The longest label the API accepts (`MAX_LABEL_LENGTH`).
@@ -318,6 +332,19 @@ impl Api {
         self.call(Method::POST, "/calendar/demo-connections", Some(body)).await
     }
 
+    pub async fn local_models(&self) -> Result<Value, String> {
+        self.get_json("/models").await
+    }
+
+    pub async fn choose_model(&self, runtime: &str, model: &str) -> Result<Value, String> {
+        let body = model_pick(runtime, model)?;
+        self.call(Method::PUT, "/models/selection", Some(body)).await
+    }
+
+    pub async fn clear_model(&self) -> Result<Value, String> {
+        self.call(Method::DELETE, "/models/selection", None).await
+    }
+
     pub async fn create_run(&self, skill_id: &str, input: &Value) -> Result<Value, String> {
         let rb = self
             .req(Method::POST, "/runs")
@@ -521,6 +548,15 @@ mod tests {
         }
         for code in DETAIL_CODES {
             assert_eq!(reason_for(409, &body(code)), *code);
+        }
+    }
+
+    #[test]
+    fn a_model_pick_needs_a_known_runtime_and_a_plain_name() {
+        assert!(model_pick("ollama", "qwen3.6:35b-a3b").is_ok());
+        for (r, m) in [("shell", "m"), ("ollama", ""), ("ollama", "a
+b"), ("jan", &"x".repeat(201))] {
+            assert_eq!(model_pick(r, m).unwrap_err(), "invalid_model");
         }
     }
 

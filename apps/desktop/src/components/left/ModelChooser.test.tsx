@@ -1,0 +1,54 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ipc } from "../../lib/ipc";
+import type { LocalModels } from "../../lib/types";
+import { ModelChooser } from "./ModelChooser";
+
+const base: LocalModels = {
+  detected: [
+    { runtime: "ollama", model: "qwen3.6:35b-a3b" },
+    { runtime: "lmstudio", model: "l1" },
+  ],
+  selected: null,
+  pinned: false,
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("ModelChooser", () => {
+  it("lists what was found and sends the pick", async () => {
+    vi.spyOn(ipc, "localModels").mockResolvedValue(base);
+    const choose = vi
+      .spyOn(ipc, "chooseLocalModel")
+      .mockResolvedValue({ ...base, selected: base.detected[1] ?? null });
+    render(<ModelChooser />);
+    fireEvent.click(await screen.findByRole("radio", { name: /l1/ }));
+    await waitFor(() => expect(choose).toHaveBeenCalledWith({ runtime: "lmstudio", model: "l1" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: /l1/ })).toBeChecked());
+  });
+
+  it("goes back to automatic", async () => {
+    vi.spyOn(ipc, "localModels").mockResolvedValue({ ...base, selected: base.detected[1] ?? null });
+    const clear = vi.spyOn(ipc, "clearLocalModel").mockResolvedValue(base);
+    render(<ModelChooser />);
+    fireEvent.click(await screen.findByRole("radio", { name: /Automatic/ }));
+    await waitFor(() => expect(clear).toHaveBeenCalled());
+  });
+
+  it("is locked and says why when OLLAMA_MODEL pins it", async () => {
+    vi.spyOn(ipc, "localModels").mockResolvedValue({ ...base, pinned: true });
+    render(<ModelChooser />);
+    expect(await screen.findByText(/OLLAMA_MODEL/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /l1/ })).toBeDisabled();
+  });
+
+  it("says so when nothing is installed, and shows a failure as its code", async () => {
+    vi.spyOn(ipc, "localModels").mockResolvedValueOnce({ ...base, detected: [] });
+    const { unmount } = render(<ModelChooser />);
+    expect(await screen.findByText("No local model found.")).toBeInTheDocument();
+    unmount();
+    vi.spyOn(ipc, "localModels").mockRejectedValueOnce("unreachable");
+    render(<ModelChooser />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("unreachable");
+  });
+});

@@ -4,6 +4,8 @@ import type {
   CalendarAccount,
   CalendarAccounts,
   CalendarEnabled,
+  LocalModel,
+  LocalModels,
   CalendarInfo,
   CalendarList,
   CalendarProviders,
@@ -171,6 +173,16 @@ const isCalendarInfo = (x: unknown): x is CalendarInfo =>
 
 export const isCalendarList: Guard<CalendarList> = (x): x is CalendarList =>
   isRecord(x) && isBoolean(x.loaded) && arrayOf(isCalendarInfo)(x.calendars);
+
+const RUNTIMES = ["ollama", "lmstudio", "llamacpp", "jan"];
+const isLocalModel: Guard<LocalModel> = (x): x is LocalModel =>
+  isRecord(x) && isString(x.runtime) && RUNTIMES.includes(x.runtime) && isString(x.model);
+
+export const isLocalModels: Guard<LocalModels> = (x): x is LocalModels =>
+  isRecord(x) &&
+  arrayOf(isLocalModel)(x.detected) &&
+  (x.selected === null || isLocalModel(x.selected)) &&
+  isBoolean(x.pinned);
 
 export const isCalendarEnabled: Guard<CalendarEnabled> = (x): x is CalendarEnabled =>
   isRecord(x) && isString(x.id) && isBoolean(x.enabled);

@@ -124,3 +124,13 @@ def migrated_database_url() -> Iterator[str]:
     finally:
         drop = _run_admin(admin_url, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
         _run_blocking(asyncio.run, drop)
+
+
+@pytest.fixture(autouse=True)
+def _private_user_folder(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No test reads or writes the real per-user folder, where the owner's model pick is kept."""
+    folder = str(tmp_path_factory.mktemp("userdata"))
+    monkeypatch.setenv("LOCALAPPDATA", folder)
+    monkeypatch.setenv("XDG_STATE_HOME", folder)
