@@ -4,6 +4,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import respx
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from packages.core.settings import Settings
@@ -59,20 +60,45 @@ async def test_a_failed_probe_is_not_cached() -> None:
     assert (await cached()).reason == "ok"
 
 
-async def test_without_a_model_no_http_client_is_built(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@respx.mock
+@pytest.mark.parametrize(
+    ("installed", "is_model", "reason"),
+    [([], False, "no_model_configured"), (["qwen:latest"], True, "ollama_detected")],
+)
+async def test_without_a_model_the_installed_ones_are_looked_up(
+    tmp_path: Path, installed: list[str], is_model: bool, reason: str
 ) -> None:
-    def forbidden(*args: object, **kwargs: object) -> httpx.AsyncClient:
-        raise AssertionError("an Ollama client was built although OLLAMA_MODEL is unset")
-
-    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    respx.get("http://127.0.0.1:11434/api/tags").mock(
+        return_value=httpx.Response(200, json={"models": [{"name": n} for n in installed]})
+    )
     settings = Settings(_env_file=None, artifact_root=tmp_path)  # type: ignore[call-arg]
     engine = create_async_engine(URL)
     runtime = build_run_runtime(settings, engine)
     try:
         chosen = await runtime.select_provider()
-        assert chosen.provider.is_model is False
-        assert chosen.reason == "no_model_configured"
+        assert (chosen.provider.is_model, chosen.reason) == (is_model, reason)
+    finally:
+        await runtime.aclose()
+        await engine.dispose()
+
+
+async def test_a_non_loopback_ollama_address_is_never_contacted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def forbidden(*args: object, **kwargs: object) -> httpx.AsyncClient:
+        raise AssertionError("a client was built for an address that is not this machine")
+
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        artifact_root=tmp_path,
+        ollama_base_url="http://example.com:11434",
+    )
+    engine = create_async_engine(URL)
+    runtime = build_run_runtime(settings, engine)
+    try:
+        chosen = await runtime.select_provider()
+        assert (chosen.provider.is_model, chosen.reason) == (False, "no_model_configured")
     finally:
         await runtime.aclose()
         await engine.dispose()

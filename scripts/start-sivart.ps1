@@ -56,7 +56,20 @@ if (Test-Port 8000) {
     Wait-For "The API" 90 { Test-Port 8000 }
 }
 
-# 3. Worker (only one may run; it holds a database lock, so never start a second).
+# 3. Ollama, if it is installed and not already answering (the app finds the installed model by itself).
+Step "Ollama"
+$ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+if (Test-Port 11434) {
+    Write-Host "Already running."
+} elseif (Test-Path $ollama) {
+    Start-Process $ollama -ArgumentList "serve" -WindowStyle Hidden
+    for ($i = 0; $i -lt 30 -and -not (Test-Port 11434); $i++) { Start-Sleep 1 }
+    if (-not (Test-Port 11434)) { Write-Warning "Ollama did not start; runs will use the no-model summary." }
+} else {
+    Write-Host "Not installed; runs will use the no-model summary."
+}
+
+# 4. Worker (only one may run; it holds a database lock, so never start a second).
 Step "Worker"
 $running = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*apps.worker.main*" }
 if ($running) {
@@ -72,7 +85,7 @@ if ($running) {
     }
 }
 
-# 4. Desktop app. Closing its window ends this script, which then stops what it started.
+# 5. Desktop app. Closing its window ends this script, which then stops what it started.
 Step "Desktop app (close its window to stop everything)"
 try {
     & (Join-Path $PSScriptRoot "desktop-dev.ps1")

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import respx
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from apps.api.main import create_app
@@ -16,7 +17,13 @@ def make(**env: str) -> Settings:
     return Settings(_env_file=None, **env)  # type: ignore[call-arg]
 
 
+@respx.mock
 async def test_the_runtime_registers_project_status_and_honours_settings(tmp_path: Path) -> None:
+    respx.get("http://127.0.0.1:11434/api/tags").mock(
+        return_value=httpx.Response(
+            200, json={"models": []}
+        )  # never the real Ollama on this machine
+    )
     settings = make(repo_roots=str(tmp_path), artifact_root=str(tmp_path / "out"))
     engine = create_async_engine(URL)
     runtime = build_run_runtime(settings, engine)
