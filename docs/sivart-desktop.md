@@ -286,6 +286,16 @@ pick is kept in the same per-user folder as the calendar tokens, never in the re
 is no longer installed. Only Ollama is ever used without a pick, so a stray process on a common port (8080)
 never receives project facts. `OLLAMA_MODEL` in `.env` still overrides everything and locks the card.
 
+## Calendar view
+
+The **Calendar** button on the left rail (the **Integrations** button is the puzzle-block one below it) opens a
+main view over the centre of the window: a Monday-first month grid with a day panel, and a **Year** view that
+shows all twelve months at a glance (click one to open it). It reads each connected account's month through
+`GET /calendar/months/{month}?connection_id=…` (the `calendar_month` command), one request per account, so one
+account failing never hides another's events; a failure shows as a reason code. The API fetches a stale month
+itself through its gate; the Year view asks for its months one after another, not all at once. Event text is
+from outside, so it is only ever shown as text (no markup, no links), and nothing here edits a calendar or signs in.
+
 ## Coding Agents terminal
 
 In the desktop app, open **Coding Agents** beside Terminal and Runs. Select Claude Code, Codex, or Gemini and

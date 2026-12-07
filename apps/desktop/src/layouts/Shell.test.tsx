@@ -25,7 +25,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   setWidth(1400); // a normal desktop window unless a test says otherwise
-  useUiStore.setState({ shortcutsOpen: false });
+  useUiStore.setState({ shortcutsOpen: false, calendarOpen: false });
   useAgentStore.setState(useAgentStore.getInitialState(), true);
   vi.spyOn(ipc, "haltAllAgents").mockResolvedValue();
   vi.spyOn(ipc, "readProjectContext").mockRejectedValue("path_denied");
@@ -41,6 +41,18 @@ const press = (init: KeyboardEventInit & { timeStamp?: number }) =>
   act(() => {
     window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
   });
+
+describe("calendar main view", () => {
+  it("the Calendar rail button opens it over the workspace and a second press closes it", async () => {
+    vi.spyOn(ipc, "calendarAccounts").mockResolvedValue({ connections: [] });
+    render(<Shell />);
+    expect(screen.queryByRole("region", { name: "Calendar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(screen.queryByRole("region", { name: "Calendar" })).toBeNull();
+  });
+});
 
 describe("global hotkeys", () => {
   it("Ctrl+K opens the command palette and a second press closes it", async () => {

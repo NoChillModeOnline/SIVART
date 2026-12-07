@@ -4,6 +4,8 @@ import type {
   CalendarAccount,
   CalendarAccounts,
   CalendarEnabled,
+  CalendarMonth,
+  MonthEvent,
   LocalModel,
   LocalModels,
   CalendarInfo,
@@ -183,6 +185,27 @@ export const isLocalModels: Guard<LocalModels> = (x): x is LocalModels =>
   arrayOf(isLocalModel)(x.detected) &&
   (x.selected === null || isLocalModel(x.selected)) &&
   isBoolean(x.pinned);
+
+const isMonthEvent: Guard<MonthEvent> = (x): x is MonthEvent =>
+  isRecord(x) &&
+  isString(x.connection_id) &&
+  isString(x.calendar_id) &&
+  isString(x.provider_event_id) &&
+  isString(x.title) &&
+  isStringOrNull(x.location) &&
+  isBoolean(x.all_day) &&
+  isStringOrNull(x.starts_at) &&
+  isStringOrNull(x.ends_at) &&
+  isStringOrNull(x.start_date) &&
+  isStringOrNull(x.end_date);
+
+export const isCalendarMonth: Guard<CalendarMonth> = (x): x is CalendarMonth =>
+  isRecord(x) &&
+  isString(x.month) &&
+  isBoolean(x.truncated) &&
+  arrayOf(isMonthEvent)(x.events) &&
+  arrayOf((c): c is CalendarMonth["connections"][number] =>
+    isRecord(c) && isString(c.connection_id) && isString(c.state) && isStringOrNull(c.outcome))(x.connections);
 
 export const isCalendarEnabled: Guard<CalendarEnabled> = (x): x is CalendarEnabled =>
   isRecord(x) && isString(x.id) && isBoolean(x.enabled);

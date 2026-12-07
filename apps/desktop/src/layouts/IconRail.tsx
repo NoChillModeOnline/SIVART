@@ -1,5 +1,5 @@
 import { usePerfStore } from "../lib/perf";
-import { CalendarDays, Contrast, Gauge, Keyboard, Moon, PanelLeft, Plug, Search, Sun } from "lucide-react";
+import { Blocks, CalendarDays, Contrast, Gauge, Keyboard, Moon, PanelLeft, Plug, Search, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { useIntegrationsStore } from "../store/useIntegrationsStore";
@@ -58,6 +58,8 @@ export function IconRail({
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const setPerfOpen = usePerfStore((s) => s.setDialogOpen);
   const setIntegrationsOpen = useIntegrationsStore((s) => s.setOpen);
+  const calendarOpen = useUiStore((s) => s.calendarOpen);
+  const setCalendarOpen = useUiStore((s) => s.setCalendarOpen);
   const ThemeIcon = THEME_ICON[theme];
   return (
     <nav aria-label="Tools" className="flex w-11 shrink-0 flex-col items-center gap-1 py-1">
@@ -72,8 +74,11 @@ export function IconRail({
       <RailButton label="Command palette (Ctrl+K)" onClick={onPalette}>
         <Search size={18} />
       </RailButton>
-      <RailButton label="Integrations" onClick={() => setIntegrationsOpen(true)}>
+      <RailButton label="Calendar" active={calendarOpen} onClick={() => setCalendarOpen(!calendarOpen)}>
         <CalendarDays size={18} />
+      </RailButton>
+      <RailButton label="Integrations" onClick={() => setIntegrationsOpen(true)}>
+        <Blocks size={18} />
       </RailButton>
       <div className="mt-auto flex flex-col items-center gap-1">
         <RailButton label="Performance settings" onClick={() => setPerfOpen(true)}>
