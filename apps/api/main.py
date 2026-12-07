@@ -339,12 +339,12 @@ def create_app(
         FastAPIInstrumentor.instrument_app(app)
 
     # One object for every owner router: shared lockout, one budget per kind, one session signer.
-    access = OwnerAccess.build(
-        settings.owner_api_token,
-        timedelta(minutes=settings.session_ttl_minutes),
-        settings.allowed_host_list,
-        utc_now,
-        Limits.standard(),
+    access = OwnerAccess(
+        token=settings.owner_api_token,
+        session_ttl=timedelta(minutes=settings.session_ttl_minutes),
+        allowed_hosts=settings.allowed_host_list,
+        clock=utc_now,
+        limits=Limits.standard(),
     )
     owner_api = _mount_owner_api(
         app,

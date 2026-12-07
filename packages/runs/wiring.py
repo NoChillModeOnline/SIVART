@@ -65,5 +65,6 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
         artifact_root=settings.artifact_root,
         clock=utc_now,
         select_provider=choose,
+        poll_seconds=1.0,  # how often a running skill is checked for a cancel request
     )
     return RunRuntime(service, store, registry, choose, aclose)

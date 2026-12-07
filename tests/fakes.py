@@ -24,7 +24,9 @@ def owner_access(
     ttl = timedelta(hours=1)
     if limits is None:
         return OwnerAccess.unlimited(secret, ttl, hosts, clock)
-    return OwnerAccess.build(secret, ttl, hosts, clock, limits)
+    return OwnerAccess(
+        token=secret, session_ttl=ttl, allowed_hosts=hosts, clock=clock, limits=limits
+    )
 
 
 @dataclass(frozen=True)

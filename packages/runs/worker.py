@@ -68,6 +68,11 @@ async def _serve(
             if run is not None:
                 await service.execute(run)
                 continue
+            if not await store.worker_lock_held():
+                # A database restart drops the lock silently; a second worker could now start and
+                # fail our runs as orphans, so stop and let the owner start one clean worker.
+                log.error("worker.lock_lost")
+                return
         except Exception as exc:  # boundary: log the type only, then back off
             log.error("worker.iteration_failed", error_type=type(exc).__name__)
             needs_recovery = True

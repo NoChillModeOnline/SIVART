@@ -194,6 +194,29 @@ async def test_a_second_worker_refuses_to_start_and_leaves_running_runs_alone(
     await held()
 
 
+class _LockLost(InMemoryRunStore):
+    """A store whose one-worker lock silently vanishes (a database restart drops the session)."""
+
+    async def worker_lock_held(self) -> bool:
+        return False
+
+
+async def test_a_worker_whose_lock_was_lost_stops_instead_of_serving_on(
+    tmp_path: Path, repo: Path
+) -> None:
+    store = _LockLost()
+    service = _service(tmp_path, repo, store)
+
+    started = await asyncio.wait_for(
+        run_worker(
+            store=store, service=service, clock=lambda: NOW, stop=asyncio.Event(), poll_seconds=0.01
+        ),
+        timeout=5,
+    )
+
+    assert started is True  # it did start; it then gave up the lock it no longer held
+
+
 async def test_the_lock_is_released_when_the_worker_stops(tmp_path: Path, repo: Path) -> None:
     store = InMemoryRunStore()
     stop = asyncio.Event()
