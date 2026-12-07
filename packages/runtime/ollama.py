@@ -33,6 +33,7 @@ class _Tags(BaseModel):
 
 
 MAX_DETECTED_MODELS = 50
+DETECT_TIMEOUT_SECONDS = 1.5  # a lookup must never stall the screen that asks
 
 
 async def installed_models(client: httpx.AsyncClient) -> list[str]:
@@ -42,7 +43,7 @@ async def installed_models(client: httpx.AsyncClient) -> list[str]:
     name. Embedding models cannot chat, so they are skipped.
     """
     try:
-        response = await client.get(TAGS_PATH)
+        response = await client.get(TAGS_PATH, timeout=DETECT_TIMEOUT_SECONDS)
         response.raise_for_status()
         tags = _Tags.model_validate(response.json())
     except (httpx.HTTPError, ValueError):  # ValidationError is a ValueError

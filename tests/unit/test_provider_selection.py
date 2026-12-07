@@ -122,8 +122,8 @@ async def test_with_a_model_the_client_is_built_and_closed(
     await runtime.aclose()
     await engine.dispose()
 
-    assert len(built) == 1
-    assert built[0].is_closed
+    assert len(built) == 4  # ollama plus the three other local servers
+    assert all(c.is_closed for c in built)
 
 
 def test_fallback_models_are_trimmed_and_drop_blanks_and_the_primary(tmp_path: Path) -> None:

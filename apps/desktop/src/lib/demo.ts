@@ -1,5 +1,5 @@
 import { onMcpStatus, onRunList, onStateTransition, onStdout, onWorkerState } from "./events";
-import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type CalendarProviders, type MonthRefresh } from "./types";
+import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type LocalModel, type LocalModels, type CalendarProviders, type MonthRefresh } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
@@ -146,6 +146,12 @@ export const resetDemoIntegrations = (): void => {
   demoState = freshDemoState();
 };
 
+const demoModels: LocalModels = {
+  detected: [{ runtime: "ollama", model: "demo-model:7b" }],
+  selected: null,
+  pinned: false,
+};
+
 /** Harmless answers for every ipc command when running outside Tauri (plain `vite dev`, tests). */
 export const demoIpc = {
   connect: (_token: string): Promise<void> => Promise.resolve(),
@@ -215,6 +221,18 @@ export const demoIpc = {
     const account = demoState.accounts.find((a) => a.id === accountId);
     if (account === undefined || calendars === undefined) return Promise.reject("unknown_connection");
     return Promise.resolve({ loaded: account.last_fetch !== null, calendars: structuredClone(calendars) });
+  },
+
+  localModels: (): Promise<LocalModels> => Promise.resolve(structuredClone(demoModels)),
+
+  chooseLocalModel: (pick: LocalModel): Promise<LocalModels> => {
+    demoModels.selected = pick;
+    return Promise.resolve(structuredClone(demoModels));
+  },
+
+  clearLocalModel: (): Promise<LocalModels> => {
+    demoModels.selected = null;
+    return Promise.resolve(structuredClone(demoModels));
   },
 
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> => {

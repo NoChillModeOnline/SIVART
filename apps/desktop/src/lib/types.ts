@@ -239,6 +239,19 @@ export interface CalendarList {
   calendars: CalendarInfo[];
 }
 
+/** A model on this computer, and which local server has it. */
+export interface LocalModel {
+  runtime: "ollama" | "lmstudio" | "llamacpp" | "jan";
+  model: string;
+}
+
+/** Models the API found, the owner's pick (null = automatic) and whether OLLAMA_MODEL overrides it. */
+export interface LocalModels {
+  detected: LocalModel[];
+  selected: LocalModel | null;
+  pinned: boolean;
+}
+
 export interface CalendarEnabled {
   id: string;
   enabled: boolean;

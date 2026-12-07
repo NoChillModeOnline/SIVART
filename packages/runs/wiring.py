@@ -1,10 +1,18 @@
 """Build the run runtime from settings. The API and the worker share this so they cannot drift."""
 
+import os
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from packages.calendar.auth.tokens import (
+    TokenCacheLocationError,
+    forbidden_roots,
+    resolve_cache_dir,
+)
 from packages.calendar.sql import SqlCalendarStore
 from packages.core.clock import utc_now
 from packages.core.settings import Settings
@@ -12,6 +20,7 @@ from packages.models.ollama import build_ollama_client
 from packages.runs.models import RunStore
 from packages.runs.service import RunService
 from packages.runs.sql import SqlRunStore
+from packages.runtime.local_models import CHOICE_FILE, OPENAI_PORTS, ModelCatalog
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.router import Selection, cache_selection, select_provider
 from packages.skills import meeting_prep, project_status
@@ -27,6 +36,23 @@ class RunRuntime:
     registry: SkillRegistry
     select_provider: Callable[[], Awaitable[Selection]]
     aclose: Callable[[], Awaitable[None]]
+    catalog: ModelCatalog | None = None  # None when the Ollama address is not this machine
+
+
+def _choice_file(settings: Settings) -> Path | None:
+    """Where the owner's model pick is kept: the per-user folder the calendar tokens use, never
+    inside the repo or any folder the app reads or writes. None where that is not allowed."""
+    try:
+        folder = resolve_cache_dir(
+            settings.outlook_token_cache_dir,
+            platform=sys.platform,
+            env=os.environ,
+            home=Path.home(),
+            forbidden=forbidden_roots(settings),
+        )
+    except TokenCacheLocationError:
+        return None
+    return folder / CHOICE_FILE
 
 
 def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
@@ -38,6 +64,19 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
     # client is built. Otherwise it also asks the local server what is installed if no model is set.
     ollama_url = settings.ollama_base_url_checked
     ollama = build_ollama_client(ollama_url) if ollama_url is not None else None
+    catalog = (
+        ModelCatalog(
+            {
+                "ollama": ollama,
+                **{
+                    r: build_ollama_client(f"http://127.0.0.1:{p}") for r, p in OPENAI_PORTS.items()
+                },
+            },
+            _choice_file(settings),
+        )
+        if ollama is not None
+        else None
+    )
 
     async def probe() -> Selection:
         if ollama is None:
@@ -46,13 +85,14 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
             client=ollama,
             ollama_model=settings.ollama_model,
             fallback_models=settings.ollama_fallback_model_list,
+            catalog=catalog,
         )
 
     choose = cache_selection(probe, ttl_seconds=SELECTION_TTL_SECONDS)
 
     async def aclose() -> None:
-        if ollama is not None:
-            await ollama.aclose()
+        if catalog is not None:
+            await catalog.aclose()  # closes the Ollama client too
 
     service = RunService(
         store=store,
@@ -63,4 +103,4 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
         select_provider=choose,
         poll_seconds=1.0,  # how often a running skill is checked for a cancel request
     )
-    return RunRuntime(service, store, registry, choose, aclose)
+    return RunRuntime(service, store, registry, choose, aclose, catalog)

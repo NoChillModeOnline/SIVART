@@ -18,6 +18,7 @@ import {
   isAgentHandle,
   isCalendarAccounts,
   isCalendarEnabled,
+  isLocalModels,
   isCalendarList,
   isContextManifest,
   isEnvStatus,
@@ -44,6 +45,8 @@ import type {
   AgentTask,
   CalendarAccounts,
   CalendarEnabled,
+  LocalModel,
+  LocalModels,
   CalendarList,
   ContextManifest,
   EnvStatus,
@@ -118,6 +121,15 @@ const tauriIpc = {
   emergencyHalt: (): Promise<void> => callVoid("emergency_halt"),
 
   decideApproval: (id: string, approve: boolean): Promise<void> => callVoid("decide_approval", { id, approve }),
+
+  /** Models found on this computer, the owner's pick and whether OLLAMA_MODEL pins one. */
+  localModels: (): Promise<LocalModels> => call(isLocalModels, "list_local_models"),
+
+  chooseLocalModel: (pick: LocalModel): Promise<LocalModels> =>
+    call(isLocalModels, "choose_local_model", { runtime: pick.runtime, model: pick.model }),
+
+  /** Back to automatic: the first Ollama model. */
+  clearLocalModel: (): Promise<LocalModels> => call(isLocalModels, "clear_local_model"),
 
   // ---- Integrations. There is deliberately no sign-in command: adding a Microsoft account happens
   // in the web app, so this app never opens Microsoft's address or any other program. ----

@@ -217,6 +217,8 @@ def _mount_runs_api(
             artifact_root=settings.artifact_root,
             select_provider=runtime.select_provider,
             repo_roots=settings.repo_root_paths,
+            catalog=runtime.catalog,
+            pinned=bool(settings.ollama_model),
         )
     )
     if settings.voice_stt_model:
