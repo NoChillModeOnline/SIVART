@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
+import { displayPath } from "../../lib/project";
 import { useAgentStore } from "../../store/useAgentStore";
 import "@xterm/xterm/css/xterm.css";
 
@@ -145,7 +146,7 @@ export default function CodingAgentView({ active }: { active: boolean }) {
         </label>
         <button className="rounded border border-line px-2 py-1" disabled={!native || !path || status !== "idle"} onClick={() => void start()}>Start</button>
         <button className="rounded border border-line px-2 py-1" disabled={status !== "running"} onClick={() => void stop()}>Stop</button>
-        <span className="truncate text-zinc-400" title={path}>{path || "Select an approved project folder"}</span>
+        <span className="min-w-0 flex-1 truncate text-zinc-400" title={displayPath(path)}>{displayPath(path) || "Select an approved project folder"}</span>
         <button className="rounded border border-line px-2 py-1" disabled={!native} onClick={() => {
           setError("");
           void invoke("open_perplexity").catch(() => setError("Could not open Perplexity in your browser."));

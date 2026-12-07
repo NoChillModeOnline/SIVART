@@ -42,6 +42,7 @@ vi.mock("@xterm/xterm", () => ({
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
+import { useAgentStore } from "../../store/useAgentStore";
 import CodingAgentView from "./CodingAgentView";
 
 beforeEach(() => {
@@ -50,6 +51,16 @@ beforeEach(() => {
   state.channels = [];
   state.written = [];
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+});
+
+describe("CodingAgentView folder", () => {
+  it("shows a plain Windows path, not the verbatim one", () => {
+    useAgentStore.setState({ projectPath: "\\\\?\\D:\\App Development\\SIVART" });
+    state.attach = () => Promise.reject("terminal_not_running");
+    render(<CodingAgentView active />);
+    expect(screen.getByText("D:\\App Development\\SIVART")).toBeInTheDocument();
+    useAgentStore.setState({ projectPath: "" });
+  });
 });
 
 describe("CodingAgentView after a page reload", () => {
