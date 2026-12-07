@@ -62,7 +62,7 @@ export function RightPane() {
   return (
     <aside className="flex h-full flex-col gap-4 overflow-auto bg-pane p-3" aria-label="Pipeline and sub-agents">
       <section>
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">SPWA pipeline</h2>
+        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">Stages</h2>
         <Rail />
       </section>
 

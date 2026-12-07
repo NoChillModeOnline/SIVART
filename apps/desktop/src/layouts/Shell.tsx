@@ -18,6 +18,11 @@ import { useUiStore } from "../store/useUiStore";
 import { ArtifactCanvas } from "../components/center/ArtifactCanvas";
 import { DiffView } from "../components/center/DiffView";
 import { TerminalView } from "../components/center/TerminalView";
+import { WorkspaceEmpty } from "../components/center/WorkspaceEmpty";
+import { useApprovalStore } from "../store/useApprovalStore";
+import { useArtifactStore } from "../store/useArtifactStore";
+import { useRunsStore } from "../store/useRunsStore";
+import { useTerminalStore } from "../store/useTerminalStore";
 import { ApprovalModal } from "../components/hitl/ApprovalModal";
 import { LeftPane } from "../components/left/LeftPane";
 import { DagViewSwitch } from "../components/pipeline/DagViewSwitch";
@@ -68,6 +73,13 @@ export function Shell() {
     if (bottomTab === "coding") setCodingOpened(true);
   }, [bottomTab]);
   const setBottomTab = useUiStore((s) => s.setBottomTab);
+  // Nothing to show: one workspace card stands in for the canvas, diff and terminal. They stay mounted
+  // underneath (Monaco throws if it is unmounted while empty, and the terminal keeps buffering output).
+  const noArtifacts = useArtifactStore((s) => s.payloads.length === 0);
+  const noApprovals = useApprovalStore((s) => s.queue.length === 0);
+  const noOutput = useTerminalStore((s) => s.runIds.length === 0);
+  const noRuns = useRunsStore((s) => s.runs.length === 0);
+  const idle = noArtifacts && noApprovals && noOutput && noRuns && bottomTab === "terminal";
   const connectOpen = useConnectionStore((s) => s.dialogOpen);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
 
@@ -92,7 +104,7 @@ export function Shell() {
   }, [setShortcutsOpen]);
 
   return (
-    <div className="flex h-full flex-col gap-2 p-2">
+    <div className="flex h-full flex-col gap-3 p-3">
       <Backdrop />
       <PerformanceDialog />
       <TopBar />
@@ -121,6 +133,15 @@ export function Shell() {
             </>
           )}
           <Panel id="center" minSize="30%">
+            <div className="relative h-full">
+            {idle && (
+              <div className="absolute inset-0 z-10">
+                <Frame title="Workspace" accent="scanner" order={2}>
+                  <WorkspaceEmpty />
+                </Frame>
+              </div>
+            )}
+            <div className={cn("h-full", idle && "invisible")} aria-hidden={idle}>
             <Group orientation="vertical" id="sivart-center" defaultLayout={centerLayout.defaultLayout} onLayoutChanged={centerLayout.onLayoutChanged}>
               <Panel id="surface" defaultSize="66%" minSize="25%">
                 <Group orientation="horizontal" id="sivart-surface" defaultLayout={surfaceLayout.defaultLayout} onLayoutChanged={surfaceLayout.onLayoutChanged}>
@@ -175,6 +196,8 @@ export function Shell() {
                 </Frame>
               </Panel>
             </Group>
+            </div>
+            </div>
           </Panel>
           {showRight && (
             <>

@@ -183,7 +183,14 @@ export function TerminalView() {
           Paused. Output is still being recorded.
         </p>
       )}
-      <div ref={host} className="min-h-0 flex-1 bg-canvas p-1" data-testid="terminal" />
+      <div className="relative min-h-0 flex-1 bg-canvas">
+        <div ref={host} className="h-full p-1" data-testid="terminal" />
+        {runIds.length === 0 && (
+          <p className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-xs text-zinc-500">
+            <span className="mr-2 text-scanner">$</span> Run output streams here. Start a run to see it.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

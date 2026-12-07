@@ -33,8 +33,8 @@ export function Frame({
       style={style}
       className={cn("surface rise flex h-full min-h-0 flex-col overflow-hidden rounded-lg", className)}
     >
-      <header className="pane-head flex h-9 shrink-0 items-center justify-between border-b border-line px-3">
-        <h2 className="flex items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-300">
+      <header className="pane-head flex h-10 shrink-0 items-center justify-between border-b border-line px-3.5">
+        <h2 className="flex items-center gap-2.5 text-[13px] font-semibold text-zinc-100">
           <span className="pane-dot" aria-hidden />
           {title}
         </h2>

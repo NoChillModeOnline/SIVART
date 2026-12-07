@@ -114,7 +114,7 @@ export function LeftPane() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-2" aria-label="Context and tools">
       <ProjectSetup />
-      <Frame title="Pinned context files" accent="scanner" order={2} className="h-auto min-h-0 flex-[1.1]" bodyClassName="overflow-auto p-3">
+      <Frame title="Pinned context files" accent="scanner" order={2} className="h-auto min-h-0 shrink" bodyClassName="overflow-auto p-3">
         <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-400">
           <Folder size={14} /> context
         </div>
@@ -144,7 +144,7 @@ export function LeftPane() {
         </ul>
       </Frame>
 
-      <Frame title="MCP servers" accent="auditor" order={3} className="h-auto min-h-0 flex-1" bodyClassName="overflow-auto p-3">
+      <Frame title="MCP servers" accent="auditor" order={3} className="h-auto min-h-0 shrink" bodyClassName="overflow-auto p-3">
         {Object.keys(servers).length === 0 && <p className="text-xs text-zinc-400">No servers reported.</p>}
         <Accordion.Root type="multiple" className="space-y-0.5">
           {Object.values(servers).map((srv) => (
@@ -181,7 +181,7 @@ export function LeftPane() {
         </Accordion.Root>
       </Frame>
 
-      <Frame title="Token memory gauge" accent="planner" order={4} className="h-auto shrink-0">
+      <Frame title="Token memory gauge" accent="planner" order={4} className="mt-auto h-auto shrink-0">
         <TokenGauge used={used} total={total} />
       </Frame>
     </div>
