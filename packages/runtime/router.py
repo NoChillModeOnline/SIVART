@@ -33,15 +33,16 @@ async def select_provider(
 ) -> Selection:
     """Deterministic, local-only routing. It never falls through to a paid provider by itself.
 
-    The primary model wins; otherwise the first installed fallback, in the order given. Fallbacks
-    alone never turn a model on. With no model set, the first chat model installed on this machine
-    is used (`ollama_detected`), so nothing has to be typed into .env.
+    The owner's pick in the app wins; then the primary model; otherwise the first installed
+    fallback, in the order given. Fallbacks alone never turn a model on. With no model set, the
+    first chat model installed on this machine is used (`ollama_detected`), so nothing has to be
+    typed into .env.
     """
+    # The owner's pick, if still installed, beats OLLAMA_MODEL. Never a server not picked.
+    picked = catalog.read_choice() if catalog is not None else None
+    if catalog is not None and picked is not None and picked in await catalog.detect():
+        return Selection(catalog.provider(picked), "local_chosen")
     if not ollama_model:
-        # The owner's pick, if that model is still installed. Never a server the owner did not pick.
-        picked = catalog.read_choice() if catalog is not None else None
-        if catalog is not None and picked is not None and picked in await catalog.detect():
-            return Selection(catalog.provider(picked), "local_chosen")
         # shortcut: the first model the server lists, no ranking by size; pin one with OLLAMA_MODEL.
         for name in await installed_models(client):
             return Selection(OllamaProvider(client=client, model=name), "ollama_detected")

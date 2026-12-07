@@ -35,11 +35,11 @@ describe("ModelChooser", () => {
     await waitFor(() => expect(clear).toHaveBeenCalled());
   });
 
-  it("is locked and says why when OLLAMA_MODEL pins it", async () => {
+  it("stays switchable and says Automatic uses OLLAMA_MODEL", async () => {
     vi.spyOn(ipc, "localModels").mockResolvedValue({ ...base, pinned: true });
     render(<ModelChooser />);
     expect(await screen.findByText(/OLLAMA_MODEL/)).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /l1/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /l1/ })).toBeEnabled();
   });
 
   it("says so when nothing is installed, and shows a failure as its code", async () => {

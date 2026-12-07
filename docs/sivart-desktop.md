@@ -291,7 +291,7 @@ server and Jan, each on its fixed `127.0.0.1` port. Nothing is scanned beyond th
 default) uses the first Ollama model, as before. Picking another model sends run summaries to that server; the
 pick is kept in the same per-user folder as the calendar tokens, never in the repo, and is ignored if the model
 is no longer installed. Only Ollama is ever used without a pick, so a stray process on a common port (8080)
-never receives project facts. `OLLAMA_MODEL` in `.env` still overrides everything and locks the card.
+never receives project facts. Your pick beats `OLLAMA_MODEL` in `.env`; **Automatic** goes back to it.
 
 ## Calendar view
 

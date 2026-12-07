@@ -30,7 +30,7 @@ export function ModelChooser() {
   useEffect(() => apply(ipc.localModels()), [apply]);
 
   const detected = models?.detected ?? [];
-  const disabled = models === null || models.pinned;
+  const disabled = models === null;
   return (
     <Frame title="Local model" accent="planner" order={2} className="h-auto min-h-0 shrink" bodyClassName="space-y-1 p-3 text-xs">
       {error !== null && (
@@ -38,7 +38,7 @@ export function ModelChooser() {
           {reasonText(error)}
         </p>
       )}
-      {models?.pinned === true && <p className="text-zinc-400">OLLAMA_MODEL in .env decides this.</p>}
+      {models?.pinned === true && <p className="text-zinc-400">"Automatic" uses OLLAMA_MODEL from .env.</p>}
       {models !== null && detected.length === 0 && <p className="text-zinc-400">No local model found.</p>}
       {detected.length > 0 && (
         <fieldset disabled={disabled} className="space-y-0.5">
