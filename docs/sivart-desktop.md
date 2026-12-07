@@ -286,3 +286,10 @@ the terminal session. Switching tabs or reloading the window keeps the session o
 last 256 KiB of output and a reloaded page re-attaches to it (`attach_coding_agent`). Closing the window ends the
 session. The clients use their own sign-in,
 permissions and usage limits. The desktop launch excludes inherited provider API keys for Anthropic, OpenAI, Google, and Perplexity.
+
+## One-click start
+
+Double-click `Start SIVART.bat` (or run `.\scripts\start-sivart.ps1`). It starts Docker and the database if they are
+not running, then the API and the worker if they are not already up, then the desktop app. Closing the app window
+stops the API and worker it started (ones that were already running are left alone). Logs are in
+`%LOCALAPPDATA%\SIVART\logs`.
