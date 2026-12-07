@@ -80,4 +80,6 @@ async def test_the_speech_client_ignores_proxy_environment(monkeypatch: pytest.M
 
     monkeypatch.setattr(main.httpx, "AsyncClient", Recording)
     make_app()
-    assert [o["trust_env"] for o in seen] == [False]  # text and audio stay on this machine
+    # Every client (speech, local model lookup) stays on this machine: none reads proxy settings.
+    assert seen
+    assert all(o["trust_env"] is False for o in seen)

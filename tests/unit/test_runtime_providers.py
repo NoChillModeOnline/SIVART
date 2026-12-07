@@ -146,14 +146,76 @@ async def test_router_with_no_installed_model_degrades_to_no_model(
     assert chosen.reason == "ollama_unavailable"
 
 
+def _tags(*names: str) -> None:
+    respx.get(f"{BASE}/api/tags").mock(
+        return_value=httpx.Response(200, json={"models": [{"name": n} for n in names]})
+    )
+
+
+@respx.mock
 async def test_fallbacks_alone_never_enable_a_model(client: httpx.AsyncClient) -> None:
+    _tags()  # nothing installed
     chosen = await select_provider(client=client, ollama_model=None, fallback_models=("small",))
     assert chosen.reason == "no_model_configured"
 
 
+@respx.mock
+async def test_with_no_model_set_the_first_installed_one_is_detected(
+    client: httpx.AsyncClient,
+) -> None:
+    _tags(
+        "nomic-embed-text:latest", "big:latest", "small"
+    )  # an embedding model is not a chat model
+    chosen = await select_provider(client=client, ollama_model=None)
+    assert chosen.reason == "ollama_detected"
+    assert chosen.provider.is_model is True
+    assert getattr(chosen.provider, "model", None) == "big:latest"
+
+
+@respx.mock
+async def test_detection_with_only_embedding_models_means_no_model(
+    client: httpx.AsyncClient,
+) -> None:
+    _tags("nomic-embed-text:latest")
+    chosen = await select_provider(client=client, ollama_model=None)
+    assert (chosen.provider.is_model, chosen.reason) == (False, "no_model_configured")
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "tags",
+    [
+        httpx.Response(500),
+        httpx.Response(200, json={"models": "nope"}),
+        httpx.Response(200, content=b"not json"),
+        httpx.ConnectError("down"),
+    ],
+)
+async def test_detection_failure_means_no_model_never_an_error(
+    client: httpx.AsyncClient, tags: httpx.Response | Exception
+) -> None:
+    route = respx.get(f"{BASE}/api/tags")
+    if isinstance(tags, Exception):
+        route.mock(side_effect=tags)
+    else:
+        route.mock(return_value=tags)
+    chosen = await select_provider(client=client, ollama_model=None)
+    assert (chosen.provider.is_model, chosen.reason) == (False, "no_model_configured")
+
+
+@respx.mock
+async def test_a_configured_model_wins_over_detection(client: httpx.AsyncClient) -> None:
+    _tags("other", "m")
+    chosen = await select_provider(client=client, ollama_model="m")
+    assert chosen.reason == "ollama_available"
+    assert getattr(chosen.provider, "model", None) == "m"
+
+
+@respx.mock
 async def test_router_with_nothing_configured_never_reaches_for_a_paid_provider(
     client: httpx.AsyncClient,
 ) -> None:
+    _tags()
     chosen = await select_provider(client=client, ollama_model=None)
     assert chosen.provider.name == "none"
     assert chosen.reason == "no_model_configured"

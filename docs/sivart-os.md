@@ -14,7 +14,7 @@ hashed. Nothing here can act outside this machine.
 | Sub-agents: a skill starts specialist skills as child runs (ADR 0004) | Core: child runs, limits, cancel cascade (unit, contract and Postgres tests) | No sub-agent skills registered yet | Proposing approval-gated tool calls from a sub-agent; GUI grouping |
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
 | Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
-| Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the no-model fallback | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
+| Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the first chat model Ollama has installed (reason `ollama_detected`), else the no-model fallback; `/propose` still needs `OLLAMA_MODEL` | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
 | Phase 1: work orders (signal, plan, approval, execute, receipt, verify, manual reconcile), `/signals` and `/workorders` routes | Backend implemented; unit and Postgres integration tests pass (`make test` 1132 passed, 1 skipped, 96.74% coverage, before a last small backend change). Not yet run against a live GUI/desktop. In PR #27 | Only a FAKE adapter (`fake.tasks.create`); no real connector | Sweeper for stuck work orders, resume of `blocked`, more types and steps |
 | Web Approvals page; cookie auth on `/approvals`, `/actions`, `/workorders` | Implemented in PR #27, unit-tested. Command and Workflows pages implemented; `e2e/workflows.spec.ts` (which approves through the Approvals page) was not run locally (no Docker/Postgres), CI runs it | | |
 | Scheduler | | | Phase 3 |
@@ -134,7 +134,7 @@ Set these in `.env` (`.env.example` lists every name):
 | `ARTIFACT_ROOT` | `var/artifacts` | Where reports are written (git-ignored) |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Hosts a browser session may use |
 | `SESSION_TTL_MINUTES` | `480` | Cookie lifetime (5 to 1440) |
-| `OLLAMA_MODEL` | unset | Local model for run summaries; unset means the no-model fallback |
+| `OLLAMA_MODEL` | unset | Pin the local model for run summaries; unset means the first chat model Ollama has installed, else the no-model fallback. `/propose` only works when this is set |
 | `POSTGRES_HOST_PORT` | `5432` | Host port Docker publishes Postgres on (compose only) |
 | `OBSIDIAN_VAULT` | empty (tools off) | Your Obsidian vault folder; turns on the `obsidian.*` tools |
 | `OWNER_ID` | `owner` | Identity recorded on submitted actions and approval decisions |

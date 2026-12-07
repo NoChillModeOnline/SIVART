@@ -7,7 +7,7 @@ import httpx
 import structlog
 
 from packages.runtime.nomodel import NoModelProvider
-from packages.runtime.ollama import OllamaProvider
+from packages.runtime.ollama import OllamaProvider, installed_models
 from packages.runtime.provider import ModelProvider
 
 log = structlog.get_logger(__name__)
@@ -31,10 +31,14 @@ async def select_provider(
 ) -> Selection:
     """Deterministic, local-only routing. It never falls through to a paid provider by itself.
 
-    The primary model wins; otherwise the first installed fallback, in the order given.
-    Fallbacks alone never turn a model on.
+    The primary model wins; otherwise the first installed fallback, in the order given. Fallbacks
+    alone never turn a model on. With no model set, the first chat model installed on this machine
+    is used (`ollama_detected`), so nothing has to be typed into .env.
     """
     if not ollama_model:
+        # shortcut: the first model the server lists, no ranking by size; pin one with OLLAMA_MODEL.
+        for name in await installed_models(client):
+            return Selection(OllamaProvider(client=client, model=name), "ollama_detected")
         return Selection(NoModelProvider(), "no_model_configured")
     primary = OllamaProvider(client=client, model=ollama_model)
     if await primary.available():

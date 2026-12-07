@@ -103,6 +103,7 @@ describe("reason text", () => {
     expect(reasonText("brand_new_code")).toBe("brand_new_code");
     expect(reasonText(null)).toBe("");
     expect(routingText("no_model_configured")).toBe("No model configured");
+    expect(routingText("ollama_detected")).toBe("Local model (Ollama), found automatically");
   });
 });
 

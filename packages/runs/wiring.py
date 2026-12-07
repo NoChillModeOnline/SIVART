@@ -34,14 +34,10 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
     project_status.register(registry)
     meeting_prep.register(registry, SqlCalendarStore(engine))
     store = SqlRunStore(engine)
-    # No model configured, or an Ollama address that is not plain http to this machine, means
-    # nothing to talk to, so no HTTP client is built.
+    # An Ollama address that is not plain http to this machine means nothing to talk to, so no HTTP
+    # client is built. Otherwise it also asks the local server what is installed if no model is set.
     ollama_url = settings.ollama_base_url_checked
-    ollama = (
-        build_ollama_client(ollama_url)
-        if settings.ollama_model and ollama_url is not None
-        else None
-    )
+    ollama = build_ollama_client(ollama_url) if ollama_url is not None else None
 
     async def probe() -> Selection:
         if ollama is None:

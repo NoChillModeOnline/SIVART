@@ -173,6 +173,8 @@ make logs                   # follow container logs
 
 ## Ollama down or cold
 
+- With `OLLAMA_MODEL` unset, runs use the first chat model Ollama has installed (re-checked every few seconds, so an Ollama
+  started later is picked up). Set `OLLAMA_MODEL` to pin one. `/propose` needs it set.
 - Runs still succeed without a model, with a deterministic summary that says so (`docs/sivart-os.md`). `/propose`
   returns `unavailable` (502, reason code only).
 - First call after a load can exceed the timeout: the live eval hit a 180 s `ReadTimeout` on a cold model and

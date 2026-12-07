@@ -32,6 +32,25 @@ class _Tags(BaseModel):
     models: list[_Installed] = []  # pydantic copies defaults per instance
 
 
+MAX_DETECTED_MODELS = 50
+
+
+async def installed_models(client: httpx.AsyncClient) -> list[str]:
+    """Chat models installed on the local server, in the order it lists them. Empty on any failure.
+
+    The names are untrusted text: they are only ever sent back to the same local server as a model
+    name. Embedding models cannot chat, so they are skipped.
+    """
+    try:
+        response = await client.get(TAGS_PATH)
+        response.raise_for_status()
+        tags = _Tags.model_validate(response.json())
+    except (httpx.HTTPError, ValueError):  # ValidationError is a ValueError
+        return []
+    names = (m.name for m in tags.models if "embed" not in m.name.lower())
+    return list(names)[:MAX_DETECTED_MODELS]
+
+
 class OllamaProvider:
     """Local inference on this machine. Nothing leaves it, so billed cost is exactly zero."""
 
