@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as halt from "../lib/halt";
 import { ipc } from "../lib/ipc";
 import { useAgentStore } from "../store/useAgentStore";
+import { useArtifactStore } from "../store/useArtifactStore";
 import { useUiStore } from "../store/useUiStore";
 import { Shell } from "./Shell";
 
@@ -111,7 +112,7 @@ describe("global hotkeys", () => {
     setWidth(1000);
     render(<Shell />);
     const names = Array.from(document.querySelectorAll<HTMLElement>("[data-pane]")).map((p) => p.dataset.pane);
-    expect(names).toEqual(["Top bar", "Artifact canvas", "Monaco code diff", "Embedded terminal"]);
+    expect(names).toEqual(["Top bar", "Workspace", "Artifact canvas", "Monaco code diff", "Embedded terminal"]);
     expect(screen.getByRole("button", { name: /Context pane \(window too narrow\)/ })).toBeDisabled();
   });
 
@@ -133,10 +134,22 @@ describe("global hotkeys", () => {
   });
 });
 
+it("an idle window shows one workspace card, and any activity brings the three panes back", () => {
+  useUiStore.setState({ bottomTab: "terminal" });
+  useArtifactStore.setState({ payloads: [] });
+  const { unmount } = render(<Shell />);
+  expect(screen.getByTestId("workspace-empty")).toBeInTheDocument();
+  unmount();
+  useArtifactStore.setState({ payloads: [{ title: "t" }] });
+  render(<Shell />);
+  expect(screen.queryByTestId("workspace-empty")).toBeNull();
+  useArtifactStore.setState({ payloads: [] });
+});
+
 it("shows the coding and research clients without starting them in browser mode", async () => {
   useUiStore.setState({ bottomTab: "terminal" });
   render(<Shell />);
-  fireEvent.click(screen.getByRole("tab", { name: "Coding Agents" }));
+  fireEvent.click(screen.getByRole("button", { name: "Coding Agents" })); // idle: the workspace card offers it
   const panel = await screen.findByRole("tabpanel", { name: "Coding agents" });
   expect(panel).toBeVisible();
   expect(screen.getByRole("option", { name: /Claude Code/ })).toBeInTheDocument();

@@ -20,6 +20,7 @@
         "minWidth": 960,
         "minHeight": 600,
         "resizable": true,
+        "theme": "Dark",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-gpu-rasterization --enable-zero-copy"
       }
     ],

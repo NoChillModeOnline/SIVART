@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useArtifactStore } from "../../store/useArtifactStore";
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard, Play } from "lucide-react";
+import { useUiStore } from "../../store/useUiStore";
+import { Button } from "../ui/button";
 import { EmptyState } from "../ui/empty-state";
 import { isRecord } from "../../lib/guards";
 import type { ChartSeries, ConfigOption, FormField, Widget } from "../../lib/types";
@@ -211,7 +213,14 @@ export function ArtifactCanvas({ payloads }: { payloads?: unknown[] }) {
     <div className="grid h-full auto-rows-min gap-3 overflow-auto p-3 md:grid-cols-2" data-testid="artifact-canvas">
       {widgets.length === 0 && (
         <div className="col-span-full min-h-[14rem]">
-          <EmptyState icon={LayoutDashboard}>
+          <EmptyState
+            icon={LayoutDashboard}
+            action={
+              <Button variant="primary" size="sm" onClick={() => useUiStore.getState().setRunDialogOpen(true)}>
+                <Play size={12} /> Start a run
+              </Button>
+            }
+          >
             No artifacts yet. Charts, tables and forms streamed by agents appear here.
           </EmptyState>
         </div>

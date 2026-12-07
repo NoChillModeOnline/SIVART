@@ -45,14 +45,14 @@ function Stat({
   const tilt = useTilt<HTMLDivElement>(10);
   return (
     <div
-      className="tilt flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line/70 bg-canvas/40 px-2.5 py-1"
+      className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-1"
       aria-label={label}
       ref={tilt.ref}
       onPointerMove={tilt.onPointerMove}
       onPointerLeave={tilt.onPointerLeave}
     >
       <div className="leading-tight">
-        <div className="font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">{label}</div>
+        <div className="font-mono text-xs uppercase tracking-[0.1em] text-zinc-400">{label}</div>
         <div
           className="font-mono text-[13px] font-medium"
           style={{ color: tone, textShadow: `0 0 12px color-mix(in srgb, ${tone} 45%, transparent)` }}
@@ -85,11 +85,11 @@ function Telemetry() {
   const latency = useAgentStore((s) => s.latencyMs);
   // Hidden in a narrow window so the buttons on the right keep their room.
   return (
-    <div className="ml-auto flex items-center gap-5 max-[1350px]:hidden" aria-label="Telemetry">
+    <div className="ml-auto flex items-center divide-x divide-line/60 rounded-lg border border-line/70 bg-canvas/40 py-0.5 max-[1350px]:hidden" aria-label="Telemetry">
       <Stat label="CPU" value={`${cpu.toFixed(1)}%`} tone="var(--c-scanner)" history={cpuHistory} max={100} />
       <Stat label="MEM" value={`${mem.toFixed(1)}%`} sub={`${memGb.toFixed(1)} GB`} tone="var(--c-worker)" history={memHistory} max={100} />
       <Stat label="NET" value={`${net.toFixed(1)} Mb/s`} tone="var(--c-auditor)" history={netHistory} />
-      <div className="flex items-center gap-5 max-[1500px]:hidden">
+      <div className="flex items-center divide-x divide-line/60 border-l border-line/60 max-[1500px]:hidden">
         <Stat label="FPS" value={fps === null ? "–" : String(fps)} tone="var(--c-text)" />
         <Stat label="TPS" value={tps === null ? "–" : `${tps}`} tone="var(--c-text)" />
         <Stat label="API" value={latency === null ? "– ms" : `${latency} ms`} tone="var(--c-text)" />
@@ -119,7 +119,7 @@ export function TopBar() {
 
   return (
     <header
-      className="surface flex h-14 items-center gap-3 rounded-lg px-3"
+      className="surface flex h-14 items-center gap-4 px-4"
       role="banner"
       data-pane="Top bar"
       tabIndex={-1}
@@ -127,7 +127,7 @@ export function TopBar() {
       <Logo />
       <span className="h-7 w-px shrink-0 bg-line" aria-hidden />
       <div className="min-w-[8rem] max-w-[22rem] shrink leading-tight">
-        <div className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">Project context</div>
+        <div className="whitespace-nowrap font-mono text-xs uppercase tracking-[0.1em] text-zinc-400">Project context</div>
         <div className="truncate font-mono text-xs text-zinc-200" data-testid="project-path" title={displayPath(projectPath)}>
           {displayPath(projectPath) || "No project: set SIVART_APPROVED_ROOTS or start a run"}
         </div>
@@ -150,7 +150,7 @@ export function TopBar() {
       </div>
 
       <div className="shrink-0 leading-tight">
-        <div className="mb-0.5 flex items-baseline gap-1.5 whitespace-nowrap font-mono text-xs uppercase tracking-[0.16em] text-zinc-400">
+        <div className="mb-0.5 flex items-baseline gap-1.5 whitespace-nowrap font-mono text-xs uppercase tracking-[0.1em] text-zinc-400">
           Autonomy level
           <span className="font-sans text-[10px] normal-case tracking-normal text-zinc-500">(UI only, not enforced)</span>
         </div>

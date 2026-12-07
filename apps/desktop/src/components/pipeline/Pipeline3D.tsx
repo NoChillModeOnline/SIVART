@@ -176,11 +176,11 @@ export default function Pipeline3D() {
           s.shell.rotation.x += look.spin * 0.6 * dt;
           s.ring.rotation.z += look.spin * 0.5 * dt;
         }
-        const text = `${STAGES[i]} · ${status.replaceAll("_", " ")}`;
+        const text = status.replaceAll("_", " ");
         if (labelText[i] !== text) {
           labelText[i] = text;
-          const label = labels.current[i];
-          if (label) label.textContent = text;
+          const state = labels.current[i]?.querySelector("[data-state]");
+          if (state) state.textContent = text;
         }
       });
 
@@ -204,7 +204,9 @@ export default function Pipeline3D() {
         if (!label) return;
         s.group.getWorldPosition(tmp);
         tmp.project(camera);
-        label.style.transform = `translate(${((tmp.x * 0.5 + 0.5) * w + 58).toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * h - 7).toFixed(1)}px)`;
+        // Beside the stage, but never past the right edge: a narrow pane pulls the label back over the solid.
+        const x = Math.min((tmp.x * 0.5 + 0.5) * w + 58, w - label.offsetWidth - 8);
+        label.style.transform = `translate(${x.toFixed(1)}px, ${((-tmp.y * 0.5 + 0.5) * h - 14).toFixed(1)}px)`;
       });
     };
 
@@ -292,10 +294,14 @@ export default function Pipeline3D() {
             labels.current[i] = node;
           }}
           data-testid={`label-${stage}`}
-          className="pointer-events-none absolute top-0 left-0 whitespace-nowrap font-mono text-xs uppercase tracking-[0.16em] text-zinc-300"
+          className="pointer-events-none absolute top-0 left-0 whitespace-nowrap font-mono uppercase leading-tight"
           style={{ textShadow: "0 1px 6px var(--c-canvas)" }}
         >
-          {stage}
+          <span className="block text-xs font-semibold tracking-[0.16em] text-zinc-200">{stage}</span>
+          <span className="sr-only"> · </span>
+          <span data-state className="block text-[10px] tracking-[0.12em] text-zinc-400">
+            idle
+          </span>
         </div>
       ))}
     </div>
