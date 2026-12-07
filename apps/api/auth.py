@@ -146,23 +146,6 @@ class OwnerAccess:
         )
 
     @classmethod
-    def build(
-        cls,
-        token: SecretStr | None,
-        session_ttl: timedelta,
-        allowed_hosts: Sequence[str],
-        clock: Callable[[], datetime],
-        limits: Limits,
-    ) -> "OwnerAccess":
-        return cls(
-            token=token,
-            session_ttl=session_ttl,
-            allowed_hosts=allowed_hosts,
-            clock=clock,
-            limits=limits,
-        )
-
-    @classmethod
     def unlimited(
         cls,
         token: SecretStr | None,
@@ -170,10 +153,16 @@ class OwnerAccess:
         allowed_hosts: Sequence[str],
         clock: Callable[[], datetime],
     ) -> "OwnerAccess":
-        """For tests that do not care about limits only; production wiring must use `build`."""
+        """For tests that do not care about limits only; production passes real `limits`."""
         huge = 10**9
         limits = Limits.of(failures=huge, owner=huge, run=huge, propose=huge)
-        return cls.build(token, session_ttl, allowed_hosts, clock, limits)
+        return cls(
+            token=token,
+            session_ttl=session_ttl,
+            allowed_hosts=allowed_hosts,
+            clock=clock,
+            limits=limits,
+        )
 
     @property
     def sessions(self) -> SessionSigner:

@@ -1,6 +1,14 @@
 /** Plain-language text for a run's reason code. Unknown codes are shown as-is (they are codes, not messages). */
 const REASONS: Record<string, string> = {
   path_denied: "the folder is outside the API's REPO_ROOTS",
+  not_a_git_repo: "that folder is not a git repository",
+  git_unavailable: "git could not be started on this machine",
+  git_timeout: "git took too long to answer",
+  unsafe_repo_config: "the repository's git config can run programs, so it was not read",
+  gitdir_outside_roots: "the repository's git data lives outside the approved folders",
+  internal_error: "something unexpected went wrong; details are in the server log",
+  manifest_changed: "the skill changed after this run was queued; start a new run",
+  worker_restarted: "the worker restarted while this run was in progress",
   invalid_input: "the skill rejected its input",
   spawn_denied: "the skill tried to start a sub-agent it may not start",
   child_failed: "a sub-agent it started did not finish",

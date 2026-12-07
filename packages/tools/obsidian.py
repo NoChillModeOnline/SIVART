@@ -13,6 +13,7 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -196,15 +197,21 @@ class ObsidianWriteHandler:
         if not folder.is_dir():
             raise PathDeniedError(_DENIED)
         target = folder / parts[-1]
+        # Written aside, then linked in: link fails if the target exists, so a note appears whole or
+        # not at all. A crash mid-write must not leave a cut-short note that blocks every retry.
+        scratch = folder / f".sivart-{uuid4().hex}.tmp"
         try:
-            with target.open("x", encoding="utf-8", newline="\n") as handle:
+            with scratch.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(args.content)
+            os.link(scratch, target)
         except FileExistsError:
             if _is_link(target) or not target.is_file():
                 raise PathDeniedError(_DENIED) from None
             if target.read_text("utf-8") != args.content:
                 raise ObsidianConflictError("a different note already exists there") from None
             return {"path": "/".join(parts), "created": False}
+        finally:
+            scratch.unlink(missing_ok=True)
         return {"path": "/".join(parts), "created": True}
 
     def _append(self, args: ObsidianWriteArgs, key: str) -> dict[str, Any]:

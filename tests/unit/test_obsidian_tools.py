@@ -226,6 +226,22 @@ def test_create_is_idempotent_for_the_same_content_and_refuses_to_overwrite_diff
     assert (vault / "n.md").read_text("utf-8") == "same"
 
 
+def test_a_create_that_fails_midway_leaves_no_partial_note_and_can_be_retried(
+    vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk went away")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("packages.tools.obsidian.os.link", broken)
+        with pytest.raises(OSError, match="disk went away"):
+            _write(vault, "half.md", "whole note", "create")
+
+    assert not (vault / "half.md").exists()
+    assert [p.name for p in vault.iterdir() if p.name.startswith(".sivart-")] == []
+    assert _write(vault, "half.md", "whole note", "create")["created"] is True
+
+
 def test_create_never_overwrites_an_existing_note(vault: Path) -> None:
     before = (vault / "Ideas.md").read_text("utf-8")
     with pytest.raises(ObsidianConflictError):
