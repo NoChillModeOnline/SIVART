@@ -1,0 +1,33 @@
+name: sivart-chatterbox
+
+# Local Chatterbox text-to-speech server for the Speak button (docs/sivart-desktop.md, "Natural voice").
+# Needs an NVIDIA GPU with about 5-7 GB of free video memory. SIVART never starts this; you do:
+#   docker compose -f docker/chatterbox/compose.yaml up -d --build   # first build, then first start downloads the model
+#   docker compose -f docker/chatterbox/compose.yaml stop            # frees the GPU
+#   docker compose -f docker/chatterbox/compose.yaml start
+
+services:
+  chatterbox:
+    build: .
+    image: sivart-chatterbox:local
+    ports:
+      # loopback only: the server has no login
+      - "127.0.0.1:4123:4123"
+    volumes:
+      - models:/cache
+      - voices:/voices
+      - longtext:/data/long_text_jobs
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  models:
+  voices:
+  longtext:
