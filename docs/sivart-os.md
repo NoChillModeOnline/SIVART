@@ -11,7 +11,8 @@ hashed. Nothing here can act outside this machine.
 | GUI shell, Overview, Skills, Runs, live activity panel | Yes. Automated: 12 Playwright tests in real Chrome (phone width, themes, sign-out, CSP, a full run) | | Projects, Automations, Memory, Research, Content, Settings pages |
 | `project-status` skill (read-only) | Yes. Ran on this repository end to end | | Other starter skills |
 | Run lifecycle: queued, running, succeeded, failed, cancelling, cancelled | Yes (unit, contract and Postgres tests, live run) | `awaiting_approval` exists in the schema but nothing sets it | Approval-gated skills |
-| Sub-agents: a skill starts specialist skills as child runs (ADR 0004) | Core: child runs, limits, cancel cascade (unit, contract and Postgres tests) | No sub-agent skills registered yet | Proposing approval-gated tool calls from a sub-agent; GUI grouping |
+| Sub-agents: a skill starts specialist skills as child runs (ADR 0004) | Core: child runs, limits, cancel cascade (unit, contract and Postgres tests). `project-briefing` spawns `project-status` and `status-note-drafter` | | GUI grouping |
+| Proposals: a run parks approval-gated tool calls for the owner (ADR 0009) | `ProposalSink`, `run_proposals` table and trigger, `/proposals` owner routes (unit, contract and Postgres tests). `status-note-drafter` proposes one `obsidian.write` | Needs `OBSIDIAN_VAULT` and `ENCRYPTION_MASTER_KEY`; without them the draft is still the result, with a reason | GUI for proposals (API only today) |
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
 | Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
 | Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the first chat model Ollama has installed (reason `ollama_detected`), else the no-model fallback; `/propose` still needs `OLLAMA_MODEL` | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
@@ -52,6 +53,21 @@ busy with the parent. What may spawn is decided by code: the parent's manifest l
 approval cannot be a child. The parent's events show `child_started` and `child_finished`; a failed or cancelled
 child raises `ChildRunFailed` (handle it to degrade, or the parent fails with `child_failed`). Cancelling or timing
 out a parent ends its running child as `cancelled`. See `docs/adr/0004-sub-agents.md`.
+
+## Proposals
+
+A run can ask for an effect only by proposing it (`ctx.propose(tool, arguments)`), and only for a tool its manifest
+lists in `proposes`. The `ProposalSink` validates the call against the gate's registry, accepts only
+`external_effect` tools, derives the idempotency key in code and stores the arguments encrypted in `run_proposals`.
+A proposal is `held` until the top-level run succeeds, then `proposed`; a run that fails, is cancelled, times out or
+is orphaned withdraws its tree's held proposals. The owner lists them with `GET /proposals` and decides with
+`POST /proposals/{id}/approve` or `/reject`. Approving submits the call to `ActionGate`, which parks an ordinary
+approval request, and records the owner's approval on it; nothing runs until the owner calls
+`POST /approvals/{id}/execute`. Proposals expire after 7 days. See `docs/adr/0009-proposal-sink.md`.
+
+`status-note-drafter` reads a repository, drafts a note (the model writes only the quoted summary) and proposes one
+`obsidian.write` create named `SIVART status - <repo> - <date>.md` at the top of the vault. `project-briefing` runs
+`project-status` and `status-note-drafter` as child runs and says whether a note waits for approval.
 
 ## Work orders (Phase 1 backend)
 
@@ -164,7 +180,8 @@ The vault is not added to `REPO_ROOTS`; skills still cannot read it. Note text i
 **Run it:** see the README ("The GUI"). Two processes: the API and `python -m apps.worker.main --serve`.
 
 **Reason codes** shown in the GUI: `path_denied`, `unsafe_repo_config`, `not_a_git_repo`, `git_unavailable`,
-`git_timeout`, `manifest_changed`, `worker_restarted`, `invalid_input`, `spawn_denied`, `child_failed`, `timeout`,
+`git_timeout`, `manifest_changed`, `worker_restarted`, `invalid_input`, `spawn_denied`, `child_failed`,
+`propose_denied`, `proposal_unavailable`, `timeout`,
 `internal_error`.
 
 **Backup and restore:** the database holds run history; artifacts are files. Back up both together:

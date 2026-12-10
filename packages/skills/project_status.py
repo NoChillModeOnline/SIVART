@@ -11,6 +11,7 @@ from packages.skills.paths import resolve_within
 from packages.skills.registry import SkillContext, SkillRegistry
 from packages.tools.registry import RiskTier
 
+SKILL_ID = "project-status"
 MAX_SUMMARY_CHARS = 1200
 
 SYSTEM_PROMPT = (
@@ -40,7 +41,7 @@ class ProjectStatusReport(BaseModel):
 
 
 manifest = SkillManifest(
-    id="project-status",
+    id=SKILL_ID,
     version="1.0.0",
     description="Read-only report on a repository: branch, changes, recent commits, TODO markers.",
     input_model=ProjectStatusInput,
@@ -52,7 +53,7 @@ manifest = SkillManifest(
 )
 
 
-def _template_summary(facts: RepoFacts) -> str:
+def template_summary(facts: RepoFacts) -> str:
     head = facts.head[:8] if facts.head else "no commits"
     return (
         f"Branch {facts.branch or 'unknown'} at {head}: {facts.changed_count} changed and "
@@ -61,11 +62,11 @@ def _template_summary(facts: RepoFacts) -> str:
     )
 
 
-async def _summarise(
+async def summarise(
     facts: RepoFacts, ctx: SkillContext
 ) -> tuple[str, Literal["model", "template"], str | None]:
     if not ctx.provider.is_model:
-        return _template_summary(facts), "template", None
+        return template_summary(facts), "template", None
     user = f"Repository facts (data):\n```json\n{facts.model_dump_json(indent=2)}\n```"
     parts: list[str] = []
     kept = 0
@@ -85,17 +86,17 @@ async def _summarise(
                 elif event.usage is not None:
                     ctx.record_usage(event.usage)
     except ProviderError as exc:
-        return _template_summary(facts), "template", exc.reason
+        return template_summary(facts), "template", exc.reason
     text = "".join(parts).strip()
     if not text:
-        return _template_summary(facts), "template", "empty_reply"
+        return template_summary(facts), "template", "empty_reply"
     return text, "model", None
 
 
 async def run_project_status(args: ProjectStatusInput, ctx: SkillContext) -> ProjectStatusReport:
     root = resolve_within(args.root, ctx.roots)
     facts = await asyncio.to_thread(collect_facts, root, allowed_roots=ctx.roots)
-    summary, source, reason = await _summarise(facts, ctx)
+    summary, source, reason = await summarise(facts, ctx)
     return ProjectStatusReport(
         root_name=root.name,
         facts=facts,
@@ -105,7 +106,7 @@ async def run_project_status(args: ProjectStatusInput, ctx: SkillContext) -> Pro
     )
 
 
-def _code(text: str) -> str:
+def code_span(text: str) -> str:
     """Repo-authored text only ever appears inside a code span, so it cannot add markup."""
     return "`" + text.replace("`", "'").replace("\r", " ").replace("\n", " ") + "`"
 
@@ -114,7 +115,7 @@ def render_markdown(report: ProjectStatusReport) -> str:
     facts = report.facts
     quoted = "\n".join(f"> {line}" for line in report.summary.splitlines() or [""])
     lines = [
-        f"# Project status: {_code(report.root_name)}",
+        f"# Project status: {code_span(report.root_name)}",
         "",
         f"_Summary source: {report.summary_source}"
         + (f" ({report.degraded_reason})" if report.degraded_reason else "")
@@ -124,17 +125,17 @@ def render_markdown(report: ProjectStatusReport) -> str:
         quoted,
         "",
         "## Repository",
-        f"- Branch: {_code(facts.branch or 'unknown')}",
-        f"- Head: {_code(facts.head[:8]) if facts.head else 'no commits'}",
+        f"- Branch: {code_span(facts.branch or 'unknown')}",
+        f"- Head: {code_span(facts.head[:8]) if facts.head else 'no commits'}",
         f"- Changed files: {facts.changed_count}",
-        *[f"  - {_code(name)}" for name in facts.changed],
+        *[f"  - {code_span(name)}" for name in facts.changed],
         f"- Untracked files: {facts.untracked_count}",
         "",
         "## Recent commits",
-        *[f"- {_code(c.sha[:8])} {_code(c.subject)}" for c in facts.recent_commits],
+        *[f"- {code_span(c.sha[:8])} {code_span(c.subject)}" for c in facts.recent_commits],
         "",
         "## TODO and FIXME markers",
-        *[f"- {_code(b)}" for b in facts.blockers],
+        *[f"- {code_span(b)}" for b in facts.blockers],
         "",
     ]
     return "\n".join(lines)

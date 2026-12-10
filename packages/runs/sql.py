@@ -6,9 +6,10 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, insert, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from packages.runs.db import artifacts_table, run_events_table, runs_table
+from packages.runs.db import artifacts_table, run_events_table, run_proposals_table, runs_table
 from packages.runs.models import (
     CANCEL_TO,
     STARTED,
@@ -21,6 +22,7 @@ from packages.runs.models import (
     RunRecord,
     RunStatus,
 )
+from packages.runs.proposals import OPEN_STATUSES, Proposal, ProposalStatus
 
 # The one-worker lock's key, written once. A key is a bigint that Postgres shows in `pg_locks` as
 # two 32-bit halves (classid is the high half, objid the low half, objsubid 1 for a bigint key).
@@ -273,3 +275,106 @@ class SqlRunStore:
         async with self._engine.connect() as connection:
             row = (await connection.execute(statement)).mappings().first()
         return None if row is None else ArtifactRecord.model_validate(dict(row))
+
+
+def _proposal_values(proposal: Proposal) -> dict[str, Any]:
+    values = proposal.model_dump(mode="python")
+    values["status"] = proposal.status.value
+    values["hidden_fields"] = list(proposal.hidden_fields)
+    values["sealed_arguments"] = proposal.sealed_arguments  # excluded from model_dump by design
+    return values
+
+
+class SqlProposalStore:
+    """Postgres-backed ProposalStore. The table's trigger enforces transitions and drops the
+    ciphertext of closed proposals (migration 0016)."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def add(self, proposal: Proposal) -> bool:
+        statement = (
+            pg_insert(run_proposals_table)
+            .values(**_proposal_values(proposal))
+            .on_conflict_do_nothing(index_elements=["tool", "idempotency_key"])
+        )
+        async with self._engine.begin() as connection:
+            result = await connection.execute(statement)
+        return result.rowcount == 1
+
+    async def get(self, proposal_id: UUID) -> Proposal | None:
+        return await self._fetch_one(run_proposals_table.c.id == proposal_id)
+
+    async def find_by_key(self, tool: str, idempotency_key: str) -> Proposal | None:
+        return await self._fetch_one(
+            (run_proposals_table.c.tool == tool)
+            & (run_proposals_table.c.idempotency_key == idempotency_key)
+        )
+
+    async def list_proposals(
+        self, *, status: ProposalStatus | None = None, limit: int = 50
+    ) -> list[Proposal]:
+        statement = select(run_proposals_table)
+        if status is not None:
+            statement = statement.where(run_proposals_table.c.status == status.value)
+        statement = statement.order_by(
+            run_proposals_table.c.created_at.desc(), run_proposals_table.c.id.desc()
+        ).limit(limit)
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [Proposal.model_validate(dict(row)) for row in rows]
+
+    async def release_held(self, root_run_id: UUID, now: datetime) -> int:
+        statement = (
+            update(run_proposals_table)
+            .where(run_proposals_table.c.status == ProposalStatus.HELD.value)
+            .where(run_proposals_table.c.root_run_id == root_run_id)
+            .values(status=ProposalStatus.PROPOSED.value)
+        )
+        return await self._count(statement)
+
+    async def withdraw_held(self, run_id: UUID, now: datetime) -> int:
+        statement = (
+            update(run_proposals_table)
+            .where(run_proposals_table.c.status == ProposalStatus.HELD.value)
+            .where(
+                (run_proposals_table.c.run_id == run_id)
+                | (run_proposals_table.c.root_run_id == run_id)
+            )
+            .values(status=ProposalStatus.WITHDRAWN.value, decided_at=now)
+        )
+        return await self._count(statement)
+
+    async def transition(self, updated: Proposal, *, expected: ProposalStatus) -> bool:
+        """Compare-and-set in one UPDATE: exactly one concurrent caller can win a transition."""
+        statement = (
+            update(run_proposals_table)
+            .where(run_proposals_table.c.id == updated.id)
+            .where(run_proposals_table.c.status == expected.value)
+            .values(
+                status=updated.status.value,
+                decided_at=updated.decided_at,
+                approval_request_id=updated.approval_request_id,
+            )
+        )
+        return await self._count(statement) == 1
+
+    async def expire_due(self, now: datetime) -> int:
+        statement = (
+            update(run_proposals_table)
+            .where(run_proposals_table.c.status.in_([s.value for s in OPEN_STATUSES]))
+            .where(run_proposals_table.c.expires_at < now)
+            .values(status=ProposalStatus.EXPIRED.value, decided_at=now)
+        )
+        return await self._count(statement)
+
+    async def _count(self, statement: Any) -> int:
+        async with self._engine.begin() as connection:
+            result = await connection.execute(statement)
+        return result.rowcount
+
+    async def _fetch_one(self, condition: Any) -> Proposal | None:
+        statement = select(run_proposals_table).where(condition).limit(1)
+        async with self._engine.connect() as connection:
+            row = (await connection.execute(statement)).mappings().first()
+        return None if row is None else Proposal.model_validate(dict(row))

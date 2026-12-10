@@ -18,6 +18,7 @@ from apps.api.auth import Limits, OwnerAccess
 from apps.api.calendar_routes import build_calendar_router
 from apps.api.calendar_runtime import CalendarFactories, CalendarRuntime
 from apps.api.login import build_session_router
+from apps.api.proposals import build_proposals_router
 from apps.api.propose import Proposer, build_propose_router
 from apps.api.runs import build_runs_router
 from apps.api.spa import SpaStaticFiles
@@ -45,6 +46,7 @@ from packages.policy.gate import ActionGate
 from packages.policy.models import ApprovalStore
 from packages.policy.seal import ActionSealer
 from packages.policy.sql import SqlApprovalStore, SqlAuditLog
+from packages.runs.sql import SqlProposalStore
 from packages.runs.wiring import build_run_runtime
 from packages.tools.fake_tasks import SqlFakeTaskAdapter
 from packages.tools.notes import NOTES_CREATE
@@ -117,11 +119,13 @@ def _mount_owner_api(
     database = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
     store, audit, sealer = SqlApprovalStore(database), SqlAuditLog(database), ActionSealer()
     key = settings.encryption_master_key
+    cipher = ArgumentCipher(key.get_secret_value()) if key is not None else None
     vault = settings.obsidian_vault_path
+    registry = gate_registry(vault)
     gate = ActionGate(
         engine=PolicyEngine(
             # fake.tasks.create is mounted here only, never in the proposer's registry.
-            gate_registry(vault),
+            registry,
             internal_write_allowlist=[NOTES_CREATE.name],
             # An external read runs without approval only if named here, and is mounted here only.
             external_read_allowlist=[CALENDAR_FETCH_MONTH.name],
@@ -129,7 +133,7 @@ def _mount_owner_api(
         approvals=store,
         audit=audit,
         owner_id=settings.owner_id,
-        cipher=ArgumentCipher(key.get_secret_value()) if key is not None else None,
+        cipher=cipher,
         sealer=sealer,
     )
     tasks = SqlFakeTaskAdapter(database)  # FAKE, demo-only adapter
@@ -167,6 +171,17 @@ def _mount_owner_api(
         starters.append(refresher.start())
     app.include_router(
         build_approvals_router(access=access, gate=gate, store=store, owner_id=owner_id)
+    )
+    # Tool calls skill runs proposed: the only place one meets the gate (ADR 0009).
+    app.include_router(
+        build_proposals_router(
+            access=access,
+            store=SqlProposalStore(database),
+            gate=gate,
+            registry=registry,
+            cipher=cipher,
+            owner_id=owner_id,
+        )
     )
     work_orders = SqlWorkOrderStore(database)
     app.include_router(

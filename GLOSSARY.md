@@ -99,3 +99,8 @@ _Avoid_: Job, task
 **Child run**:
 A run started inline by a skill through the spawn mechanism, linked to its parent run. Depth is one.
 _Avoid_: Sub-agent (in new text; ADR 0004 keeps its title)
+
+**Proposal**:
+A tool call a run parked for the owner through the proposal sink. It runs only after the owner approves it and
+then executes the approval request that approving creates.
+_Avoid_: Pending action, draft action

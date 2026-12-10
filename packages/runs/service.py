@@ -26,6 +26,7 @@ from packages.runs.models import (
     RunStatus,
     RunStore,
 )
+from packages.runs.proposals import ProposalSink
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.provider import Usage
 from packages.runtime.router import Selection
@@ -33,6 +34,9 @@ from packages.skills.collector import CollectorError
 from packages.skills.paths import PathDeniedError
 from packages.skills.registry import (
     ChildRunFailed,
+    ProposalRef,
+    ProposalUnavailableError,
+    ProposeDeniedError,
     RegisteredSkill,
     SkillContext,
     SkillRegistry,
@@ -43,6 +47,8 @@ log = structlog.get_logger(__name__)
 
 # A parent may start at most this many sub-agents in one run (children never start any).
 MAX_CHILDREN_PER_RUN = 4
+# A run (parent or child) may park at most this many tool calls for the owner.
+MAX_PROPOSALS_PER_RUN = 3
 
 
 class UnknownSkillError(LookupError):
@@ -69,6 +75,10 @@ def _reason_for(exc: BaseException) -> tuple[str, str]:
         return "spawn_denied", type(exc).__name__
     if isinstance(exc, ChildRunFailed):
         return "child_failed", type(exc).__name__
+    if isinstance(exc, ProposeDeniedError):
+        return "propose_denied", type(exc).__name__
+    if isinstance(exc, ProposalUnavailableError):
+        return "proposal_unavailable", type(exc).__name__
     if isinstance(exc, TimeoutError):
         return "timeout", type(exc).__name__
     return "internal_error", type(exc).__name__
@@ -99,6 +109,7 @@ class RunService:
         clock: Callable[[], datetime],
         select_provider: Callable[[], Awaitable[Selection]],
         poll_seconds: float = 0.2,
+        proposals: ProposalSink | None = None,
     ) -> None:
         self._store = store
         self._registry = registry
@@ -107,6 +118,8 @@ class RunService:
         self._clock = clock
         self._select = select_provider
         self._poll = poll_seconds
+        # None: nothing can be proposed (no store, or no encryption key to keep arguments safe).
+        self._proposals = proposals
 
     async def start(
         self, skill_id: str, raw_input: dict[str, Any], *, requested_by: str
@@ -140,6 +153,7 @@ class RunService:
         await self._status(run.id, "running")
         recorded: list[Usage] = []
         spawned: list[UUID] = []
+        proposed: list[UUID] = []
         try:
             skill = self._registry.get(run.skill_id)
             if skill is None or skill.manifest.manifest_hash != run.manifest_hash:
@@ -174,12 +188,16 @@ class RunService:
             async def spawn(skill_id: str, raw_input: dict[str, Any]) -> BaseModel:
                 return await self._run_child(run, parent_skill, skill_id, raw_input, spawned)
 
+            async def propose(tool: str, arguments: dict[str, Any]) -> ProposalRef:
+                return await self._propose(run, parent_skill, tool, arguments, proposed)
+
             ctx = SkillContext(
                 roots=self._roots,
                 provider=selection.provider,
                 on_text=on_text,
                 record_usage=recorded.append,
                 spawn=spawn,
+                propose=propose,
             )
             args = skill.manifest.input_model.model_validate(run.input)
             output = await self._run_handler(
@@ -188,7 +206,11 @@ class RunService:
             await self._save_artifacts(
                 run.id, output, skill.render(output) if skill.render is not None else None
             )
+            if run.parent_run_id is None:
+                # Only a top-level success shows its tree's proposals to the owner.
+                await self._release(run.id)
         except _Cancelled:
+            await self._withdraw(run.id)
             await self._status(run.id, "cancelled")
             await self._store.finish(
                 run.id, status=RunStatus.CANCELLED, now=self._clock(), usage=_usage_dict(recorded)
@@ -197,6 +219,7 @@ class RunService:
         except Exception as exc:
             reason, error_type = _reason_for(exc)
             log.warning("run.failed", run_id=str(run.id), reason=reason, error_type=error_type)
+            await self._withdraw(run.id)
             await self._fail(run.id, reason, error_type, recorded)
             return None
         await self._status(run.id, "succeeded")
@@ -275,7 +298,70 @@ class RunService:
             raise ChildRunFailed(status)
         return output
 
+    async def _propose(
+        self,
+        run: RunRecord,
+        skill: RegisteredSkill,
+        tool: str,
+        arguments: dict[str, Any],
+        proposed: list[UUID],
+    ) -> ProposalRef:
+        """Park a tool call for the owner. The sink can only store it; it never authorizes.
+
+        Code decides what may be proposed: the tool must be in the manifest's `proposes`, and a run
+        may park a few at most. The proposal stays `held` until the top-level run succeeds.
+        """
+        if tool not in skill.manifest.proposes or len(proposed) >= MAX_PROPOSALS_PER_RUN:
+            raise ProposeDeniedError(tool)
+        if self._proposals is None:
+            raise ProposalUnavailableError("proposals_unavailable")
+        slot = uuid4()  # reserved before the first await, as for children
+        proposed.append(slot)
+        try:
+            proposal = await self._proposals.park(
+                run_id=run.id,
+                root_run_id=run.parent_run_id or run.id,
+                tool=tool,
+                arguments=arguments,
+            )
+        except BaseException:
+            proposed.remove(slot)
+            raise
+        await self._event(
+            run.id,
+            EventKind.STATUS,
+            {"status": "proposal_held", "proposal_id": str(proposal.id), "tool": proposal.tool},
+        )
+        return ProposalRef(id=proposal.id, tool=proposal.tool)
+
+    async def _release(self, root_run_id: UUID) -> None:
+        if self._proposals is None:
+            return
+        count = await self._proposals.release(root_run_id)
+        if count:
+            await self._event(
+                root_run_id, EventKind.STATUS, {"status": "proposals_released", "count": count}
+            )
+
+    async def _withdraw(self, run_id: UUID) -> None:
+        """Withdraw the held proposals of a run that will not succeed (its tree, if top-level).
+
+        Never raises: the run's own failure must still be recorded. A proposal left held by a
+        store error is never shown, and expires with its ciphertext at the end of its lifetime.
+        """
+        if self._proposals is None:
+            return
+        try:
+            count = await self._proposals.withdraw(run_id)
+            if count:
+                await self._event(
+                    run_id, EventKind.STATUS, {"status": "proposals_withdrawn", "count": count}
+                )
+        except Exception as exc:  # boundary: the type only
+            log.warning("run.withdraw_failed", run_id=str(run_id), error_type=type(exc).__name__)
+
     async def _cancel_child(self, parent_id: UUID, child_id: UUID) -> None:
+        await self._withdraw(child_id)
         await self._status(child_id, "cancelled")
         await self._store.finish(
             child_id, status=RunStatus.CANCELLED, now=self._clock(), usage=_usage_dict([])
@@ -297,6 +383,7 @@ class RunService:
         """
         orphans = await self._store.list_started()
         for run in orphans:
+            await self._withdraw(run.id)
             await self._fail(run.id, "worker_restarted", "WorkerRestarted", [])
         return len(orphans)
 

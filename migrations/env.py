@@ -24,7 +24,7 @@ from packages.orchestrator.db import (
     work_orders_table,
 )
 from packages.policy.db import approvals_table, audit_log_table
-from packages.runs.db import artifacts_table, run_events_table, runs_table
+from packages.runs.db import artifacts_table, run_events_table, run_proposals_table, runs_table
 from packages.tools.fake_tasks import fake_tasks_table
 from packages.tools.notes import notes_table
 from packages.verification.db import verification_results_table
@@ -42,6 +42,7 @@ REGISTERED_TABLES = (
     runs_table,
     run_events_table,
     artifacts_table,
+    run_proposals_table,
     signals_table,
     work_orders_table,
     work_order_steps_table,

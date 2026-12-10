@@ -17,6 +17,7 @@ from packages.runs.models import (
     RunRecord,
     RunStatus,
 )
+from packages.runs.proposals import OPEN_STATUSES, TRANSITIONS, Proposal, ProposalStatus
 
 
 class InMemoryRunStore:
@@ -164,3 +165,77 @@ class InMemoryRunStore:
 
     async def get_artifact(self, artifact_id: UUID) -> ArtifactRecord | None:
         return self._artifacts.get(artifact_id)
+
+
+class InMemoryProposalStore:
+    """In-memory ProposalStore. Same contract as SqlProposalStore, triggers included."""
+
+    def __init__(self) -> None:
+        self._proposals: dict[UUID, Proposal] = {}
+
+    async def add(self, proposal: Proposal) -> bool:
+        if proposal.status is not ProposalStatus.HELD:
+            raise ValueError("proposals are created held")
+        if await self.find_by_key(proposal.tool, proposal.idempotency_key) is not None:
+            return False
+        self._proposals[proposal.id] = proposal
+        return True
+
+    async def get(self, proposal_id: UUID) -> Proposal | None:
+        return self._proposals.get(proposal_id)
+
+    async def find_by_key(self, tool: str, idempotency_key: str) -> Proposal | None:
+        for proposal in self._proposals.values():
+            if proposal.tool == tool and proposal.idempotency_key == idempotency_key:
+                return proposal
+        return None
+
+    async def list_proposals(
+        self, *, status: ProposalStatus | None = None, limit: int = 50
+    ) -> list[Proposal]:
+        found = [p for p in self._proposals.values() if status is None or p.status is status]
+        found.sort(key=lambda p: (p.created_at, str(p.id)), reverse=True)
+        return found[:limit]
+
+    def _settle(self, matches: list[Proposal], status: ProposalStatus, now: datetime) -> int:
+        for proposal in matches:
+            update: dict[str, Any] = {"status": status}
+            if status not in OPEN_STATUSES:
+                update |= {"decided_at": now, "sealed_arguments": None}
+            self._proposals[proposal.id] = proposal.model_copy(update=update)
+        return len(matches)
+
+    async def release_held(self, root_run_id: UUID, now: datetime) -> int:
+        matches = [
+            p
+            for p in self._proposals.values()
+            if p.status is ProposalStatus.HELD and p.root_run_id == root_run_id
+        ]
+        return self._settle(matches, ProposalStatus.PROPOSED, now)
+
+    async def withdraw_held(self, run_id: UUID, now: datetime) -> int:
+        matches = [
+            p
+            for p in self._proposals.values()
+            if p.status is ProposalStatus.HELD and run_id in (p.run_id, p.root_run_id)
+        ]
+        return self._settle(matches, ProposalStatus.WITHDRAWN, now)
+
+    async def transition(self, updated: Proposal, *, expected: ProposalStatus) -> bool:
+        stored = self._proposals.get(updated.id)
+        if stored is None or stored.status is not expected:
+            return False
+        if (stored.status, updated.status) not in TRANSITIONS:
+            raise ValueError("illegal proposal transition")
+        if stored.approval_request_id is not None:
+            raise ValueError("approval_request_id can only be set once")
+        if updated.status not in OPEN_STATUSES:
+            updated = updated.model_copy(update={"sealed_arguments": None})
+        self._proposals[updated.id] = updated
+        return True
+
+    async def expire_due(self, now: datetime) -> int:
+        due = [
+            p for p in self._proposals.values() if p.status in OPEN_STATUSES and now > p.expires_at
+        ]
+        return self._settle(due, ProposalStatus.EXPIRED, now)

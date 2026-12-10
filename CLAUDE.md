@@ -72,6 +72,12 @@ All four must pass, and say so only if they actually ran. Follow TDD: failing te
   inline as a child run (`parent_run_id`); what may spawn is code (the parent manifest's `spawns`, depth one, at most
   `MAX_CHILDREN_PER_RUN`, never a skill that needs approval). A child is never queued for the worker and
   `claim_next` never takes one; `parent_run_id` is insert-only for `sivart_app`.
+  Proposals (`docs/adr/0009-proposal-sink.md`): a run asks for an effect only through `ctx.propose`, for a tool its
+  manifest lists in `proposes`; `ProposalSink` accepts only `external_effect` tools, derives the key in code and
+  stores sealed arguments in `run_proposals`. The worker never holds the gate, sealer or approvals store; a proposal
+  meets `ActionGate` only in the owner's `POST /proposals/{id}/approve`. Status changes follow `TRANSITIONS` in
+  `packages/runs/proposals.py` and the 0016 trigger; `sivart_app` may update only `status`, `decided_at` and
+  `approval_request_id`.
 - Work orders (`packages/orchestrator`, `packages/verification`, `apps/api/workorders.py`, `docs/adr/0005-*`): a signal
   becomes a work order of a closed enum type; code, never the text or a model, picks the tool, scope and risk. State
   changes follow the transition table in `transitions.py` and the DB trigger (`docs/workflow-states.md`); persist

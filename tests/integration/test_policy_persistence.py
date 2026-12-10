@@ -29,7 +29,7 @@ NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 async def engine(migrated_database_url: str) -> AsyncIterator[AsyncEngine]:
     created = create_async_engine(migrated_database_url)
     async with created.begin() as connection:
-        await connection.execute(text("TRUNCATE approvals"))
+        await connection.execute(text("TRUNCATE approvals, run_proposals"))
     yield created
     await created.dispose()
 

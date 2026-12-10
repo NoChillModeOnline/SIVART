@@ -1,9 +1,10 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from packages.runtime.provider import ModelProvider, Usage
 from packages.skills.manifest import SkillManifest
@@ -25,12 +26,43 @@ class ChildRunFailed(Exception):
         self.status = status
 
 
+class ProposeDeniedError(RuntimeError):
+    """A skill asked to propose a tool call its manifest does not allow, or one that is not a call
+    the owner approves (wrong tool, bad arguments, too many). A code bug: the run fails."""
+
+
+class ProposalUnavailableError(RuntimeError):
+    """Proposals cannot be parked here right now: no vault, no encryption key, no store.
+
+    Not a bug in the skill, so a skill may catch it and degrade. `reason` is a reason code.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class ProposalRef(BaseModel):
+    """What a skill learns about a proposal it made. Never an AuthorizedAction, never arguments."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: UUID
+    tool: str
+    # held: waiting for the top-level run to succeed, then it is shown to the owner.
+    status: Literal["held"] = "held"
+
+
 def _ignore_usage(usage: Usage) -> None:
     return None
 
 
 async def _no_spawn(skill_id: str, raw_input: dict[str, Any]) -> BaseModel:
     raise SpawnDeniedError(skill_id)
+
+
+async def _no_propose(tool: str, arguments: dict[str, Any]) -> ProposalRef:
+    raise ProposeDeniedError(tool)
 
 
 @dataclass(frozen=True)
@@ -42,6 +74,9 @@ class SkillContext:
     # Start a sub-agent: a registered skill the manifest names in `spawns`, run as a child run and
     # awaited. Only RunService supplies a working one; by default nothing can be spawned.
     spawn: Callable[[str, dict[str, Any]], Awaitable[BaseModel]] = field(default=_no_spawn)
+    # Park a tool call for the owner's approval: a tool the manifest names in `proposes`. Returns a
+    # reference only; nothing runs until the owner approves. By default nothing can be proposed.
+    propose: Callable[[str, dict[str, Any]], Awaitable[ProposalRef]] = field(default=_no_propose)
 
 
 SkillHandler = Callable[[BaseModel, SkillContext], Awaitable[BaseModel]]
