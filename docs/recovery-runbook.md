@@ -114,8 +114,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" 127.0.0.1:8000/workorders/<id>/re
 - Do not spend a work-order approval with `POST /approvals/<id>/execute`: it answers 409 `work_order_approval`. Use
   `POST /workorders/<id>/execute`. If an approval was consumed by something else, `execute` moves the order to
   `needs_reconciliation` (`approval_consumed`).
-- The only adapter is the fake demo one (`fake.tasks.create`), so "the effect" is a row in `fake_tasks`; there is no
-  real system to check yet.
+- For `add task:` orders the adapter is the fake demo one (`fake.tasks.create`), so "the effect" is a row in `fake_tasks`.
+- For `add note:` orders "the effect" is a file `Inbox/<name>.md` in the vault. Reconcile reads it back and compares its
+  SHA-256; found and equal completes the order, missing fails it (`note_missing`, for example when `Inbox/` does not
+  exist: create the folder and submit the note again), a different note fails it (`note_mismatch`) and is left untouched.
+  Never create or edit the file by hand to make a stuck order pass.
 
 ## Rotate `OWNER_API_TOKEN` (ends all sessions)
 
