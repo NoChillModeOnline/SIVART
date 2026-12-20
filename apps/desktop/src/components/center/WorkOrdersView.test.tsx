@@ -145,6 +145,26 @@ describe("WorkOrdersView actions", () => {
     await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(before));
   });
 
+  it("does not call a real Obsidian note a demo", async () => {
+    const note = summary("n1", "completed", "Buy milk");
+    const full: WorkOrderDetail = {
+      ...detail(note),
+      type: "create_note",
+      steps: [{ seq: 1, tool: "obsidian.write", verifier: "create_note" }],
+      receipt: { id: "r", tool: "obsidian.write", source: "executor", adapter: "obsidian", recorded_at: iso(1) },
+    };
+    await open(note, full);
+    expect(screen.queryByText(/fake adapter/)).toBeNull();
+    expect(screen.getByText(/obsidian\.write · executor · obsidian/)).toBeInTheDocument();
+  });
+
+  it("explains why a note signal was blocked", async () => {
+    const blocked = summary("n2", "blocked", "Buy milk", { reason: "vault_not_configured" });
+    list(blocked);
+    render(<WorkOrdersView />);
+    expect(await screen.findByText(/no Obsidian vault is set up/)).toBeInTheDocument();
+  });
+
   it("labels the fake adapter as a demo", async () => {
     await open(waiting, detail(waiting, "pending"));
     expect(screen.getByText(/fake adapter \(demo\)/)).toBeInTheDocument();

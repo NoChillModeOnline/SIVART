@@ -44,7 +44,11 @@ const REASONS: Record<string, string> = {
   cancelled_by_owner: "cancelled before anything ran",
   cancelled_after_effect: "cancelled after the action ran; the action was not undone",
   interrupted: "interrupted while running; reconcile to check",
-  unsupported_request: "SIVART only understands \"add task: <title>\" so far",
+  unsupported_request: "SIVART only understands \"add task: <title>\" and \"add note: <title> | <body>\" so far",
+  vault_not_configured: "no Obsidian vault is set up, so a note cannot be written",
+  body_too_long: "the note body is too long (1500 characters at most)",
+  note_missing: "the note was not found in the vault, so nothing was written",
+  note_mismatch: "a different note is already at that path; it was left untouched",
 };
 
 export function reasonText(code: string | null): string {
