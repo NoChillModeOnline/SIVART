@@ -25,7 +25,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   setWidth(1400); // a normal desktop window unless a test says otherwise
-  useUiStore.setState({ shortcutsOpen: false, calendarOpen: false });
+  useUiStore.setState({ shortcutsOpen: false, calendarOpen: false, workOrdersOpen: false });
   useAgentStore.setState(useAgentStore.getInitialState(), true);
   vi.spyOn(ipc, "haltAllAgents").mockResolvedValue();
   vi.spyOn(ipc, "readProjectContext").mockRejectedValue("path_denied");
@@ -51,6 +51,34 @@ describe("calendar main view", () => {
     expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
     expect(screen.queryByRole("region", { name: "Calendar" })).toBeNull();
+  });
+});
+
+describe("work orders main view", () => {
+  const order = {
+    id: "a1", type: "create_task", status: "awaiting_approval" as const, reason: null, title: "Buy milk",
+    approval_request_id: null, created_at: "2026-01-01T11:00:00Z", updated_at: "2026-01-01T11:00:00Z",
+  };
+
+  it("the rail button opens it, a second press closes it, and it replaces the calendar", async () => {
+    vi.spyOn(ipc, "workOrders").mockResolvedValue([]);
+    vi.spyOn(ipc, "calendarAccounts").mockResolvedValue({ connections: [] });
+    render(<Shell />);
+    expect(screen.queryByRole("region", { name: "Work orders" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Work orders" }));
+    expect(await screen.findByRole("region", { name: "Work orders" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(await screen.findByRole("region", { name: "Calendar" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Work orders" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Work orders" }));
+    fireEvent.click(screen.getByRole("button", { name: "Work orders" }));
+    expect(screen.queryByRole("region", { name: "Work orders" })).toBeNull();
+  });
+
+  it("the rail button says how many orders need action", async () => {
+    vi.spyOn(ipc, "workOrders").mockResolvedValue([order, { ...order, id: "c3", status: "completed" }]);
+    render(<Shell />);
+    expect(await screen.findByRole("button", { name: "Work orders (1 need action)" })).toBeInTheDocument();
   });
 });
 

@@ -309,3 +309,50 @@ export interface CalendarProviders {
   demo_enabled: boolean;
   attempts: { attempt_id: string; provider: string; label: string; status: string; connection_id: string | null; started_at: string }[];
 }
+
+/** Work orders (ADR 0005). Mirrors apps/api/workorders.py by hand. Titles and reasons are text only. */
+export const WORK_ORDER_STATUSES = [
+  "captured",
+  "planned",
+  "awaiting_approval",
+  "ready",
+  "running",
+  "verifying",
+  "completed",
+  "blocked",
+  "denied",
+  "cancelled",
+  "failed",
+  "needs_reconciliation",
+] as const;
+export type WorkOrderStatus = (typeof WORK_ORDER_STATUSES)[number];
+
+export type WorkOrderAction = "execute" | "cancel" | "reconcile";
+
+export interface WorkOrderSummary {
+  id: string;
+  type: string | null;
+  status: WorkOrderStatus;
+  reason: string | null;
+  title: string | null;
+  approval_request_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkOrderEventView {
+  seq: number;
+  kind: string;
+  from_status: WorkOrderStatus | null;
+  to_status: WorkOrderStatus | null;
+  reason: string | null;
+  at: string;
+}
+
+export interface WorkOrderDetail extends WorkOrderSummary {
+  approval: { request_id: string; status: string; expires_at: string } | null;
+  steps: { seq: number; tool: string; verifier: string }[];
+  history: WorkOrderEventView[];
+  receipt: { id: string; tool: string; source: string; adapter: string; recorded_at: string } | null;
+  verification: { verifier: string; status: string; reason: string; checked_at: string } | null;
+}

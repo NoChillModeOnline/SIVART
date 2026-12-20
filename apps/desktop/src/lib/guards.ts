@@ -1,4 +1,4 @@
-import { STAGES } from "./types";
+import { STAGES, WORK_ORDER_STATUSES } from "./types";
 import type {
   AgentHandle,
   CalendarAccount,
@@ -6,6 +6,10 @@ import type {
   CalendarEnabled,
   CalendarMonth,
   MonthEvent,
+  WorkOrderDetail,
+  WorkOrderEventView,
+  WorkOrderStatus,
+  WorkOrderSummary,
   LocalModel,
   LocalModels,
   CalendarInfo,
@@ -243,3 +247,43 @@ export function verified<T>(guard: Guard<T>, value: unknown): T {
   if (!guard(value)) throw "bad_response"; // a reason code, like every other IPC error
   return value;
 }
+
+const isWorkOrderStatus = (x: unknown): x is WorkOrderStatus =>
+  isString(x) && (WORK_ORDER_STATUSES as readonly string[]).includes(x);
+
+export const isWorkOrderSummary: Guard<WorkOrderSummary> = (x): x is WorkOrderSummary =>
+  isRecord(x) &&
+  isString(x.id) &&
+  isStringOrNull(x.type) &&
+  isWorkOrderStatus(x.status) &&
+  isStringOrNull(x.reason) &&
+  isStringOrNull(x.title) &&
+  isStringOrNull(x.approval_request_id) &&
+  isString(x.created_at) &&
+  isString(x.updated_at);
+
+const isWorkOrderEvent: Guard<WorkOrderEventView> = (x): x is WorkOrderEventView =>
+  isRecord(x) &&
+  isNumber(x.seq) &&
+  isString(x.kind) &&
+  (x.from_status === null || isWorkOrderStatus(x.from_status)) &&
+  (x.to_status === null || isWorkOrderStatus(x.to_status)) &&
+  isStringOrNull(x.reason) &&
+  isString(x.at);
+
+export const isWorkOrderList: Guard<WorkOrderSummary[]> = arrayOf(isWorkOrderSummary);
+
+export const isWorkOrderDetail: Guard<WorkOrderDetail> = (x): x is WorkOrderDetail =>
+  isWorkOrderSummary(x) &&
+  isRecord(x) &&
+  (x.approval === null ||
+    (isRecord(x.approval) && isString(x.approval.request_id) && isString(x.approval.status) && isString(x.approval.expires_at))) &&
+  arrayOf((s): s is { seq: number; tool: string; verifier: string } =>
+    isRecord(s) && isNumber(s.seq) && isString(s.tool) && isString(s.verifier))(x.steps) &&
+  arrayOf(isWorkOrderEvent)(x.history) &&
+  (x.receipt === null ||
+    (isRecord(x.receipt) && isString(x.receipt.id) && isString(x.receipt.tool) && isString(x.receipt.source) &&
+      isString(x.receipt.adapter) && isString(x.receipt.recorded_at))) &&
+  (x.verification === null ||
+    (isRecord(x.verification) && isString(x.verification.verifier) && isString(x.verification.status) &&
+      isString(x.verification.reason) && isString(x.verification.checked_at)));

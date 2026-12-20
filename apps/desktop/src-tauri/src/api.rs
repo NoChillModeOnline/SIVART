@@ -58,7 +58,18 @@ pub const DETAIL_CODES: &[&str] = &[
     "invalid_month",
     "unknown_model",
     "choice_unavailable",
+    "unknown_work_order",
+    "not_awaiting_approval",
+    "approval_pending",
+    "unknown_approval",
+    "not_cancellable",
+    "not_reconcilable",
+    "too_recent",
+    "conflict",
 ];
+
+/// The actions the API has on a work order. Anything else is refused before a request is made.
+pub const WORK_ORDER_ACTIONS: &[&str] = &["execute", "cancel", "reconcile"];
 
 /// The most of an error body that is read. A longer body is cut, fails to parse and is ignored.
 pub const MAX_ERROR_BODY: usize = 512;
@@ -302,6 +313,36 @@ impl Api {
         self.call_within(Method::GET, &path, None, Some(Duration::from_secs(30))).await
     }
 
+    /// Recent work orders, newest first. Filtering by status happens in the view.
+    pub async fn work_orders(&self) -> Result<Value, String> {
+        self.get_json("/workorders?limit=100").await
+    }
+
+    pub async fn work_order(&self, id: &str) -> Result<Value, String> {
+        if !is_id(id) {
+            return Err("invalid_id".into());
+        }
+        self.get_json(&format!("/workorders/{id}")).await
+    }
+
+    /// Execute, cancel or reconcile one work order. The server decides whether it is allowed.
+    pub async fn work_order_action(&self, id: &str, action: &str) -> Result<Value, String> {
+        if !is_id(id) {
+            return Err("invalid_id".into());
+        }
+        if !WORK_ORDER_ACTIONS.contains(&action) {
+            return Err("invalid_input".into());
+        }
+        // execute runs the step and reads it back, so it may take longer than a normal call
+        self.call_within(
+            Method::POST,
+            &format!("/workorders/{id}/{action}"),
+            None,
+            Some(Duration::from_secs(30)),
+        )
+        .await
+    }
+
     pub async fn set_calendar_enabled(
         &self,
         account_id: &str,
@@ -473,6 +514,31 @@ mod tests {
         ] {
             assert!(validate_base(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_bad_work_order_request_is_refused_before_any_request() {
+        let api = Api::new("http://127.0.0.1:9").unwrap(); // a sent request would say "unreachable"
+        let id = "3f2a9c1e-0000-4000-8000-123456789abc";
+        let act = |i: &str, a: &str| tauri::async_runtime::block_on(api.work_order_action(i, a));
+        assert_eq!(act("../x", "cancel"), Err("invalid_id".to_string()));
+        for bad in ["", "approve", "EXECUTE", "execute/../x", "cancel?x=1"] {
+            assert_eq!(act(id, bad), Err("invalid_input".to_string()), "{bad}");
+        }
+        assert_eq!(tauri::async_runtime::block_on(api.work_order("a/b")), Err("invalid_id".to_string()));
+        // a good one does reach the network (nothing listens on port 9)
+        assert_eq!(act(id, "reconcile"), Err("unreachable".to_string()));
+    }
+
+    #[test]
+    fn work_order_reason_codes_pass_only_on_listed_statuses() {
+        for code in ["too_recent", "not_cancellable", "not_awaiting_approval", "unknown_work_order"] {
+            let body = format!("{{\"detail\": \"{code}\"}}");
+            assert_eq!(reason_for(409, body.as_bytes()), code);
+            assert_eq!(reason_for(401, body.as_bytes()), "unauthorized"); // a 401 never carries one
+        }
+        assert_eq!(reason_for(404, br#"{"detail": "unknown_work_order"}"#), "unknown_work_order");
+        assert_eq!(reason_for(409, br#"{"detail": "/home/me/secret.txt"}"#), "http_409"); // free text never passes
     }
 
     #[test]

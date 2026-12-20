@@ -29,6 +29,22 @@ const REASONS: Record<string, string> = {
   demo_disabled: "sample accounts are switched off",
   sign_out_failed: "disconnecting failed and nothing was changed",
   worker_unknown: "the API could not tell",
+  unknown_work_order: "that work order no longer exists",
+  not_awaiting_approval: "it is not waiting for approval, so it cannot be executed now",
+  approval_pending: "approve the request first; nothing has been approved yet",
+  unknown_approval: "the approval for this work order cannot be found",
+  not_cancellable: "it has already finished or is running, so it cannot be cancelled",
+  not_reconcilable: "only a work order that needs reconciliation, or is stuck, can be reconciled",
+  too_recent: "a handler may still be running; try again 10 minutes after its last change",
+  conflict: "another change happened at the same moment; reload and try again",
+  approval_denied: "the approval was denied; nothing ran",
+  approval_expired: "the approval expired before it was used; nothing ran",
+  approval_consumed: "the approval was used but the outcome is unknown; reconcile to check",
+  returned_before_run: "it went back to approval before anything ran",
+  cancelled_by_owner: "cancelled before anything ran",
+  cancelled_after_effect: "cancelled after the action ran; the action was not undone",
+  interrupted: "interrupted while running; reconcile to check",
+  unsupported_request: "SIVART only understands \"add task: <title>\" so far",
 };
 
 export function reasonText(code: string | null): string {

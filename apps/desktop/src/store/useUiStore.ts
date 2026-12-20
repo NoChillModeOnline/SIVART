@@ -30,6 +30,9 @@ interface UiState {
   /** The calendar fills the centre while open. */
   calendarOpen: boolean;
   setCalendarOpen: (open: boolean) => void;
+  /** The work-order view fills the centre while open. */
+  workOrdersOpen: boolean;
+  setWorkOrdersOpen: (open: boolean) => void;
   bottomTab: BottomTab;
   setBottomTab: (tab: BottomTab) => void;
   /** The context column; remembered between launches. */
@@ -46,7 +49,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   calendarOpen: false,
-  setCalendarOpen: (calendarOpen) => set({ calendarOpen }),
+  setCalendarOpen: (calendarOpen) => set({ calendarOpen, ...(calendarOpen ? { workOrdersOpen: false } : {}) }),
+  workOrdersOpen: false,
+  setWorkOrdersOpen: (workOrdersOpen) => set({ workOrdersOpen, ...(workOrdersOpen ? { calendarOpen: false } : {}) }),
   bottomTab: "terminal",
   setBottomTab: (bottomTab) => set({ bottomTab }),
   leftOpen: readLeftOpen(),
