@@ -6,7 +6,7 @@ Executor runs, and a registered verifier reads the effect back through its own p
 and after an interrupted action the service reconciles by reading back: it never resends.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -42,6 +42,8 @@ from packages.verification.registry import UnknownVerifierError, VerifierRegistr
 # executor sets no handler deadline, so this is the longest we are willing to wait for a handler
 # that may still be writing; a read-back inside it could wrongly find nothing and fail the order.
 DEFAULT_RUNNING_LEASE = timedelta(minutes=10)
+# The adapter a receipt names, by tool. A tool missing here is labelled by its own name.
+DEFAULT_ADAPTER_NAMES: Mapping[str, str] = {"fake.tasks.create": "fake"}
 
 log = structlog.get_logger(__name__)
 
@@ -81,7 +83,7 @@ class OrchestratorService:
         owner_id: str,
         clock: Callable[[], datetime] = utc_now,
         running_lease: timedelta = DEFAULT_RUNNING_LEASE,
-        adapter_name: str = "fake",
+        adapter_names: Mapping[str, str] = DEFAULT_ADAPTER_NAMES,
     ) -> None:
         self._store = store
         self._gate = gate
@@ -91,7 +93,7 @@ class OrchestratorService:
         self._owner_id = owner_id
         self._clock = clock
         self._running_lease = running_lease
-        self._adapter_name = adapter_name
+        self._adapter_names = adapter_names
 
     # ---- intake -------------------------------------------------------------------------------
 
@@ -388,7 +390,7 @@ class OrchestratorService:
             idempotency_key=step.idempotency_key,
             approval_request_id=order.approval_request_id,
             source=source,
-            adapter=self._adapter_name,
+            adapter=self._adapter_names.get(step.tool, step.tool),
             recorded_at=self._clock(),
         )
 

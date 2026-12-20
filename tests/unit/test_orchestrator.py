@@ -22,6 +22,7 @@ from packages.orchestrator.models import (
 )
 from packages.orchestrator.planner import plan_signal
 from packages.orchestrator.service import (
+    DEFAULT_ADAPTER_NAMES,
     DEFAULT_RUNNING_LEASE,
     OrchestratorError,
     OrchestratorService,
@@ -134,6 +135,7 @@ def build_world(
     store: InMemoryWorkOrderStore | None = None,
     wrap_handler: Any = None,
     reader: Any = None,  # what the verifier reads back; defaults to the adapter's own store
+    adapter_names: dict[str, str] | None = None,
 ) -> World:
     clock, tasks = Clock(), InMemoryFakeTaskAdapter()
     approvals, audit, sealer = InMemoryApprovalStore(), InMemoryAuditLog(), ActionSealer()
@@ -172,6 +174,7 @@ def build_world(
         ),
         owner_id=OWNER,
         clock=clock,
+        adapter_names=DEFAULT_ADAPTER_NAMES if adapter_names is None else adapter_names,
     )
     return World(service, the_store, gate, approvals, tasks, calls, clock, executor)
 
@@ -1151,3 +1154,24 @@ async def test_one_failing_order_does_not_stop_the_sweep() -> None:
     done = await w.store.get(second.id)
     assert done is not None
     assert done.status is S.COMPLETED
+
+
+# ---- adapter label ----------------------------------------------------------------------------
+
+
+async def test_the_receipt_names_the_adapter_of_the_tool_that_ran() -> None:
+    w = build_world()
+    wo = await submit_and_approve(w)
+    await w.service.execute(wo.id)
+    receipt = await w.store.receipt(wo.id)
+    assert receipt is not None
+    assert receipt.adapter == "fake"  # fake.tasks.create is the demo adapter
+
+
+async def test_a_tool_with_no_adapter_name_is_labelled_by_the_tool_itself() -> None:
+    w = build_world(adapter_names={})
+    wo = await submit_and_approve(w)
+    await w.service.execute(wo.id)
+    receipt = await w.store.receipt(wo.id)
+    assert receipt is not None
+    assert receipt.adapter == FAKE_TASKS_CREATE.name  # never silently called "fake"
