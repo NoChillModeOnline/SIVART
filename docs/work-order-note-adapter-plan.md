@@ -1,7 +1,7 @@
 # Plan: Obsidian note as the first real work-order adapter
 
-Status: draft, 2026-12-20. Implements ADR 0009 (proposed, PR #85). Nothing here is built. The ADR's three owner
-questions are answered below with **assumed defaults**; change them before slice 1 if you disagree.
+Status: draft, decisions made 2026-12-20. Implements ADR 0009 (proposed, PR #85). Nothing here is built. The owner
+accepted the recommended answers to the ADR's questions and to the four decisions at the end of this plan.
 
 Goal: `add note: <title> | <body>` becomes a work order that, after approval, writes one note into the owner's
 vault, and completes only after a separate read-back confirms the file. The whole path (gate, executor, receipt,
@@ -11,9 +11,9 @@ Rules for every slice: failing test first (CLAUDE.md), one commit per slice, and
 done: `make lint && make typecheck && make test && make secrets`. Desktop and web changes also run their own
 typecheck, tests and build. Slice reports say which gates actually ran.
 
-## Assumed answers to the ADR questions
+## Answers to the ADR questions (owner, 2026-12-20)
 
-| Question | Assumption | Why |
+| Question | Answer | Why |
 |---|---|---|
 | First adapter | Obsidian note (`obsidian.write`, mode `create`) | Local, no credentials, reversible by the owner, readable back |
 | Where it may write | Fixed folder `Inbox/` in the vault, code-chosen | The signal text can never pick a path |
@@ -92,16 +92,14 @@ approval click in the GUI, is the owner's opt-in smoke test and is not run in CI
 - No note text, path or exception message in a log, audit row, response or evidence (reason codes only).
 - The fake adapter stays labelled `fake`; the real one is labelled `obsidian`.
 
-## Decisions for the owner
+## Decisions (owner, 2026-12-20: recommendations accepted)
 
-1. **Missing `Inbox/` folder.** Recommended: the owner creates it once, and the setup docs say so. Alternative: API
-   startup creates `<vault>/Inbox` when a vault is configured (one `mkdir` by app code, outside the gate).
-2. **Body separator.** Recommended: ` | `. It keeps the signal grammar one line. Alternative: title only, no body.
-3. **Plain-text body.** Notes are Markdown, but the body is inserted as given after a title heading, so a body like
-   `[[link]]` or `#tag` will take effect inside Obsidian. Recommended: accept that, since the owner writes the
-   signal. Alternative: escape Markdown, which makes real notes awkward.
-4. **Run order against PR #84 and #88.** The sweeper (#84) should merge first so a stranded note order is settled
-   automatically; the desktop view (#88) works with either type.
+1. **`Inbox/` folder:** the owner creates it once; the setup docs say so. API startup does not create it. A missing
+   folder ends the order `failed` after a reconcile, which slice 6 tests.
+2. **Body separator:** ` | `, first occurrence; the body is optional.
+3. **Body text:** inserted as written; Markdown such as `[[link]]` or `#tag` takes effect in Obsidian.
+4. **Order:** the sweeper (#84) merges before the note work, so a stranded note order settles on its own. The desktop
+   view (#88) works with either type.
 
 ## Known limits to state in the report
 
