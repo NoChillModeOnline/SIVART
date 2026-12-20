@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
-import { expect, signedIn, test } from "./fixtures";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, signedIn, stack, test } from "./fixtures";
 
 const DEMO = "Demo adapter: no real task system is touched.";
 
@@ -58,6 +60,38 @@ test.describe("work orders", () => {
     await expect(history.getByText(/Status: .* to completed/)).toBeVisible();
 
     await page.screenshot({ path: info.outputPath("workflow-journey.png"), fullPage: true });
+  });
+
+  test("add note: nothing is written until approval, then the note is written and verified", async ({ page }) => {
+    const marker = unique("note").replaceAll(" ", "-");
+    const inbox = join(stack.vault(), "Inbox");
+    const mine = () => readdirSync(inbox).filter((name) => name.includes(marker.slice(0, 12).toLowerCase()));
+    await signedIn(page);
+    await submit(page, `add note: ${marker} | first line`);
+    const plan = page.getByRole("region", { name: "Plan preview" });
+    await expect(plan.getByText("awaiting approval")).toBeVisible();
+    await expect(plan.getByText("obsidian.write")).toBeVisible();
+    expect(mine()).toHaveLength(0);
+
+    await nav(page, "Approvals").click();
+    const card = page.getByRole("region", { name: "Approval for obsidian.write" }).filter({ hasText: marker });
+    await card.getByRole("button", { name: "Approve", exact: true }).click();
+    await card.getByRole("button", { name: /^Confirm approve/ }).click();
+    await expect(card.getByText("approved", { exact: true })).toBeVisible();
+    expect(mine()).toHaveLength(0);
+
+    await nav(page, "Workflows").click();
+    await page.getByRole("link", { name: marker }).click();
+    await page.getByRole("button", { name: "Execute" }).click();
+    await expect(page.getByRole("region", { name: "Work order" }).getByText("completed", { exact: true })).toBeVisible();
+    const receipt = page.getByRole("region", { name: "Receipt" });
+    await expect(receipt.getByText("obsidian", { exact: true })).toBeVisible();
+    await expect(receipt.getByText(DEMO)).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Verification" }).getByText("passed", { exact: true })).toBeVisible();
+
+    const files = mine();
+    expect(files).toHaveLength(1);
+    expect(readFileSync(join(inbox, files[0] as string), "utf-8")).toBe(`# ${marker}\n\nfirst line\n`);
   });
 
   test("deny: the work order is denied and has no receipt", async ({ page }) => {

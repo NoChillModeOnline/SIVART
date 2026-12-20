@@ -140,6 +140,8 @@ def main() -> int:
     signal.signal(signal.SIGTERM, request_stop)
     try:
         approved, repo, outside = _make_workspace(base)
+        vault = base / "vault"  # a throwaway Obsidian vault with the folder note orders write to
+        (vault / "Inbox").mkdir(parents=True)
         asyncio.run(_admin(admin_url, f'CREATE DATABASE "{name}"'))
         created_db = True
         env = {
@@ -156,6 +158,7 @@ def main() -> int:
             "DATABASE_URL": app_db_url,
             "OWNER_API_TOKEN": token,
             "REPO_ROOTS": str(approved),
+            "OBSIDIAN_VAULT": str(vault),
             "ARTIFACT_ROOT": str(base / "artifacts"),
             "WEB_DIST": str(ROOT / "apps" / "web" / "dist"),
             # The throwaway stack may create labelled demo calendar accounts (off everywhere else).
@@ -215,7 +218,13 @@ def main() -> int:
         children.extend([api, worker])
         _wait_for_api(base_url, children)
 
-        info = {"baseUrl": base_url, "token": token, "repo": str(repo), "outside": str(outside)}
+        info = {
+            "baseUrl": base_url,
+            "token": token,
+            "repo": str(repo),
+            "outside": str(outside),
+            "vault": str(vault),
+        }
         print("READY " + json.dumps(info), flush=True)
         # Block until the parent closes our stdin (or sends SIGTERM), then clean up below.
         while not stop and sys.stdin.read(1):

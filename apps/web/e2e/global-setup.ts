@@ -7,6 +7,7 @@ interface StackInfo {
   token: string;
   repo: string;
   outside: string;
+  vault: string;
 }
 
 const START_TIMEOUT_MS = 120_000;
@@ -50,6 +51,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env["E2E_TOKEN"] = info.token;
   process.env["E2E_REPO"] = info.repo;
   process.env["E2E_OUTSIDE"] = info.outside;
+  process.env["E2E_VAULT"] = info.vault;
 
   return async () => {
     // Closing stdin tells the harness to stop its children and delete the database.
