@@ -638,9 +638,24 @@ async def test_a_create_note_order_is_stored_and_the_type_check_still_refuses_ot
     assert stored.type is WorkOrderType.CREATE_NOTE
     assert stored.params == plan.params
 
+    # The type check still refuses a type outside the closed set (inserted by the table owner, so
+    # only the constraint, not a privilege, can be what refuses it).
+    other = uuid4()
     async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO signals (id, source, text, dedupe_key, received_at) "
+                "VALUES (:s, 'owner', 'x', :k, now())"
+            ),
+            {"s": other, "k": uuid4().hex},
+        )
         with pytest.raises(DBAPIError) as refused:
             await connection.execute(
-                text("UPDATE work_orders SET type = 'send_email' WHERE id = :i"), {"i": order_id}
+                text(
+                    "INSERT INTO work_orders (id, signal_id, type, status, params, requested_by, "
+                    "created_at, updated_at) VALUES (:i, :s, 'send_email', 'captured', "
+                    "'{}'::jsonb, 'o', now(), now())"
+                ),
+                {"i": uuid4(), "s": other},
             )
     assert "ck_work_orders_type" in str(refused.value)
