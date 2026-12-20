@@ -25,7 +25,12 @@ const REASONS: Record<string, string> = {
   not_owner: "Only the owner can decide approvals.",
   verified: "The effect was read back and matches what was requested.",
   approval_required: "Waiting for your approval. Nothing has run.",
-  unsupported_request: 'Nothing was done. SIVART only understands "add task: <title>" so far.',
+  unsupported_request:
+    'Nothing was done. SIVART only understands "add task: <title>" and "add note: <title> | <body>" so far.',
+  vault_not_configured: "No Obsidian vault is set up, so a note cannot be written. Nothing was done.",
+  body_too_long: "The note body is too long (1500 characters at most). Nothing was created.",
+  note_missing: "The note was not found in the vault, so nothing was written.",
+  note_mismatch: "A different note is already at that path. It was left untouched.",
   empty_signal: "Type something first.",
   signal_too_long: "That text is too long (2000 characters at most). Nothing was created.",
   error: "The request was refused (for example, the text is far too long). Nothing was created.",
