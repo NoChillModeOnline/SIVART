@@ -1,5 +1,6 @@
 """Typed records for the work-order pipeline. All frozen; unknown fields are rejected."""
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal, Self
@@ -10,12 +11,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 MAX_SIGNAL_LENGTH = 2000
 MAX_DEDUPE_KEY_LENGTH = 128
 MAX_TITLE_LENGTH = 200
+MAX_NOTE_BODY_LENGTH = 1500
+NOTE_FOLDER = "Inbox"
+# Inbox/<one file name>.md: no sub-folder, no traversal, no hidden file, no drive or backslash.
+NOTE_PATH = re.compile(rf"^{NOTE_FOLDER}/[A-Za-z0-9][A-Za-z0-9._-]{{0,200}}\.md$")
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
 class WorkOrderType(StrEnum):
     """Closed set. A new type needs code (planner, verifier) and a migration, never model output."""
 
     CREATE_TASK = "create_task"
+    CREATE_NOTE = "create_note"
 
 
 class WorkOrderStatus(StrEnum):
@@ -74,6 +81,19 @@ _TYPED = frozenset(WorkOrderStatus) - {
 }
 
 
+def _check_note_params(params: dict[str, str]) -> None:
+    """A note order's path is code-built inside Inbox/; its text is checked only for size."""
+    title = params.get("title", "")
+    if not title.strip() or len(title) > MAX_TITLE_LENGTH:
+        raise ValueError("create_note needs a title of 1..200 characters")
+    if len(params.get("body", "")) > MAX_NOTE_BODY_LENGTH:
+        raise ValueError("create_note body is too long")
+    if NOTE_PATH.fullmatch(params.get("path", "")) is None or ".." in params["path"]:
+        raise ValueError("create_note needs a path of the form Inbox/<name>.md")
+    if SHA256_HEX.fullmatch(params.get("content_sha256", "")) is None:
+        raise ValueError("create_note needs a lower-case sha256 hex digest")
+
+
 class WorkOrder(_Frozen):
     id: UUID
     signal_id: UUID
@@ -94,6 +114,8 @@ class WorkOrder(_Frozen):
             title = self.params.get("title", "")
             if not title.strip() or len(title) > MAX_TITLE_LENGTH:
                 raise ValueError("create_task needs a title of 1..200 characters")
+        if self.type is WorkOrderType.CREATE_NOTE:
+            _check_note_params(self.params)
         if self.status in _TYPED and self.type is None:
             raise ValueError(f"a {self.status} work order needs a type")
         if self.status is WorkOrderStatus.AWAITING_APPROVAL and self.approval_request_id is None:

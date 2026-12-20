@@ -84,6 +84,7 @@ class OrchestratorService:
         clock: Callable[[], datetime] = utc_now,
         running_lease: timedelta = DEFAULT_RUNNING_LEASE,
         adapter_names: Mapping[str, str] = DEFAULT_ADAPTER_NAMES,
+        notes_enabled: bool = False,
     ) -> None:
         self._store = store
         self._gate = gate
@@ -94,6 +95,7 @@ class OrchestratorService:
         self._clock = clock
         self._running_lease = running_lease
         self._adapter_names = adapter_names
+        self._notes_enabled = notes_enabled
 
     # ---- intake -------------------------------------------------------------------------------
 
@@ -109,7 +111,7 @@ class OrchestratorService:
         now = self._clock()
         signal = build_signal(text, dedupe_key=dedupe_key, now=now)  # InvalidSignalError
         order_id = uuid4()
-        plan = plan_signal(signal, order_id, now)
+        plan = plan_signal(signal, order_id, now, notes_enabled=self._notes_enabled)
         captured = WorkOrder(
             id=order_id,
             signal_id=signal.id,
@@ -133,7 +135,7 @@ class OrchestratorService:
             return order, False
         resume = None
         if order.status is S.CAPTURED and not await self._store.steps(order.id):
-            resume = plan_signal(earlier, order.id, now)
+            resume = plan_signal(earlier, order.id, now, notes_enabled=self._notes_enabled)
         try:
             return await self._advance(order, resume), False
         except OrchestratorError:  # the original caller is still moving it; its result stands
