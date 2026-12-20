@@ -3,6 +3,8 @@
 Status: draft for owner approval, 2026-12-20. No UI code until this is approved (AGENTS.md "UI on any entry").
 Design source: the web Workflows page (`apps/web/src/pages/Workflows.tsx`, `lib/workorders.ts`), reused as is.
 
+Visual mockup: `desktop-workorders-mockup.html` (open in a browser) and `desktop-workorders-mockup.png`. It is static, uses the desktop's real colour tokens, and shows the Needs-action state with one order selected.
+
 ## Goal
 
 See work orders and act on them from the desktop app: execute an approved one, cancel one that has not run,

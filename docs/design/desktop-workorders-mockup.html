@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Desktop work orders: mockup (not the real app)</title>
+<style>
+:root{--bg:#060a13;--panel:#0d1524;--panel-2:#152038;--border:#213050;--text:#e8eeff;--muted:#8b98b9;--accent:#55d6ff;--accent-2:#8e7dff;--accent-text:#04101c;--ok:#3df0b0;--warn:#ffb84d;--bad:#ff6b86;--glass:rgb(16 25 44/.62);--glass-edge:rgb(150 180 255/.14);--approve-from:#ffc95c;--approve-to:#ff9f45}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 20% 0,rgb(85 214 255/.10),transparent),radial-gradient(900px 500px at 90% 100%,rgb(142 125 255/.12),transparent),var(--bg);color:var(--text);font:14px/1.45 "Hanken Grotesk",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+.note{background:#2a1d05;color:var(--warn);padding:6px 14px;font-size:12px;border-bottom:1px solid #5a3d0a}
+.app{flex:1;display:flex;min-height:0}
+.rail{width:56px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:12px}
+.rail b{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--muted);font-size:11px;border:1px solid transparent;position:relative}
+.rail b.on{background:var(--panel-2);color:var(--accent);border-color:var(--glass-edge);box-shadow:0 0 14px rgb(85 214 255/.22)}
+.rail i{position:absolute;top:-4px;right:-4px;background:var(--warn);color:#1f1203;font-style:normal;font-size:10px;font-weight:700;border-radius:8px;padding:0 5px}
+.side{width:210px;background:var(--panel);border-right:1px solid var(--border);padding:14px;color:var(--muted);font-size:12px}
+.side h4{margin:0 0 8px;color:var(--text);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.main{flex:1;padding:14px;min-width:0;display:flex}
+.overlay{flex:1;background:var(--glass);border:1px solid var(--glass-edge);border-radius:14px;display:flex;flex-direction:column;min-width:0;backdrop-filter:blur(8px)}
+.top{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.top h2{margin:0;font:600 17px Sora,system-ui;flex:1}
+.top small{color:var(--muted)}.dot{color:var(--ok)}
+.btn{background:var(--panel-2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;font:inherit}
+.body{flex:1;display:flex;min-height:0}
+.list{width:340px;border-right:1px solid var(--border);overflow:auto}
+.row{padding:11px 16px;border-bottom:1px solid var(--border)}
+.row.sel{background:var(--panel-2);box-shadow:inset 3px 0 var(--accent)}
+.row .t{font-weight:600;margin-top:5px}.row .s{color:var(--muted);font-size:12px}
+.badge{display:inline-block;font-size:12px;border-radius:999px;padding:1px 9px;border:1px solid currentColor}
+.warn{color:var(--warn)}.bad{color:var(--bad)}.ok{color:var(--ok)}.neutral{color:var(--muted)}.accent{color:var(--accent)}
+.stale{margin-left:6px;color:var(--warn)}
+.detail{flex:1;padding:18px 22px;overflow:auto}
+.detail h3{margin:0 0 4px;font:600 20px Sora,system-ui;display:flex;align-items:center;gap:12px}
+.meta{color:var(--muted);font-size:12px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:14px}
+.card h5{margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.actions{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.hold{position:relative;overflow:hidden;background:linear-gradient(90deg,var(--approve-from),var(--approve-to));color:#1f1203;font-weight:700;border:0;border-radius:8px;padding:8px 16px}
+.hold:after{content:"";position:absolute;left:0;top:0;bottom:0;width:38%;background:rgb(255 255 255/.35)}
+.hold span{position:relative;z-index:1}
+.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.hint{color:var(--muted);font-size:12px;margin-top:6px}
+.hist{margin:0;padding:0;list-style:none;font-size:13px}.hist li{padding:3px 0;color:var(--muted)}.hist time{color:var(--text);margin-right:8px;font-family:"JetBrains Mono",monospace;font-size:12px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 16px;margin:0;font-size:13px}dt{color:var(--muted)}dd{margin:0}
+.mono{font-family:"JetBrains Mono",monospace}
+</style></head><body>
+<div class="note">MOCKUP for owner review. Static HTML using the desktop's real colour tokens. Not the running app; no data is real.</div>
+<div class="app">
+ <div class="rail"><b>Run</b><b>Cal</b><b class="on">WO<i>2</i></b><b>Int</b></div>
+ <div class="side"><h4>Projects</h4>SIVART<br>NCLPDLB<br>UEM-Architect-Website</div>
+ <div class="main"><section class="overlay" aria-label="Work orders">
+  <div class="top"><h2>Work orders</h2><span class="btn">All ▾</span><span class="btn">Refresh</span><small><span class="dot">●</span> updated 12 s ago</small></div>
+  <div class="body">
+   <div class="list">
+    <div class="row sel"><span class="badge warn">awaiting approval</span><div class="t">Buy milk</div><div class="s">Waiting for your decision · 2 min ago</div></div>
+    <div class="row"><span class="badge bad">needs reconciliation</span><span class="stale">stale</span><div class="t">Pay rent</div><div class="s">Interrupted · 18 min ago</div></div>
+    <div class="row"><span class="badge accent">verifying</span><div class="t">Water the plants</div><div class="s">Reading the result back · 1 min ago</div></div>
+    <div class="row"><span class="badge ok">completed</span><div class="t">Call dentist</div><div class="s">Verified · 1 h ago</div></div>
+    <div class="row"><span class="badge bad">blocked</span><div class="t">send an email to bob</div><div class="s">Unsupported request · 2 h ago</div></div>
+    <div class="row"><span class="badge neutral">denied</span><div class="t">Book flights</div><div class="s">You denied the approval · yesterday</div></div>
+   </div>
+   <div class="detail">
+    <h3>Buy milk <span class="badge warn" style="font:500 12px &quot;Hanken Grotesk&quot;,system-ui,sans-serif">awaiting approval</span></h3>
+    <div class="meta">create_task · <b class="warn">fake adapter (demo)</b></div>
+    <div class="card"><h5>Approval</h5>Pending · expires 14:20 <span class="btn" style="margin-left:10px">Open approval</span></div>
+    <div class="actions"><span class="hold"><span>Hold to execute</span></span><span class="btn danger">Cancel</span><span class="btn" style="opacity:.4">Reconcile</span></div>
+    <div class="hint">Execute unlocks once you approve. Cancelling stops future steps; it does not undo an action that already ran.</div>
+    <div class="card"><h5>Receipt</h5><dl><dt>Tool</dt><dd class="mono">fake.tasks.create</dd><dt>Source</dt><dd>—  not run yet</dd></dl></div>
+    <div class="card"><h5>History</h5><ul class="hist"><li><time>12:00</time>captured → planned</li><li><time>12:00</time>planned → awaiting approval</li></ul></div>
+   </div>
+  </div>
+ </section></div>
+</div></body></html>
