@@ -36,8 +36,8 @@ from packages.models.ollama import OllamaProposer, build_ollama_client
 from packages.models.proposer import AnthropicProposer
 from packages.observability.logging import configure_logging
 from packages.observability.tracing import build_tracer_provider
-from packages.orchestrator.planner import CREATE_TASK_VERIFIER
-from packages.orchestrator.service import OrchestratorService
+from packages.orchestrator.planner import CREATE_NOTE_VERIFIER, CREATE_TASK_VERIFIER
+from packages.orchestrator.service import DEFAULT_ADAPTER_NAMES, OrchestratorService
 from packages.orchestrator.sql import SqlWorkOrderStore
 from packages.policy.crypto import ArgumentCipher
 from packages.policy.engine import PolicyEngine
@@ -49,9 +49,11 @@ from packages.policy.sql import SqlApprovalStore, SqlAuditLog
 from packages.runs.wiring import build_run_runtime
 from packages.tools.fake_tasks import SqlFakeTaskAdapter
 from packages.tools.notes import NOTES_CREATE
+from packages.tools.obsidian import OBSIDIAN_WRITE
 from packages.tools.registry import ToolRegistry
+from packages.verification.create_note import CreateNoteVerifier, VaultNoteReader
 from packages.verification.create_task import CreateTaskVerifier
-from packages.verification.registry import VerifierRegistry
+from packages.verification.registry import Verifier, VerifierRegistry
 from packages.voice.speak import ChatterboxSpeaker
 from packages.voice.transcribe import WhisperTranscriber
 
@@ -210,13 +212,18 @@ def _mount_owner_api(
             is_work_order_approval=work_order_approval_check(work_orders, store),
         )
     )
+    verifiers: dict[str, Verifier] = {CREATE_TASK_VERIFIER: CreateTaskVerifier(tasks)}
+    if vault is not None:  # without a vault the planner blocks note signals, so none exist
+        verifiers[CREATE_NOTE_VERIFIER] = CreateNoteVerifier(VaultNoteReader(vault))
     service = OrchestratorService(
         store=work_orders,
         gate=gate,
         executor=executor,
         approvals=store,
-        verifiers=VerifierRegistry({CREATE_TASK_VERIFIER: CreateTaskVerifier(tasks)}),
+        verifiers=VerifierRegistry(verifiers),
         owner_id=owner_id,
+        adapter_names={**DEFAULT_ADAPTER_NAMES, OBSIDIAN_WRITE.name: "obsidian"},
+        notes_enabled=vault is not None,
     )
     starters.append(_sweeper_start(service))
     app.include_router(build_workorders_router(access=access, service=service))

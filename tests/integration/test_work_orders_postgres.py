@@ -17,8 +17,18 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from apps.api.main import create_app
+from packages.core.clock import utc_now
 from packages.core.settings import Settings
-from packages.orchestrator.models import ActionReceipt, EventKind, WorkOrder, WorkOrderStatus
+from packages.orchestrator.intake import build_signal
+from packages.orchestrator.models import (
+    ActionReceipt,
+    EventKind,
+    Plan,
+    WorkOrder,
+    WorkOrderStatus,
+    WorkOrderType,
+)
+from packages.orchestrator.planner import plan_signal
 from packages.orchestrator.service import OrchestratorError, OrchestratorService
 from packages.orchestrator.sql import SqlWorkOrderStore
 from packages.orchestrator.transitions import TRANSITIONS, can_transition
@@ -603,3 +613,34 @@ async def test_approval_request_id_can_only_change_from_null(app_engine: AsyncEn
                     ),
                     {"a": value, "i": order_id},
                 )
+
+
+async def test_a_create_note_order_is_stored_and_the_type_check_still_refuses_others(
+    app_engine: AsyncEngine, owner_engine: AsyncEngine
+) -> None:
+    now = utc_now()
+    order_id = uuid4()
+    signal = build_signal(f"add note: {uuid4().hex} | body", dedupe_key=None, now=now)
+    plan = plan_signal(signal, order_id, now, notes_enabled=True)
+    assert isinstance(plan, Plan)
+    order = WorkOrder(
+        id=order_id,
+        signal_id=signal.id,
+        type=plan.type,
+        status=S.CAPTURED,
+        params=plan.params,
+        requested_by=OWNER,
+        created_at=now,
+        updated_at=now,
+    )
+    stored, created = await SqlWorkOrderStore(app_engine).create(signal, order)
+    assert created
+    assert stored.type is WorkOrderType.CREATE_NOTE
+    assert stored.params == plan.params
+
+    async with owner_engine.begin() as connection:
+        with pytest.raises(DBAPIError) as refused:
+            await connection.execute(
+                text("UPDATE work_orders SET type = 'send_email' WHERE id = :i"), {"i": order_id}
+            )
+    assert "ck_work_orders_type" in str(refused.value)
