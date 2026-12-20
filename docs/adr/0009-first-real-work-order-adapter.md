@@ -39,8 +39,12 @@ the path, the path is proven only against a stand-in.
 - It does not prove provider credential handling or remote read-back; those wait for a hosted adapter.
 - If the owner prefers a different first adapter, this ADR is rewritten before any code.
 
-## Open questions for the owner
+## Owner answers (2026-12-20)
 
-1. Is the Obsidian note acceptable as the first real adapter, or should it be something else?
-2. Which vault folder may work orders write to (a fixed `Inbox/` folder is the safest default)?
-3. Overwrite or refuse when the note already exists (the proposal: refuse, so a retry cannot clobber)?
+1. Adapter: the Obsidian note. Accepted.
+2. Folder: a fixed `Inbox/`, chosen by code. The owner creates it once; the setup docs say so.
+3. Existing note: refuse, never overwrite.
+4. Signal grammar: `add note: <title> | <body>`; the body is inserted as written (Markdown takes effect in Obsidian).
+
+The ADR's status stays "proposed" until the owner marks it accepted after reviewing the implementation plan
+(`docs/work-order-note-adapter-plan.md`).
