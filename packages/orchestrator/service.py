@@ -45,6 +45,9 @@ DEFAULT_RUNNING_LEASE = timedelta(minutes=10)
 
 log = structlog.get_logger(__name__)
 
+# Orders a crash can strand; `reconcile` settles each by read-back.
+_IN_FLIGHT = (S.READY, S.RUNNING, S.VERIFYING, S.NEEDS_RECONCILIATION)
+
 
 class OrchestratorError(Exception):
     """A request was refused. `code` is a stable machine-readable reason; never a message."""
@@ -250,6 +253,25 @@ class OrchestratorService:
         if order.status is not S.VERIFYING:
             verifying = await self._move(order, S.VERIFYING, reason="reconciling")
         return await self._verify_and_finish(verifying, step, reconciled=True)
+
+    async def sweep_stuck(self, limit: int) -> int:
+        """Reconcile in-flight orders a crash left behind. Returns how many it settled.
+
+        Uses `reconcile`, so it only reads back, never sends again, and skips orders still inside
+        the running lease. One order failing does not stop the rest.
+        """
+        settled = 0
+        for status in _IN_FLIGHT:
+            for order in await self._store.list_recent(limit, status):
+                try:
+                    await self.reconcile(order.id)
+                except OrchestratorError:
+                    continue  # too recent, or another caller moved it first
+                except Exception as exc:  # boundary: one bad order must not starve the others
+                    log.warning("workorder.sweep_failed", error_type=type(exc).__name__)
+                    continue
+                settled += 1
+        return settled
 
     async def cancel(self, work_order_id: UUID) -> WorkOrder:
         """Stop future steps. An effect that already happened stays, shown as its own record."""

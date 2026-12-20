@@ -91,8 +91,8 @@ This procedure is manual and covers direct `/actions` calls. For **work orders**
 
 ## Stuck work orders (reconcile, never resend)
 
-Work orders (`workflow-states.md` section 3) have a reconcile route. Nothing sweeps them in the background, so you
-look for them yourself:
+Work orders (`workflow-states.md` section 3) have a reconcile route. A background sweeper reconciles stranded
+orders every 5 minutes (read-back only, after the lease). If one is still stuck, look for it yourself:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" '127.0.0.1:8000/workorders?status=running'

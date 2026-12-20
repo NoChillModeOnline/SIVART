@@ -1070,3 +1070,84 @@ async def test_the_creator_is_not_refused_when_a_duplicate_advanced_the_order_fi
     assert order.status is S.AWAITING_APPROVAL
     assert len(w.approvals.requests) == 1
     assert len(await w.store.steps(order.id)) == 1
+
+
+# ---- sweeper ----------------------------------------------------------------------------------
+
+
+async def test_sweep_settles_a_stuck_order_without_resending() -> None:
+    w = build_world(store=ReceiptCrashStore())
+    wo = await submit_and_approve(w)
+    with pytest.raises(RuntimeError):
+        await w.service.execute(wo.id)  # the adapter wrote, then the process "died"
+
+    assert await w.service.sweep_stuck(50) == 0  # inside the lease: a handler may still write
+    stuck = await w.store.get(wo.id)
+    assert stuck is not None
+    assert stuck.status is S.RUNNING
+
+    w.clock.now += LATE
+    assert await w.service.sweep_stuck(50) == 1
+
+    done = await w.store.get(wo.id)
+    assert done is not None
+    assert done.status is S.COMPLETED
+    assert len(w.handler_calls) == 1  # read back, never resent
+    assert await count_tasks(w) == 1
+    assert await w.service.sweep_stuck(50) == 0  # settled orders are left alone
+
+
+async def test_sweep_leaves_orders_that_are_not_in_flight(world: World) -> None:
+    waiting, _ = await world.service.submit_signal(ADD)  # awaiting approval
+    blocked, _ = await world.service.submit_signal("send an email to bob")
+    world.clock.now += LATE
+
+    assert await world.service.sweep_stuck(50) == 0
+
+    assert (await world.store.get(waiting.id)) == waiting
+    assert (await world.store.get(blocked.id)) == blocked
+    assert world.handler_calls == []
+
+
+async def test_sweep_returns_an_unspent_ready_order_to_approval() -> None:
+    w = build_world()
+    wo = await submit_and_approve(w)
+    ready = await w.store.transition(
+        wo.id, expected=S.AWAITING_APPROVAL, to=S.READY, at=w.clock.now, reason=None, detail={}
+    )
+    assert ready is not None
+    w.clock.now += LATE
+
+    assert await w.service.sweep_stuck(50) == 1
+
+    back = await w.store.get(wo.id)
+    assert back is not None
+    assert (back.status, back.reason) == (S.AWAITING_APPROVAL, "returned_before_run")
+    assert w.handler_calls == []
+
+
+async def test_one_failing_order_does_not_stop_the_sweep() -> None:
+    store = ReceiptCrashStore()
+    w = build_world(store=store)
+    first = await submit_and_approve(w, "add task: one")
+    with pytest.raises(RuntimeError):
+        await w.service.execute(first.id)
+    store.crash = True  # the next receipt write dies too
+    second = await submit_and_approve(w, "add task: two")
+    with pytest.raises(RuntimeError):
+        await w.service.execute(second.id)
+    w.clock.now += LATE
+    real = w.service.reconcile
+
+    async def flaky(work_order_id: UUID) -> WorkOrder:
+        if work_order_id == first.id:
+            raise RuntimeError("boom")
+        return await real(work_order_id)
+
+    w.service.reconcile = flaky  # type: ignore[method-assign]
+
+    assert await w.service.sweep_stuck(50) == 1
+
+    done = await w.store.get(second.id)
+    assert done is not None
+    assert done.status is S.COMPLETED

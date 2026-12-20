@@ -1,7 +1,8 @@
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
+from typing import Protocol
 
 import httpx
 import structlog
@@ -63,6 +64,7 @@ OWNER_REQUEST_LIMIT = 60  # /approvals and /actions requests per client per wind
 PROPOSE_REQUEST_LIMIT = 10  # /propose requests per client per window
 RUN_REQUEST_LIMIT = 240  # GUI polling: /skills, /runs, /session, /status, /artifacts per window
 SWEEP_INTERVAL_SECONDS = 300.0  # how stale an unused approval's ciphertext can get
+WORK_ORDER_SWEEP_LIMIT = 100  # orders per in-flight status per pass
 
 Closer = Callable[[], Awaitable[None]]
 # Work that starts when the app does and returns the function that stops it (see `lifespan`).
@@ -95,6 +97,36 @@ async def _sweep_expired(store: ApprovalStore, interval_seconds: float) -> None:
         except Exception as exc:  # boundary: one failed sweep must not end the loop
             log.warning("approvals.sweep_failed", error_type=type(exc).__name__)
         await asyncio.sleep(interval_seconds)
+
+
+class _Sweepable(Protocol):
+    async def sweep_stuck(self, limit: int) -> int: ...
+
+
+async def _sweep_work_orders(service: _Sweepable, interval_seconds: float) -> None:
+    """Reconcile work orders a crash stranded mid-flight (read-back only, never resends)."""
+    while True:
+        try:
+            settled = await service.sweep_stuck(WORK_ORDER_SWEEP_LIMIT)
+            if settled:
+                log.info("workorder.swept", settled=settled)
+        except Exception as exc:  # boundary: one failed sweep must not end the loop
+            log.warning("workorder.sweep_failed", error_type=type(exc).__name__)
+        await asyncio.sleep(interval_seconds)
+
+
+def _sweeper_start(service: _Sweepable) -> Starter:
+    async def start() -> Closer:
+        task = asyncio.create_task(_sweep_work_orders(service, SWEEP_INTERVAL_SECONDS))
+
+        async def stop() -> None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+        return stop
+
+    return start
 
 
 def _mount_owner_api(
@@ -186,6 +218,7 @@ def _mount_owner_api(
         verifiers=VerifierRegistry({CREATE_TASK_VERIFIER: CreateTaskVerifier(tasks)}),
         owner_id=owner_id,
     )
+    starters.append(_sweeper_start(service))
     app.include_router(build_workorders_router(access=access, service=service))
     app.include_router(
         build_calendar_router(
