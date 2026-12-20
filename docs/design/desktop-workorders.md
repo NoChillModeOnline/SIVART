@@ -87,7 +87,7 @@ to a sentence in `lib/reasons` (shared wording with the web app's `reasonText`).
 
 ## Accessibility and style
 
-- Keyboard: list is a roving-tabindex listbox (arrows move, Enter opens); Escape closes the overlay; every button reachable by Tab.
+- Keyboard: list is a roving-tabindex listbox (arrows move, Enter opens); the rail button closes the overlay (Escape is the double-tap emergency halt, so it is not used); every button reachable by Tab.
 - Status is never colour-only. 12px type floor. Colours are the tokens in `index.css`; no new colours.
 - Polling: every 5 s while the overlay is open and the window is focused, paused otherwise.
 
