@@ -102,8 +102,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" 127.0.0.1:8000/workorders/<id>/re
 
 - `running`, `ready`, `verifying` or `needs_reconciliation` after a crash: call `reconcile`. For the first three it
   answers 409 `too_recent` until 10 minutes (`DEFAULT_RUNNING_LEASE`) have passed since the order's last move; a
-  handler may still be writing, and the executor has no handler timeout, so a handler running longer than that can
-  still lose the race (the order may be failed and a late receipt is refused). Then:
+  handler may still be writing, but the executor stops waiting for a handler after 2 minutes (reason
+  `handler_timeout`; the order goes to `needs_reconciliation`), well before the lease. A handler in a thread cannot
+  be killed, only abandoned, so read-back decides what happened. Then:
   - `ready` with its approval still `approved`: the order goes back to `awaiting_approval`
     (`returned_before_run`); nothing was sent. Run `execute` again if you still want it.
   - otherwise it reads the effect back and never calls the tool again: found -> `completed` (receipt source

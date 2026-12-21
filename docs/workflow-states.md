@@ -190,9 +190,11 @@ rules as a manual `POST .../reconcile`, which still works:
 - `needs_reconciliation`: `reconcile` reads back. Passed -> `completed` plus a `reconciled` receipt; missing or wrong
   -> `failed`; unreadable -> stays `needs_reconciliation`.
 
-Known limit: the executor has no handler timeout, so the 10 minute lease is not tied to one. A handler still running
-past the lease can lose the race: reconcile may read back nothing and fail the order, and a late receipt is then
-refused because the order is no longer in an evidence state.
+The executor stops waiting for a handler after 2 minutes (`DEFAULT_HANDLER_TIMEOUT`): the action ends `failed` with
+reason `handler_timeout`, the approval is marked failed, and the order goes to `needs_reconciliation`, where
+read-back decides what happened. The tool is never called again. Known limit: a handler running in a thread cannot be
+killed, only abandoned, so one that outlives the 10 minute lease could still write after a failed read-back, and its
+late receipt is refused because the order is no longer in an evidence state.
 
 Tests that show these claims (names in `tests/unit/test_orchestrator.py` and
 `tests/integration/test_work_orders_postgres.py`): crash between write and receipt reconciles without resending

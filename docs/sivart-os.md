@@ -103,8 +103,8 @@ request budget (240 a minute). The router receives the orchestration service onl
   before). A reused `dedupe_key` with different text is 409 `dedupe_conflict`. Reconcile works on `running`, `ready`
   and `verifying` only after a 10 minute lease (else 409 `too_recent`). A work-order approval cannot be spent via
   `POST /approvals/{id}/execute` (409 `work_order_approval`).
-- Limits: two types (`create_task`, `create_note`), one step; a note order has no multi-line body, append mode, edit or delete; a background sweeper reconciles stranded orders every 5 minutes (`reconcile` is also a manual call); the executor has no handler
-  timeout, so the lease is not tied to one; the generic `/actions` route still exists for non-work-order approvals;
+- Limits: two types (`create_task`, `create_note`), one step; a note order has no multi-line body, append mode, edit or delete; a background sweeper reconciles stranded orders every 5 minutes (`reconcile` is also a manual call); a handler is cut off after 2
+  minutes (`handler_timeout`), well under the lease; the generic `/actions` route still exists for non-work-order approvals;
   dedupe is the same UTC day plus case-folded text; no new environment variables were added. See ADR 0005 and `threat-model.md` (T14 onward).
 
 ## Security model

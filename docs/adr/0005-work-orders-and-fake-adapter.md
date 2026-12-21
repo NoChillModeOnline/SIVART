@@ -44,7 +44,7 @@ real blast radius to every bug in that path.
 - Known limits: one type and one step per work order; dedupe is the same UTC day plus case-folded text (or an
   explicit `dedupe_key`, which cannot be reused with different text); nothing swept stuck work orders when this was written (a sweeper landed in PR #84), so reconcile was
   a manual call, allowed for `running`, `ready` and `verifying` only after a 10 minute lease; the executor has no
-  handler timeout, so a handler running past the lease can lose the race (a late receipt is refused); the generic
+  handler timeout then (a handler now gets 2 minutes, `DEFAULT_HANDLER_TIMEOUT`), so a handler running past the lease could lose the race (a late receipt was refused); the generic
   `/actions` route still exists for non-work-order approvals; `blocked` cannot be resumed, only cancelled.
 - Replacing the fake adapter with a real one needs its own design review: a real read-back path, provider and target
   scope in the approval fingerprint, and credential handling. The fake adapter must not be presented as a real
