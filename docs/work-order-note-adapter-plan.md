@@ -32,7 +32,7 @@ typecheck, tests and build. Slice reports say which gates actually ran.
 | Need | Where | Note |
 |---|---|---|
 | New type `create_note` | `WorkOrderType`, `WorkOrder` validator (`packages/orchestrator/models.py`) | Params `title`, `body`, `path`, `content_sha256`, all strings (`params` is `dict[str, str]`) |
-| Migration 0016 | `migrations/versions/0016_*.py`, `packages/orchestrator/db.py` | Widens `ck_work_orders_type` to `('create_task','create_note')`; no table, trigger or grant change |
+| Migration 0017 | `migrations/versions/0017_*.py`, `packages/orchestrator/db.py` | Widens `ck_work_orders_type` to `('create_task','create_note')`; no table, trigger or grant change |
 | Planner rule | `packages/orchestrator/planner.py` | Prefix `add note:`; path and content computed in code |
 | Verifier `create_note` | `packages/verification/create_note.py`, registered in `apps/api/main.py` | Reads the file through its own `NoteReader`, never the handler's result |
 | Per-tool adapter label | `OrchestratorService._receipt` (`service.py:358`) | Today one service-wide `adapter_name="fake"`; must become tool to adapter (`fake.tasks.create` to `fake`, `obsidian.write` to `obsidian`) |
@@ -73,7 +73,7 @@ Evidence holds booleans only, never note text or path.
 | # | Slice | First failing test | Files |
 |---|---|---|---|
 | 1 | Per-tool adapter label | A receipt for `fake.tasks.create` says `fake`; for a tool with no mapping the label falls back to the tool name | `packages/orchestrator/service.py`, `tests/unit/test_orchestrator.py` |
-| 2 | Type, model validation and migration 0016 | `create_note` order with a missing or oversized param is rejected; `test_models_match_migrations` passes; `sivart_app` privileges unchanged (`test_db_privileges.py` still passes) | `models.py`, `db.py`, `migrations/versions/0016_*.py`, `tests/unit/test_orchestrator.py`, `tests/integration/test_work_orders_postgres.py` |
+| 2 | Type, model validation and migration 0017 | `create_note` order with a missing or oversized param is rejected; `test_models_match_migrations` passes; `sivart_app` privileges unchanged (`test_db_privileges.py` still passes) | `models.py`, `db.py`, `migrations/versions/0017_*.py`, `tests/unit/test_orchestrator.py`, `tests/integration/test_work_orders_postgres.py` |
 | 3 | Planner rule and path builder | Table of signals: valid, no body, `|` in the body, empty/too-long title, unicode and path-like titles (`../x`, `a/b`, `.hidden`) all give a path inside `Inbox/` or a reason code; the text can never change tool, path folder or mode | `planner.py`, `tests/unit/test_planner_note.py` |
 | 4 | `NoteReader` and `create_note` verifier | Passed, missing, mismatch, unreadable; a symlink or junction at the path is not followed; the verifier never calls the handler | `packages/verification/create_note.py`, `tests/unit/test_create_note_verifier.py` |
 | 5 | Wire-up and vault-off refusal | Without a vault `add note:` is `blocked` (`vault_not_configured`) and no approval is created; with a vault the order parks for approval; a hostile note body asserts no extra tool call, no approval change | `apps/api/main.py`, `service.py`, `tests/unit/test_workorders_api.py` |

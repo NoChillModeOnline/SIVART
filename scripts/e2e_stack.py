@@ -163,6 +163,9 @@ def main() -> int:
             "WEB_DIST": str(ROOT / "apps" / "web" / "dist"),
             # The throwaway stack may create labelled demo calendar accounts (off everywhere else).
             "DEMO_CALENDAR_ENABLED": "true",
+            # Keep the stack hermetic: a real Ollama on the machine must not be auto-detected and
+            # slow the runs. Nothing listens on this port, so runs use the no-model fallback.
+            "OLLAMA_BASE_URL": "http://127.0.0.1:9",
             # Sign-in app ids saved from Integrations go to this folder and callback port, never to
             # the owner's real per-user token store or to the port a real API listens on.
             "OUTLOOK_TOKEN_CACHE_DIR": str(base / "tokens"),
