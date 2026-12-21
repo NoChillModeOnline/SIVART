@@ -141,7 +141,7 @@ async def test_a_pick_that_is_no_longer_installed_is_ignored(catalog: ModelCatal
 
 
 @respx.mock
-async def test_the_env_pin_beats_the_owners_pick(catalog: ModelCatalog) -> None:
+async def test_the_owners_pick_beats_the_env_model(catalog: ModelCatalog) -> None:
     _all_down()
     _ollama("pinned")
     _openai("lmstudio", "l1")
@@ -149,7 +149,12 @@ async def test_the_env_pin_beats_the_owners_pick(catalog: ModelCatalog) -> None:
     chosen = await select_provider(
         client=catalog.client("ollama"), ollama_model="pinned", catalog=catalog
     )
-    assert chosen.reason == "ollama_available"
+    assert chosen.reason == "local_chosen"
+    catalog.clear_choice()
+    again = await select_provider(
+        client=catalog.client("ollama"), ollama_model="pinned", catalog=catalog
+    )
+    assert again.reason == "ollama_available"  # automatic goes back to .env
 
 
 @respx.mock

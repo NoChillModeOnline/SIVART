@@ -144,7 +144,7 @@ def build_runs_router(
     class ModelsView(BaseModel):
         detected: list[LocalModel]
         selected: LocalModel | None
-        pinned: bool  # OLLAMA_MODEL in .env wins over any pick
+        pinned: bool  # OLLAMA_MODEL is set: "Automatic" uses it
 
     if catalog is not None:
         models: ModelCatalog = catalog
