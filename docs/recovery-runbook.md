@@ -136,28 +136,40 @@ it does not rotate existing values. Changing `POSTGRES_PASSWORD` after the volum
 password (README Troubleshooting); `ENCRYPTION_MASTER_KEY` changes make live sealed arguments unreadable
 (`arguments_unreadable`), so rotate only with no pending approvals.
 
-## Backup and restore (manual; **not in repo**)
+## Backup and restore
 
-What to save: the Postgres data, `ARTIFACT_ROOT` (default `var/artifacts`, run reports), and your `.env` stored
-separately and securely. Without `ENCRYPTION_MASTER_KEY` only pending approvals are affected.
-
-```bash
-# Postgres service name is "postgres" (compose.yaml); variables come from your own .env (do not print it):
-docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > sivart-backup.dump
-# copy var/artifacts (or your ARTIFACT_ROOT) alongside it
-```
-
-Restore into an empty stack:
+What to save: the Postgres data, `ARTIFACT_ROOT` (default `var/artifacts`, run reports), your `.env` stored separately
+and securely, and **`ENCRYPTION_MASTER_KEY` on its own**. A dump holds the sealed arguments of approvals as ciphertext;
+without the key they cannot be opened after a restore (only pending approvals are affected).
 
 ```bash
 make services-up
-docker compose exec -T postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists < sivart-backup.dump
+make backup          # uv run python -m scripts.db_backup [--out FOLDER]
+make restore-check   # proves the newest dump restores; never touches the live database
+```
+
+- `make backup` runs `pg_dump -Fc` inside the Postgres container with the container's own `POSTGRES_USER` and
+  `POSTGRES_DB`, so no password passes through the script. The dump goes to `%LOCALAPPDATA%\SIVART\backups` on
+  Windows (`$XDG_STATE_HOME/sivart/backups`, else `~/.local/state/sivart/backups`, elsewhere), named
+  `sivart-<UTC time>.dump`. The script refuses a folder inside the repo or an approved root, deletes a failed or
+  empty dump, and prints only the path and size. A dump holds calendar text, so keep it private; copy `ARTIFACT_ROOT`
+  alongside it yourself.
+- `make restore-check` restores the newest dump (or the one you name) into a new scratch database, compares the Alembic
+  revision and every table's row count with the live database, then drops the scratch database, also on failure.
+  Run it right after a backup: rows written in between show up as differences, named by table only.
+  The `sivart_app` role (migration 0002) must exist in the cluster.
+- **Drill 2026-12-20/21 (Windows, Docker Postgres 17):** backup 76 KiB; restore check passed: revision `0017`, 17
+  tables matched; no scratch database left behind.
+
+Restoring over the live database stays a manual step, by design (the script cannot do it):
+
+```bash
+make services-up
+docker compose exec -T postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists < <dump>
 make migrate        # brings the schema to head and re-sets the app role's password from .env
 ```
 
-These `pg_dump` / `pg_restore` lines are standard Postgres tooling, not scripts from this repo, and have **not been
-tested here**. Test a restore on a throwaway volume before depending on it. Restoring with the owner role can bypass
-the append-only triggers; keep the dump private. Prune old run reports with
+Restoring with the owner role can bypass the append-only triggers; keep dumps private. Prune old run reports with
 `uv run python -m scripts.prune_artifacts --days 90` (dry run) and add `--apply` to delete; history rows stay.
 
 ## Docker or Postgres down

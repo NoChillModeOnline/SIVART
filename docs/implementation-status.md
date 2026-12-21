@@ -87,7 +87,7 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | `external_read` risk tier | implemented (slice 2); one tool uses it, `calendar.fetch_month` | `packages/policy/engine.py` (`external_read_allowlist`), `packages/tools/registry.py`; wiring in `apps/api/main.py`; threat model T20, T21 | n/a |
 | Meeting-prep brief | Implemented | `packages/skills/meeting_prep.py` reads stored events and emits a deterministic brief with source references | Open Calendar and select Prepare |
 | Ops and CI | CI verified (2026-11-12: all 12 jobs green on PR #27's head `433276c` and on `main`); local checks verified | `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, including `integration`, `e2e` and `desktop-cargo-audit`; `make` targets in `Makefile`; Postgres in Docker only | n/a |
-| Backup and restore | proposed (manual) | No script in the repo; see `recovery-runbook.md` | Test a restore before relying on it |
+| Backup and restore | implemented; restore drill run 2026-12-20/21 on the dev database (76 KiB dump, revision 0017, 17 tables matched); unit tests pass | `scripts/db_backup.py`, `scripts/db_restore_check.py`, `make backup`, `make restore-check`; see `recovery-runbook.md`. Restore over the live database stays manual | Repeat the drill after a schema change; back up `ENCRYPTION_MASTER_KEY` separately |
 
 ## Reading this table
 

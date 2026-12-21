@@ -69,6 +69,7 @@ account can read.
 make setup        # installs Python 3.12 and dependencies, creates .env if missing, installs git hooks
 make services-up  # starts Postgres (pgvector) and waits until it's healthy
 make migrate      # applies the database migrations (Alembic)
+make backup       # dumps the database to a folder outside the repo; make restore-check proves it restores
 make doctor       # environment health summary
 ```
 

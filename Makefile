@@ -5,7 +5,7 @@ SHELL := /bin/bash
 export UV_PYTHON_INSTALL_DIR ?= $(HOME)/.local/share/uv-python
 UV := uv
 
-.PHONY: help setup lint format typecheck test evals audit secrets migrate services-up services-down logs doctor
+.PHONY: help setup lint format typecheck test evals audit secrets migrate backup restore-check services-up services-down logs doctor
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -40,6 +40,12 @@ audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-a
 
 secrets: ## Scan tracked files for secrets against .secrets.baseline
 	git ls-files -z --cached --others --exclude-standard | xargs -0 $(UV) run detect-secrets-hook --baseline .secrets.baseline
+
+backup: ## Dump the database to a user-profile folder outside the repo (needs services-up)
+	$(UV) run python -m scripts.db_backup
+
+restore-check: ## Restore the newest dump into a scratch database, compare with the live one, drop it
+	$(UV) run python -m scripts.db_restore_check
 
 migrate: ## Apply migrations, then set the app role's password from .env (needs services-up)
 	$(UV) run alembic upgrade head
