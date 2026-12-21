@@ -36,7 +36,7 @@ async def store(request: pytest.FixtureRequest) -> AsyncIterator[ApprovalStore]:
     url: str = request.getfixturevalue("migrated_database_url")
     owner = create_async_engine(url)
     async with owner.begin() as connection:
-        await connection.execute(text("TRUNCATE approvals"))
+        await connection.execute(text("TRUNCATE approvals, run_proposals"))
     await owner.dispose()
     # The store itself runs as the least-privilege application role, as it does in production.
     engine = create_async_engine(url, connect_args={"server_settings": {"role": APP_ROLE}})

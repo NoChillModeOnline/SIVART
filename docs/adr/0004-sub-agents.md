@@ -28,5 +28,5 @@ can hand work to. The safety rules stay as they were: a model's reply is a propo
 - Reason codes added: `spawn_denied`, `child_failed`.
 - Sub-agents read through the same path guard and give the model no tools, exactly like any skill.
 - Proposing approval-gated tool calls from a sub-agent is a separate step (a narrow proposal sink that can only park
-  a call for the owner and never receives an `AuthorizedAction`); until it lands, sub-agents cannot cause effects.
+  a call for the owner and never receives an `AuthorizedAction`). It landed in ADR 0009.
 - `awaiting_approval` is still unused; a run that proposes a call will finish and leave the approval for the owner.

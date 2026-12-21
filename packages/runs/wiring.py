@@ -17,14 +17,18 @@ from packages.calendar.sql import SqlCalendarStore
 from packages.core.clock import utc_now
 from packages.core.settings import Settings
 from packages.models.ollama import build_ollama_client
+from packages.policy.crypto import ArgumentCipher
 from packages.runs.models import RunStore
+from packages.runs.proposals import ProposalSink
 from packages.runs.service import RunService
-from packages.runs.sql import SqlRunStore
+from packages.runs.sql import SqlProposalStore, SqlRunStore
 from packages.runtime.local_models import CHOICE_FILE, OPENAI_PORTS, ModelCatalog
 from packages.runtime.nomodel import NoModelProvider
 from packages.runtime.router import Selection, cache_selection, select_provider
-from packages.skills import meeting_prep, project_status
+from packages.skills import meeting_prep, project_briefing, project_status, status_note
 from packages.skills.registry import SkillRegistry
+from packages.tools.obsidian import vault_tools
+from packages.tools.registry import RiskTier, ToolRegistry
 
 SELECTION_TTL_SECONDS = 10.0  # how long a "which model is up" answer is reused
 
@@ -55,10 +59,30 @@ def _choice_file(settings: Settings) -> Path | None:
     return folder / CHOICE_FILE
 
 
+def proposal_sink(settings: Settings, engine: AsyncEngine) -> ProposalSink:
+    """What a run may propose: the approval-gated tools that are configured (obsidian.write needs
+    OBSIDIAN_VAULT). Without ENCRYPTION_MASTER_KEY the sink refuses to park anything, because the
+    arguments could neither be stored safely nor run after approval."""
+    key = settings.encryption_master_key
+    gated = [
+        spec
+        for spec in vault_tools(settings.obsidian_vault_path)
+        if spec.risk_tier is RiskTier.EXTERNAL_EFFECT
+    ]
+    return ProposalSink(
+        store=SqlProposalStore(engine),
+        registry=ToolRegistry(gated),
+        cipher=ArgumentCipher(key.get_secret_value()) if key is not None else None,
+        clock=utc_now,
+    )
+
+
 def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
     registry = SkillRegistry()
     project_status.register(registry)
     meeting_prep.register(registry, SqlCalendarStore(engine))
+    status_note.register(registry)
+    project_briefing.register(registry)
     store = SqlRunStore(engine)
     # An Ollama address that is not plain http to this machine means nothing to talk to, so no HTTP
     # client is built. Otherwise it also asks the local server what is installed if no model is set.
@@ -102,5 +126,6 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
         clock=utc_now,
         select_provider=choose,
         poll_seconds=1.0,  # how often a running skill is checked for a cancel request
+        proposals=proposal_sink(settings, engine),
     )
     return RunRuntime(service, store, registry, choose, aclose, catalog)

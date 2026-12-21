@@ -28,6 +28,7 @@ PUBLIC_PATHS = frozenset(
 BUDGET_BY_PREFIX = {
     "/approvals": Budget.OWNER,
     "/actions": Budget.OWNER,
+    "/proposals": Budget.OWNER,
     "/propose": Budget.PROPOSE,
     # An explicit month refresh is the same effect as POST /actions for calendar.fetch_month.
     "/calendar/months/{month}/refresh": Budget.OWNER,
@@ -96,6 +97,7 @@ def _fill(path: str) -> str:
         path.replace("{run_id}", str(uuid4()))
         .replace("{work_order_id}", str(uuid4()))
         .replace("{request_id}", str(uuid4()))
+        .replace("{proposal_id}", str(uuid4()))
         .replace("{artifact_id}", str(uuid4()))
         .replace("{account_id}", str(uuid4()))
         .replace("{connection_id}", str(uuid4()))

@@ -35,7 +35,7 @@ async def store(request: pytest.FixtureRequest) -> AsyncIterator[RunStore]:
         await connection.execute(
             text("ALTER TABLE run_events DISABLE TRIGGER run_events_no_truncate")
         )
-        await connection.execute(text("TRUNCATE runs, run_events, artifacts"))
+        await connection.execute(text("TRUNCATE runs, run_events, artifacts, run_proposals"))
         await connection.execute(
             text("ALTER TABLE run_events ENABLE TRIGGER run_events_no_truncate")
         )

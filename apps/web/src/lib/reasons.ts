@@ -15,6 +15,8 @@ const REASONS: Record<string, string> = {
   invalid_input: "The input does not match what the skill expects.",
   spawn_denied: "The skill tried to start a sub-agent it is not allowed to start.",
   child_failed: "A sub-agent this run started did not finish. Open its run for the reason.",
+  propose_denied: "The skill tried to propose a change it is not allowed to propose.",
+  proposal_unavailable: "The skill could not propose its change; the run's result says why.",
   timeout: "The run took longer than the skill allows.",
   internal_error: "Something unexpected went wrong. Details are in the server log.",
   unreachable: "The SIVART API is not reachable.",

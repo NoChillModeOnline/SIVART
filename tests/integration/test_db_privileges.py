@@ -30,7 +30,7 @@ NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 async def owner(migrated_database_url: str) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(migrated_database_url)
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE approvals"))
+        await connection.execute(text("TRUNCATE approvals, run_proposals"))
     yield engine
     await engine.dispose()
 
@@ -171,6 +171,20 @@ async def test_app_role_can_run_the_whole_approval_flow(
         "UPDATE calendar_month_fetches SET fetched = 0",
         "UPDATE calendar_month_fetches SET connection_id = gen_random_uuid()",
         "UPDATE calendar_month_fetches SET idempotency_key = 'swapped'",
+        "DELETE FROM run_proposals",
+        "TRUNCATE run_proposals",
+        "DROP TABLE run_proposals",
+        "ALTER TABLE run_proposals DISABLE TRIGGER ALL",
+        "UPDATE run_proposals SET tool = 'email.send'",
+        "UPDATE run_proposals SET fingerprint = 'forged'",
+        "UPDATE run_proposals SET idempotency_key = 'swapped'",
+        "UPDATE run_proposals SET arguments_redacted = '{}'",
+        "UPDATE run_proposals SET hidden_fields = '[]'",
+        "UPDATE run_proposals SET sealed_arguments = 'swapped'",
+        "UPDATE run_proposals SET run_id = gen_random_uuid()",
+        "UPDATE run_proposals SET root_run_id = gen_random_uuid()",
+        "UPDATE run_proposals SET created_at = now()",
+        "UPDATE run_proposals SET expires_at = now() + interval '1 year'",
     ],
 )
 async def test_app_role_is_denied(app: AsyncEngine, statement: str) -> None:

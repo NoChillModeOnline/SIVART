@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from packages.core.db import metadata
 from packages.runs.models import EventKind, EventSource, RunStatus
+from packages.runs.proposals import ProposalStatus
 
 
 def _in_list(values: type[RunStatus] | type[EventKind] | type[EventSource]) -> str:
@@ -90,4 +91,46 @@ artifacts_table = Table(
     Column("size_bytes", BigInteger, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("run_id", "relpath", name="uq_artifacts_run_id_relpath"),
+)
+
+_PROPOSAL_STATUSES = ", ".join(f"'{s.value}'" for s in ProposalStatus)
+
+# Tool calls runs parked for the owner (ADR 0009, migration 0016). sivart_app may change only the
+# lifecycle columns; a trigger enforces the transitions and drops the ciphertext once closed.
+run_proposals_table = Table(
+    "run_proposals",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column(
+        "run_id",
+        UUID(as_uuid=True),
+        ForeignKey("runs.id", name="fk_run_proposals_run_id"),
+        nullable=False,
+    ),
+    Column(
+        "root_run_id",
+        UUID(as_uuid=True),
+        ForeignKey("runs.id", name="fk_run_proposals_root_run_id"),
+        nullable=False,
+    ),
+    Column("tool", Text, nullable=False),
+    Column("fingerprint", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("arguments_redacted", JSONB, nullable=False),
+    Column("hidden_fields", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("sealed_arguments", Text),  # Fernet ciphertext while open, then NULL
+    Column("status", Text, nullable=False),
+    Column(
+        "approval_request_id",
+        UUID(as_uuid=True),
+        ForeignKey("approvals.id", name="fk_run_proposals_approval_request_id"),
+    ),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("decided_at", DateTime(timezone=True)),
+    UniqueConstraint("tool", "idempotency_key", name="uq_run_proposals_tool_idempotency_key"),
+    CheckConstraint(f"status IN ({_PROPOSAL_STATUSES})", name="ck_run_proposals_status"),
+    Index("ix_run_proposals_status_created_at", "status", "created_at"),
+    Index("ix_run_proposals_root_run_id", "root_run_id"),
+    Index("ix_run_proposals_run_id", "run_id"),
 )

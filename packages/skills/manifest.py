@@ -24,6 +24,9 @@ class SkillManifest(BaseModel):
     schedulable: bool = False
     # Skill ids this skill may start as sub-agents (child runs). Pinned in the hash like any power.
     spawns: tuple[str, ...] = ()
+    # Tool names this skill may propose for the owner's approval (see ProposalSink). Pinned in the
+    # hash like `spawns`. A proposal is parked for the owner; the skill never gets to run the tool.
+    proposes: tuple[str, ...] = ()
     # False: the skill never calls a model, so the service skips provider selection (no probe).
     uses_model: bool = True
 
@@ -34,6 +37,14 @@ class SkillManifest(BaseModel):
             if re.fullmatch(r"[a-z][a-z0-9-]*", skill_id) is None:
                 raise ValueError(f"not a skill id: {skill_id!r}")
         return ids
+
+    @field_validator("proposes")
+    @classmethod
+    def _proposed_names_must_look_like_tool_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        for name in names:
+            if re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*", name) is None:
+                raise ValueError(f"not a tool name: {name!r}")
+        return names
 
     @field_validator("input_model")
     @classmethod
@@ -63,6 +74,8 @@ class SkillManifest(BaseModel):
         }
         if self.spawns:  # left out when empty so skills that spawn nothing keep their hash
             canonical["spawns"] = sorted(self.spawns)
+        if self.proposes:  # likewise left out when empty
+            canonical["proposes"] = sorted(self.proposes)
         if not self.uses_model:  # likewise left out at the default
             canonical["uses_model"] = False
         blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
