@@ -4,7 +4,6 @@ SHELL := /bin/bash
 # The default uv python dir on this machine is root-owned; keep managed Pythons in a user dir.
 export UV_PYTHON_INSTALL_DIR ?= $(HOME)/.local/share/uv-python
 UV := uv
-PROJECT_FILES = $$(git ls-files --cached --others --exclude-standard)
 
 .PHONY: help setup lint format typecheck test evals audit secrets migrate services-up services-down logs doctor
 
@@ -40,7 +39,7 @@ audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-a
 		status=$$?; rm -f .pip-audit-requirements.txt; exit $$status
 
 secrets: ## Scan tracked files for secrets against .secrets.baseline
-	$(UV) run detect-secrets-hook --baseline .secrets.baseline $(PROJECT_FILES)
+	git ls-files -z --cached --others --exclude-standard | xargs -0 $(UV) run detect-secrets-hook --baseline .secrets.baseline
 
 migrate: ## Apply migrations, then set the app role's password from .env (needs services-up)
 	$(UV) run alembic upgrade head
