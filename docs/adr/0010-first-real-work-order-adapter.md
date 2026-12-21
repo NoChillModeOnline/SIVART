@@ -1,4 +1,4 @@
-# 0009. The first real work-order adapter
+# 0010. The first real work-order adapter
 
 Status: proposed, 2026-12-20 (builds on 0005; changes no safety rule until the owner accepts it)
 

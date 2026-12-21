@@ -1,7 +1,8 @@
 # Implementation status
 
-Status: 2026-11-12, `main` after PR #27 (Phase 1 backend, approvals cookie auth, web
-Approvals, Command and Workflows pages, desktop honesty pass). This is a development-stage, single-owner, localhost system. It is not production-ready and nothing here
+Status: capability table refreshed 2026-12-20 for the sweeper (#84), proposals (#83) and the Obsidian note adapter
+(#90, #94); the verification tables below still date from 2026-11-10 to 2026-11-12 (PR #27). Phase plans: `phase-1-plan.md`,
+`phase-2-plan.md`, `phase-3-plan.md`. This is a development-stage, single-owner, localhost system. It is not production-ready and nothing here
 claims otherwise.
 
 Vocabulary: **implemented** (code exists), **verified** (a test or live run passed, date given),
@@ -58,7 +59,7 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 | Approval API (cookie session) | implemented in PR #27; unit tests pass | `apps/api/approvals.py`, `actions.py`, `main.py`; `tests/unit/test_approvals_session.py` (cookie, CSRF, forged, foreign Host, signed-out, budget). Before this PR the router was bearer-only. No live desktop run | Owner review of auth change; live desktop run |
 | Approval GUI (web) | implemented in PR #27; web unit tests pass | `apps/web/src/pages/Approvals.tsx` (+ test, `lib/approvals.ts`); `nav.ts` adds an Approvals entry. `e2e/workflows.spec.ts` approves through this page; not run locally (no Docker/Postgres), green in CI's `e2e` job on `433276c` | Live desktop run |
 | Work orders, signals, deterministic planner, receipts, verifier, manual reconciliation | implemented (unit/integration tests pass; not yet run against a live desktop) | `packages/orchestrator/{transitions,service,planner,intake,sql}.py`, `packages/verification/create_task.py`, migration `0011` (trigger mirrors the transition table), routes `apps/api/workorders.py`; tests `tests/unit/test_orchestrator.py`, `test_workorders_api.py`, `tests/integration/test_work_orders_postgres.py`. One type (`create_task`), one step. | Owner review of migration `0011`; live GUI run |
-| Obsidian note work orders (`add note:`, first real adapter) | implemented; unit tests pass (`test_planner_note.py`, `test_create_note_verifier.py`, `test_note_orders.py` against a real temp vault, web and desktop label tests). Postgres: `tests/integration` all pass (173, 2026-12-20, including the `create_note` type test, `test_models_match_migrations` and the privilege tests). **Not run:** a live GUI run against a real vault | `packages/orchestrator/planner.py`, `packages/verification/create_note.py`, migration `0016` (type check only; no new grant), `apps/api/main.py`. One step, fixed `Inbox/` folder, never overwrites. ADR 0009 is still proposed | Owner review of migration `0016`; a live smoke test with a real vault; mark ADR 0009 accepted |
+| Obsidian note work orders (`add note:`, first real adapter) | implemented; unit tests pass (`test_planner_note.py`, `test_create_note_verifier.py`, `test_note_orders.py` against a real temp vault, web and desktop label tests). Postgres: `tests/integration` all pass (173, 2026-12-20, including the `create_note` type test, `test_models_match_migrations` and the privilege tests). **Not run:** a live GUI run against a real vault | `packages/orchestrator/planner.py`, `packages/verification/create_note.py`, migration `0017` (type check only; no new grant), `apps/api/main.py`. One step, fixed `Inbox/` folder, never overwrites. ADR 0009 is still proposed | Owner review of migration `0016`; a live smoke test with a real vault; mark ADR 0009 accepted |
 | Sweeper / automatic recovery of stuck work orders | implemented; unit tests pass (`test_orchestrator.py` sweep tests, `test_expiry_sweep.py`) | `OrchestratorService.sweep_stuck` runs every 5 minutes from the API (`_sweep_work_orders`, `apps/api/main.py`) and calls `reconcile` on `ready`, `running`, `verifying` and `needs_reconciliation` orders. It reads back and never resends, and honours the 10 minute lease (`DEFAULT_RUNNING_LEASE`). Manual `POST /workorders/{id}/reconcile` still works. The executor has no handler timeout, so the lease is not tied to one | A handler timeout |
 | Work-order dedupe | implemented, coarse | Same UTC day plus case-folded text, or explicit `dedupe_key` (`intake.py`; a reused key with different text is 409 `dedupe_conflict`) | Owner decides if too coarse |
 | Runs and skills | implemented, verified | `packages/runs/`, `packages/skills/`; read-only skills `project-status`, `meeting-prep`, `status-note-drafter`, `project-briefing`; run states in `workflow-states.md` | A skill never executes an effect; it may only propose one (ADR 0009) |
@@ -97,8 +98,9 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
 
 ## Known limits (moved from the README)
 
-- Work orders: only the type `create_task`, with one step. Nothing sweeps stuck work orders; reconcile is a manual call,
-  allowed only after a 10 minute lease, and the executor has no handler timeout. Duplicate detection is the same
+- Work orders: two types (`create_task`, `create_note`), each with one step. A background sweeper (every 5 minutes,
+  PR #84) reconciles stranded orders and manual reconcile still works, both only after a 10 minute lease; the executor
+  has no handler timeout. Duplicate detection is the same
   UTC day plus case-folded text, or an explicit `dedupe_key` (reused with different text: 409 `dedupe_conflict`).
   A work-order approval is spent only via `/workorders/{id}/execute`; `/approvals/{id}/execute` answers 409
   `work_order_approval`. The generic `/actions` route still exists for other approvals. The crash tests

@@ -91,7 +91,7 @@ request budget (240 a minute). The router receives the orchestration service onl
   `cancelled_by_owner`, `cancelled_after_effect`, `task_missing`, `title_mismatch`, `verified`.
 - **`add task:` uses a fake adapter.** `fake.tasks.create` is an external-effect tool by tier, so it always needs approval,
   but it only writes a row to a local table. It is registered in the owner API only, not in the `/propose` registry.
-- **`add note:` is the first real adapter** (ADR 0009, `docs/work-order-note-adapter-plan.md`). With `OBSIDIAN_VAULT` set,
+- **`add note:` is the first real adapter** (ADR 0010, `docs/work-order-note-adapter-plan.md`). With `OBSIDIAN_VAULT` set,
   `add note: <title> | <body>` (the body is optional and goes in as written) becomes a `create_note` order with one
   `obsidian.write` step in `create` mode. Code, never the text, picks the file: `Inbox/<date>-<slug>-<id>.md`. **Create the
   `Inbox` folder in the vault once**; the handler never creates folders, so without it the order ends `failed`
