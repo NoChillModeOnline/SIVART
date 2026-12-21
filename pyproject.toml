@@ -44,7 +44,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = [".remember", ".claude"]
+extend-exclude = [".remember", ".claude", ".agent", ".agentcortex", ".agents"]
 
 [tool.ruff.lint]
 # S = bandit-style security rules, ASYNC = blocking calls in async code
