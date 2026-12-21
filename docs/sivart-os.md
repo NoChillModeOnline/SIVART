@@ -89,13 +89,21 @@ request budget (240 a minute). The router receives the orchestration service onl
   `approval_spent`, `not_awaiting_approval`, `unknown_approval`, `unknown_work_order`, `unknown_verifier`,
   `not_cancellable`, `not_reconcilable`, `too_recent`, `conflict`, `interrupted`, `reconciling`,
   `cancelled_by_owner`, `cancelled_after_effect`, `task_missing`, `title_mismatch`, `verified`.
-- **The adapter is fake.** `fake.tasks.create` is an external-effect tool by tier, so it always needs approval, but it
-  only writes a row to a local table. It is registered in the owner API only, not in the `/propose` registry.
+- **`add task:` uses a fake adapter.** `fake.tasks.create` is an external-effect tool by tier, so it always needs approval,
+  but it only writes a row to a local table. It is registered in the owner API only, not in the `/propose` registry.
+- **`add note:` is the first real adapter** (ADR 0009, `docs/work-order-note-adapter-plan.md`). With `OBSIDIAN_VAULT` set,
+  `add note: <title> | <body>` (the body is optional and goes in as written) becomes a `create_note` order with one
+  `obsidian.write` step in `create` mode. Code, never the text, picks the file: `Inbox/<date>-<slug>-<id>.md`. **Create the
+  `Inbox` folder in the vault once**; the handler never creates folders, so without it the order ends `failed`
+  (`note_missing`). Without a vault the signal is `blocked` (`vault_not_configured`). The order completes only after the
+  verifier reads the file back (`packages/verification/create_note.py`, through `resolve_within`, comparing a SHA-256) and the
+  receipt says `adapter: obsidian`. A different note already at the path is never overwritten: the order ends `failed`
+  (`note_mismatch`). Reason codes added: `vault_not_configured`, `body_too_long`, `note_missing`, `note_mismatch`.
 - Signal text is capped at 2000 characters after normalization (422 `signal_too_long`; a coarse 8000 bound applies
   before). A reused `dedupe_key` with different text is 409 `dedupe_conflict`. Reconcile works on `running`, `ready`
   and `verifying` only after a 10 minute lease (else 409 `too_recent`). A work-order approval cannot be spent via
   `POST /approvals/{id}/execute` (409 `work_order_approval`).
-- Limits: one type (`create_task`), one step; a background sweeper reconciles stranded orders every 5 minutes (`reconcile` is also a manual call); the executor has no handler
+- Limits: two types (`create_task`, `create_note`), one step; a note order has no multi-line body, append mode, edit or delete; a background sweeper reconciles stranded orders every 5 minutes (`reconcile` is also a manual call); the executor has no handler
   timeout, so the lease is not tied to one; the generic `/actions` route still exists for non-work-order approvals;
   dedupe is the same UTC day plus case-folded text; no new environment variables were added. See ADR 0005 and `threat-model.md` (T14 onward).
 

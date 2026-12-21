@@ -32,7 +32,8 @@ export function Command() {
     <div className="flex flex-col gap-4">
       <h1 className="text-3xl">Command</h1>
       <p className="text-sm text-muted">
-        Try <span className="font-mono">add task: buy milk</span>. Nothing runs until you approve it.
+        Try <span className="font-mono">add task: buy milk</span> or{" "}
+        <span className="font-mono">add note: Buy milk | two litres</span>. Nothing runs until you approve it.
       </p>
       <form
         className="flex flex-col gap-2"

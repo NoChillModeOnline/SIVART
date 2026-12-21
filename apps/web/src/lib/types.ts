@@ -127,7 +127,7 @@ export type WorkOrderStatus =
 
 export interface WorkOrderSummary {
   id: string;
-  type: "create_task" | null;
+  type: "create_task" | "create_note" | null;
   status: WorkOrderStatus;
   reason: string | null;
   title: string | null;

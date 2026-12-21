@@ -158,6 +158,39 @@ describe("Workflows page", () => {
     expect(screen.getByText("passed")).toBeInTheDocument();
   });
 
+  it("does not call a real Obsidian note a demo", async () => {
+    const done = order({
+      type: "create_note",
+      status: "completed",
+      steps: [{ seq: 1, tool: "obsidian.write", verifier: "create_note" }],
+      receipt: { id: "r", tool: "obsidian.write", source: "executor", adapter: "obsidian", recorded_at: NOW },
+      verification: { verifier: "create_note", status: "passed", reason: "verified", checked_at: NOW, evidence: { found: true } },
+    });
+    vi.spyOn(api, "workOrder").mockResolvedValue(done);
+    detail(done);
+    expect(await screen.findByText("Completed and verified.")).toBeInTheDocument();
+    expect(screen.getByText("obsidian")).toBeInTheDocument();
+    expect(screen.queryByText(DEMO_NOTICE)).toBeNull();
+    expect(screen.queryByText(/demo adapter/)).toBeNull();
+  });
+
+  it("still marks the fake adapter as a demo", async () => {
+    const done = order({
+      status: "completed",
+      receipt: { id: "r", tool: "fake.tasks.create", source: "executor", adapter: "fake", recorded_at: NOW },
+    });
+    vi.spyOn(api, "workOrder").mockResolvedValue(done);
+    detail(done);
+    expect(await screen.findByText("Completed and verified (demo adapter).")).toBeInTheDocument();
+    expect(screen.getByText(DEMO_NOTICE)).toBeInTheDocument();
+  });
+
+  it("explains the note reason codes", () => {
+    for (const code of ["vault_not_configured", "body_too_long", "note_missing", "note_mismatch"]) {
+      expect(reasonText(code)).not.toBe(code);
+    }
+  });
+
   it("shows a readable message for a 409", async () => {
     const approved = order({ approval: { request_id: "x", status: "approved", expires_at: FUTURE } });
     vi.spyOn(api, "workOrder").mockResolvedValue(approved);

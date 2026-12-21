@@ -22,6 +22,7 @@ from packages.orchestrator.models import (
 )
 from packages.orchestrator.planner import plan_signal
 from packages.orchestrator.service import (
+    DEFAULT_ADAPTER_NAMES,
     DEFAULT_RUNNING_LEASE,
     OrchestratorError,
     OrchestratorService,
@@ -134,6 +135,7 @@ def build_world(
     store: InMemoryWorkOrderStore | None = None,
     wrap_handler: Any = None,
     reader: Any = None,  # what the verifier reads back; defaults to the adapter's own store
+    adapter_names: dict[str, str] | None = None,
 ) -> World:
     clock, tasks = Clock(), InMemoryFakeTaskAdapter()
     approvals, audit, sealer = InMemoryApprovalStore(), InMemoryAuditLog(), ActionSealer()
@@ -172,6 +174,7 @@ def build_world(
         ),
         owner_id=OWNER,
         clock=clock,
+        adapter_names=DEFAULT_ADAPTER_NAMES if adapter_names is None else adapter_names,
     )
     return World(service, the_store, gate, approvals, tasks, calls, clock, executor)
 
@@ -1151,3 +1154,74 @@ async def test_one_failing_order_does_not_stop_the_sweep() -> None:
     done = await w.store.get(second.id)
     assert done is not None
     assert done.status is S.COMPLETED
+
+
+# ---- adapter label ----------------------------------------------------------------------------
+
+
+async def test_the_receipt_names_the_adapter_of_the_tool_that_ran() -> None:
+    w = build_world()
+    wo = await submit_and_approve(w)
+    await w.service.execute(wo.id)
+    receipt = await w.store.receipt(wo.id)
+    assert receipt is not None
+    assert receipt.adapter == "fake"  # fake.tasks.create is the demo adapter
+
+
+async def test_a_tool_with_no_adapter_name_is_labelled_by_the_tool_itself() -> None:
+    w = build_world(adapter_names={})
+    wo = await submit_and_approve(w)
+    await w.service.execute(wo.id)
+    receipt = await w.store.receipt(wo.id)
+    assert receipt is not None
+    assert receipt.adapter == FAKE_TASKS_CREATE.name  # never silently called "fake"
+
+
+# ---- create_note work orders ------------------------------------------------------------------
+
+SHA = "a" * 64
+
+
+def _note(**params: str) -> dict[str, Any]:
+    base = {
+        "title": "Buy milk",
+        "body": "two litres",
+        "path": "Inbox/2026-01-01-buy-milk-3f2a9c1e.md",
+        "content_sha256": SHA,
+    }
+    return {"type": WorkOrderType.CREATE_NOTE, "params": {**base, **params}}
+
+
+def test_a_valid_note_work_order_is_accepted() -> None:
+    assert _wo(**_note()).type is WorkOrderType.CREATE_NOTE
+    assert _wo(**_note(body="")).params["body"] == ""  # the body is optional
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"title": ""},
+        {"title": "x" * 201},
+        {"body": "x" * 1501},
+        {"path": "Notes/x.md"},  # outside Inbox/
+        {"path": "Inbox/../x.md"},
+        {"path": "Inbox/sub/x.md"},
+        {"path": "Inbox/x.txt"},
+        {"path": "Inbox/.hidden.md"},
+        {"path": "/Inbox/x.md"},
+        {"path": "Inbox\\x.md"},
+        {"content_sha256": "xyz"},
+        {"content_sha256": "A" * 64},  # upper case: the digest is always lower case hex
+    ],
+)
+def test_an_invalid_note_work_order_is_rejected(params: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        _wo(**_note(**params))
+
+
+def test_a_note_work_order_needs_every_param() -> None:
+    for missing in ("title", "path", "content_sha256"):
+        data = _note()
+        del data["params"][missing]
+        with pytest.raises(ValidationError):
+            _wo(**data)

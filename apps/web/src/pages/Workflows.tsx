@@ -45,6 +45,11 @@ export function WorkOrderBadge({
   );
 }
 
+/** Only the fake adapter is a demo; a real adapter (an Obsidian note) is never labelled as one. */
+function isDemo(adapter: string | undefined): boolean {
+  return adapter === undefined || adapter === "fake";
+}
+
 export function DemoNotice() {
   return <Notice tone="warn">{DEMO_NOTICE}</Notice>;
 }
@@ -137,7 +142,11 @@ function Detail({ id }: { id: string }) {
           Status
         </CardTitle>
         {order.reason && <p className="mb-2 text-sm">{reasonText(order.reason)}</p>}
-        {done && <p className="mb-2 text-sm font-medium">Completed and verified (demo adapter).</p>}
+        {done && (
+          <p className="mb-2 text-sm font-medium">
+            Completed and verified{isDemo(receipt?.adapter) ? " (demo adapter)" : ""}.
+          </p>
+        )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted">Type</dt>
           <dd>{order.type ?? "none"}</dd>
@@ -207,7 +216,7 @@ function Detail({ id }: { id: string }) {
       {receipt && (
         <Card aria-label="Receipt">
           <CardTitle aside={<Badge tone="ok">{receipt.source}</Badge>}>Completed action (receipt)</CardTitle>
-          <DemoNotice />
+          {isDemo(receipt.adapter) && <DemoNotice />}
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Tool</dt>
             <dd className="font-mono">{receipt.tool}</dd>
