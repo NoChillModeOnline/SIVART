@@ -1,8 +1,23 @@
 # Phase 2 plan: first live read-only workflow (Outlook calendar)
 
-Status: slices 1–7 and 9a are merged. Slices 8, 9b and 10 are implemented in the working tree.
-The owner's live smoke test remains open. See [Phase 2 report](phase-2-report.md).
+Status (updated 2026-12-20): slices 1 to 10 are built; later PRs added Google sign-in, sign-in app ids entered in
+Integrations, a tenant id field, a month view across providers (ADR 0007) and a desktop calendar. The owner's live
+smoke test remains open. See [Phase 2 report](phase-2-report.md) and the "Remaining work" section below.
 Follows `docs/adr/0006-outlook-calendar-read-only.md`.
+
+## Remaining work (updated 2026-12-20)
+
+| # | Item | Done when | Needs owner |
+|---|---|---|---|
+| R1 | Register the Entra app (and a Google Cloud OAuth client) per `docs/calendar-setup.md` | Client ids entered in Integrations | Do it |
+| R2 | Live smoke test with two real accounts of different kinds | Recorded: consent behavior, account isolation, token-cache encryption, loopback callback, sync and Prepare | Run it |
+| R3 | Verify encrypted token persistence on Windows (DPAPI via `msal-extensions`) and the POSIX file mode on Linux | Result in `docs/calendar-setup.md` and ADR 0006 open item 3 | Run it |
+| R4 | Close ADR 0006 open items 5 and 6 (listing calendars under `Calendars.ReadBasic`; how consent blocks surface) | Answered against a real tenant | Part of R2 |
+| R5 | Decide the data purge: owner-run script with the migration role, or hidden-and-marked-removed is enough | ADR 0006 question 3 answered; script added if yes | Decide |
+| R6 | Optional improvements, only if R2 shows a need: delta sync, cross-account duplicate matching, a shared throttle budget | Each needs its own ADR | Decide after R2 |
+
+Everything else in Phase 2 is verified only against mocked HTTP and demo providers. Calendar stays read-only; writes
+belong to [Phase 3](phase-3-plan.md).
 
 Goal (from the build prompt): connect one calendar provider read-only, show real upcoming events, generate a sourced
 meeting-prep brief, and label any remaining fixture data.
