@@ -193,7 +193,7 @@ The vault is not added to `REPO_ROOTS`; skills still cannot read it. Note text i
 `internal_error`.
 
 **Backup and restore:** the database holds run history; artifacts are files. Back up both together:
-`pg_dump` the database and copy `ARTIFACT_ROOT`. After a restore, any artifact whose file is missing or edited is
+run `make backup` (a `pg_dump` into a folder outside the repo, proved by `make restore-check`) and copy `ARTIFACT_ROOT`. After a restore, any artifact whose file is missing or edited is
 reported (`404` / `409`) instead of served. Do not put the live database on a network share.
 
 **Rollback:** `uv run alembic downgrade 0005` removes the three run tables and their grants (run history is lost).
