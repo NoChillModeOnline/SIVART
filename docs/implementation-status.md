@@ -103,8 +103,8 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
   cuts a handler off after 2 minutes (`handler_timeout`). Duplicate detection is the same
   UTC day plus case-folded text, or an explicit `dedupe_key` (reused with different text: 409 `dedupe_conflict`).
   A work-order approval is spent only via `/workorders/{id}/execute`; `/approvals/{id}/execute` answers 409
-  `work_order_approval`. The generic `/actions` route still exists for other approvals. The crash tests
-  simulate a crash; they do not SIGKILL a process.
+  `work_order_approval`. The generic `/actions` route still exists for other approvals. One test hard-kills a real process
+  between the note write and the receipt (`tests/integration/test_work_orders_kill.py`); the other crash tests simulate it.
 - Single-use tracking of authorized actions is per process and in memory, so a second API process on the same database
   refuses to start (Postgres advisory lock `sivart-api`, reason `api_already_running`; `packages/core/advisory_lock.py`). It also refuses to start when it cannot reach the
   database to take the lock (`api_lock_unavailable`).
