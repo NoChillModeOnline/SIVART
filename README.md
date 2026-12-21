@@ -227,7 +227,8 @@ description. The adversarial proposer tests (`tests/evals/test_proposer_adversar
   copies one calendar account's month into local tables (only the owner API starts it; a model cannot).
 - Work orders only handle one type, `create_task`, with one step. Stuck work orders aren't swept; you reconcile them
   by hand.
-- Run one API process and one worker. Rate limits, lockouts and single-use tracking live in memory.
+- Run one API process and one worker. Rate limits, lockouts and single-use tracking live in memory, so a second API
+  process on the same database refuses to start (`api_already_running`).
 - Skills don't go through the approval gate yet. `project-status` is read-only, so it doesn't need to. A skill that
   writes or sends has to be wired to `ActionGate` before it's registered.
 - The GUI has Approvals, Command and Workflows pages. Automations, memory, research, content and settings aren't
