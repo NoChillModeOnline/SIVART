@@ -12,6 +12,7 @@ import { ConnectDialog } from "../components/ConnectDialog";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { RunDialog } from "../components/RunDialog";
 import { CalendarView } from "../components/center/CalendarView";
+import { WorkOrdersView } from "../components/center/WorkOrdersView";
 import { RunsPanel } from "../components/center/RunsPanel";
 import { Toaster } from "../components/ui/toaster";
 import { cn } from "../lib/utils";
@@ -82,6 +83,8 @@ export function Shell() {
   const noRuns = useRunsStore((s) => s.runs.length === 0);
   const idle = noArtifacts && noApprovals && noOutput && noRuns && bottomTab === "terminal";
   const calendarOpen = useUiStore((s) => s.calendarOpen);
+  const workOrdersOpen = useUiStore((s) => s.workOrdersOpen);
+  const overlay = calendarOpen || workOrdersOpen;
   const connectOpen = useConnectionStore((s) => s.dialogOpen);
   const setConnectOpen = useConnectionStore((s) => s.setDialogOpen);
 
@@ -143,14 +146,21 @@ export function Shell() {
                 </Frame>
               </div>
             )}
-            {idle && !calendarOpen && (
+            {workOrdersOpen && (
+              <div className="absolute inset-0 z-20">
+                <Frame title="Work orders" accent="scanner" order={2}>
+                  <WorkOrdersView />
+                </Frame>
+              </div>
+            )}
+            {idle && !overlay && (
               <div className="absolute inset-0 z-10">
                 <Frame title="Workspace" accent="scanner" order={2}>
                   <WorkspaceEmpty />
                 </Frame>
               </div>
             )}
-            <div className={cn("h-full", (idle || calendarOpen) && "invisible")} aria-hidden={idle || calendarOpen}>
+            <div className={cn("h-full", (idle || overlay) && "invisible")} aria-hidden={idle || overlay}>
             <Group orientation="vertical" id="sivart-center" defaultLayout={centerLayout.defaultLayout} onLayoutChanged={centerLayout.onLayoutChanged}>
               <Panel id="surface" defaultSize="66%" minSize="25%">
                 <Group orientation="horizontal" id="sivart-surface" defaultLayout={surfaceLayout.defaultLayout} onLayoutChanged={surfaceLayout.onLayoutChanged}>

@@ -303,6 +303,24 @@ account failing never hides another's events; a failure shows as a reason code. 
 itself through its gate; the Year view asks for its months one after another, not all at once. Event text is
 from outside, so it is only ever shown as text (no markup, no links), and nothing here edits a calendar or signs in.
 
+## Work orders view
+
+The **Work orders** button on the left rail opens a main view over the centre (it replaces the Calendar view if that
+is open; press the button again to close it). A badge on the button counts orders that need action (awaiting
+approval, needs reconciliation, ready, running, verifying). The left list shows each order's status spelled out,
+its title, a reason and its age, with a **stale** mark on an in-flight order that has not moved for two minutes,
+and a filter (All, Needs action, Finished). The right pane shows the approval, the receipt, the verification and the
+history. Design: `docs/design/desktop-workorders.md`.
+
+It is a thin client of `GET /workorders`, `GET /workorders/{id}` and `POST /workorders/{id}/execute|cancel|reconcile`
+(the `work_orders`, `work_order` and `work_order_action` commands). The Rust side checks the id and allows only those
+three actions before any request, and passes error codes through `DETAIL_CODES` only. **Execute** is hold-to-activate
+and appears only once the order's approval is approved; **Cancel** takes a second confirming click; **Reconcile**
+reads the effect back and never resends. A refused action shows its reason and reloads where the order stands. The
+list refreshes every 5 seconds while the view is open and the window is visible (the badge every 15 seconds). A
+`fake` adapter is always labelled as a demo. Approving still happens in the Approvals dialog ("Open approvals"),
+and submitting a signal stays in the web app. Titles and reasons are shown as text, never markup.
+
 ## Coding Agents terminal
 
 In the desktop app, open **Coding Agents** beside Terminal and Runs. Select Claude Code, Codex, or Gemini and

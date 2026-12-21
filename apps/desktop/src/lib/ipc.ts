@@ -19,6 +19,8 @@ import {
   isCalendarAccounts,
   isCalendarEnabled,
   isCalendarMonth,
+  isWorkOrderDetail,
+  isWorkOrderList,
   isLocalModels,
   isCalendarList,
   isContextManifest,
@@ -47,6 +49,9 @@ import type {
   CalendarAccounts,
   CalendarEnabled,
   CalendarMonth,
+  WorkOrderAction,
+  WorkOrderDetail,
+  WorkOrderSummary,
   LocalModel,
   LocalModels,
   CalendarList,
@@ -146,6 +151,14 @@ const tauriIpc = {
   /** One account's stored month ("YYYY-MM"); the API refreshes a stale one itself. */
   calendarMonth: (month: string, accountId: string): Promise<CalendarMonth> =>
     call(isCalendarMonth, "calendar_month", { month, accountId }),
+
+  workOrders: (): Promise<WorkOrderSummary[]> => call(isWorkOrderList, "work_orders"),
+
+  workOrder: (id: string): Promise<WorkOrderDetail> => call(isWorkOrderDetail, "work_order", { id }),
+
+  /** Execute, cancel or reconcile; the server decides if it is allowed and answers with the new state. */
+  workOrderAction: (id: string, action: WorkOrderAction): Promise<WorkOrderDetail> =>
+    call(isWorkOrderDetail, "work_order_action", { id, action }),
 
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> =>
     call(isCalendarEnabled, "set_calendar_enabled", { accountId, calendarId, enabled }),

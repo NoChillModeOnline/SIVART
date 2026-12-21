@@ -242,6 +242,25 @@ async fn calendar_list(state: State<'_, AppState>, account_id: String) -> Result
 }
 
 #[tauri::command]
+async fn work_orders(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    state.api()?.work_orders().await
+}
+
+#[tauri::command]
+async fn work_order(state: State<'_, AppState>, id: String) -> Result<serde_json::Value, String> {
+    state.api()?.work_order(&id).await
+}
+
+#[tauri::command]
+async fn work_order_action(
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+) -> Result<serde_json::Value, String> {
+    state.api()?.work_order_action(&id, &action).await
+}
+
+#[tauri::command]
 async fn calendar_month(
     state: State<'_, AppState>,
     month: String,
@@ -378,6 +397,9 @@ pub fn run() {
             calendar_accounts,
             calendar_list,
             calendar_month,
+            work_orders,
+            work_order,
+            work_order_action,
             set_calendar_enabled,
             refresh_calendar_account,
             remove_calendar_account,
