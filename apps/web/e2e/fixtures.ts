@@ -10,6 +10,7 @@ export const stack = {
   token: () => env("E2E_TOKEN"),
   repo: () => env("E2E_REPO"),
   outside: () => env("E2E_OUTSIDE"),
+  vault: () => env("E2E_VAULT"),
   baseUrl: () => env("E2E_BASE_URL"),
 };
 

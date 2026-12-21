@@ -6,7 +6,7 @@ Executor runs, and a registered verifier reads the effect back through its own p
 and after an interrupted action the service reconciles by reading back: it never resends.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -42,6 +42,8 @@ from packages.verification.registry import UnknownVerifierError, VerifierRegistr
 # executor sets no handler deadline, so this is the longest we are willing to wait for a handler
 # that may still be writing; a read-back inside it could wrongly find nothing and fail the order.
 DEFAULT_RUNNING_LEASE = timedelta(minutes=10)
+# The adapter a receipt names, by tool. A tool missing here is labelled by its own name.
+DEFAULT_ADAPTER_NAMES: Mapping[str, str] = {"fake.tasks.create": "fake"}
 
 log = structlog.get_logger(__name__)
 
@@ -81,7 +83,8 @@ class OrchestratorService:
         owner_id: str,
         clock: Callable[[], datetime] = utc_now,
         running_lease: timedelta = DEFAULT_RUNNING_LEASE,
-        adapter_name: str = "fake",
+        adapter_names: Mapping[str, str] = DEFAULT_ADAPTER_NAMES,
+        notes_enabled: bool = False,
     ) -> None:
         self._store = store
         self._gate = gate
@@ -91,7 +94,8 @@ class OrchestratorService:
         self._owner_id = owner_id
         self._clock = clock
         self._running_lease = running_lease
-        self._adapter_name = adapter_name
+        self._adapter_names = adapter_names
+        self._notes_enabled = notes_enabled
 
     # ---- intake -------------------------------------------------------------------------------
 
@@ -107,7 +111,7 @@ class OrchestratorService:
         now = self._clock()
         signal = build_signal(text, dedupe_key=dedupe_key, now=now)  # InvalidSignalError
         order_id = uuid4()
-        plan = plan_signal(signal, order_id, now)
+        plan = plan_signal(signal, order_id, now, notes_enabled=self._notes_enabled)
         captured = WorkOrder(
             id=order_id,
             signal_id=signal.id,
@@ -131,7 +135,7 @@ class OrchestratorService:
             return order, False
         resume = None
         if order.status is S.CAPTURED and not await self._store.steps(order.id):
-            resume = plan_signal(earlier, order.id, now)
+            resume = plan_signal(earlier, order.id, now, notes_enabled=self._notes_enabled)
         try:
             return await self._advance(order, resume), False
         except OrchestratorError:  # the original caller is still moving it; its result stands
@@ -388,7 +392,7 @@ class OrchestratorService:
             idempotency_key=step.idempotency_key,
             approval_request_id=order.approval_request_id,
             source=source,
-            adapter=self._adapter_name,
+            adapter=self._adapter_names.get(step.tool, step.tool),
             recorded_at=self._clock(),
         )
 

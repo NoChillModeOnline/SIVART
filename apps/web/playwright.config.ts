@@ -8,7 +8,8 @@ export default defineConfig({
   // One worker: the tests share one throwaway stack and run in order.
   workers: 1,
   fullyParallel: false,
-  retries: process.env["CI"] ? 1 : 0,
+  // One retry everywhere: the suite shares the 240 a minute GUI request budget, and a 429 near the end of a run is a flake.
+  retries: 1,
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: process.env["CI"] ? [["list"], ["github"]] : [["list"]],
