@@ -6,8 +6,9 @@ integration), but it has not been run against a live desktop. Line numbers drift
 re-find them.
 
 Owners of a transition: **planner** (deterministic code), **owner** (the human, via an authenticated route),
-**executor** (`packages.policy.executor.Executor`), **verifier** (reads back through a separate path). There is no
-sweeper for work orders (see section 3, recovery).
+**executor** (`packages.policy.executor.Executor`), **verifier** (reads back through a separate path). A background
+sweeper (`OrchestratorService.sweep_stuck`, every 5 minutes) reconciles stranded in-flight orders by read-back; it never
+resends (see section 3, recovery).
 
 ## 1. Approval states (implemented)
 

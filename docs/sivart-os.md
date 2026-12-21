@@ -16,7 +16,7 @@ hashed. Nothing here can act outside this machine.
 | Worker, restart recovery, cancel, emergency stop | Yes | | Killing a `git` child mid-run |
 | Browser sessions (cookie, Host, CSRF) | Yes | | Multi-user accounts |
 | Local model (Ollama) | Streaming covered by mocked tests only: no model is installed here | `OLLAMA_MODEL` unset: runs use the first chat model Ollama has installed (reason `ollama_detected`), else the no-model fallback; `/propose` still needs `OLLAMA_MODEL` | Claude Agent SDK adapter (needs `ANTHROPIC_API_KEY`) |
-| Phase 1: work orders (signal, plan, approval, execute, receipt, verify, manual reconcile), `/signals` and `/workorders` routes | Backend implemented; unit and Postgres integration tests pass (`make test` 1132 passed, 1 skipped, 96.74% coverage, before a last small backend change). Not yet run against a live GUI/desktop. In PR #27 | Only a FAKE adapter (`fake.tasks.create`); no real connector | Sweeper for stuck work orders, resume of `blocked`, more types and steps |
+| Phase 1: work orders (signal, plan, approval, execute, receipt, verify, manual reconcile), `/signals` and `/workorders` routes | Backend implemented; unit and Postgres integration tests pass (`make test` 1132 passed, 1 skipped, 96.74% coverage, before a last small backend change). Not yet run against a live GUI/desktop. In PR #27 | Only a FAKE adapter (`fake.tasks.create`); no real connector | More types and steps. (`blocked` is not resumed by design: the planner refused the signal, so the owner submits a new one.) |
 | Web Approvals page; cookie auth on `/approvals`, `/actions`, `/workorders` | Implemented in PR #27, unit-tested. Command and Workflows pages implemented; `e2e/workflows.spec.ts` (which approves through the Approvals page) was not run locally (no Docker/Postgres), CI runs it | | |
 | Scheduler | | | Phase 3 |
 | Memory / Obsidian search | | | Phase 2 |
@@ -95,7 +95,7 @@ request budget (240 a minute). The router receives the orchestration service onl
   before). A reused `dedupe_key` with different text is 409 `dedupe_conflict`. Reconcile works on `running`, `ready`
   and `verifying` only after a 10 minute lease (else 409 `too_recent`). A work-order approval cannot be spent via
   `POST /approvals/{id}/execute` (409 `work_order_approval`).
-- Limits: one type (`create_task`), one step; no sweeper (reconcile is a manual call); the executor has no handler
+- Limits: one type (`create_task`), one step; a background sweeper reconciles stranded orders every 5 minutes (`reconcile` is also a manual call); the executor has no handler
   timeout, so the lease is not tied to one; the generic `/actions` route still exists for non-work-order approvals;
   dedupe is the same UTC day plus case-folded text; no new environment variables were added. See ADR 0005 and `threat-model.md` (T14 onward).
 
