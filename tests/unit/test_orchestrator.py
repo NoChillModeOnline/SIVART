@@ -1,5 +1,6 @@
 """Signal -> work order -> gate -> executor -> receipt -> independent verification (fake)."""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import product
@@ -80,6 +81,15 @@ class WriteThenRaise(InMemoryFakeTaskAdapter):
         raise ConnectionError("link dropped after commit")
 
 
+class WriteThenHang(InMemoryFakeTaskAdapter):
+    """Performs the write, then never returns."""
+
+    async def create(self, *, title: str, idempotency_key: str) -> bool:
+        await super().create(title=title, idempotency_key=idempotency_key)
+        await asyncio.Event().wait()
+        return True
+
+
 class RaiseBeforeWrite(InMemoryFakeTaskAdapter):
     async def create(self, *, title: str, idempotency_key: str) -> bool:
         raise ConnectionError("link dropped before commit")
@@ -136,6 +146,7 @@ def build_world(
     wrap_handler: Any = None,
     reader: Any = None,  # what the verifier reads back; defaults to the adapter's own store
     adapter_names: dict[str, str] | None = None,
+    handler_timeout: timedelta | None = None,
 ) -> World:
     clock, tasks = Clock(), InMemoryFakeTaskAdapter()
     approvals, audit, sealer = InMemoryApprovalStore(), InMemoryAuditLog(), ActionSealer()
@@ -161,7 +172,12 @@ def build_world(
 
     handlers: dict[str, ToolHandler] = {FAKE_TASKS_CREATE.name: Counting()}
     executor = Executor(
-        handlers=handlers, sealer=sealer, audit=audit, clock=clock, on_abort=gate.mark_failed
+        handlers=handlers,
+        sealer=sealer,
+        audit=audit,
+        clock=clock,
+        on_abort=gate.mark_failed,
+        **({} if handler_timeout is None else {"handler_timeout": handler_timeout}),
     )
     the_store = store or InMemoryWorkOrderStore()
     service = OrchestratorService(
@@ -591,6 +607,24 @@ async def test_handler_error_after_the_write_is_reconciled_by_read_back() -> Non
     assert done.status is S.COMPLETED
     assert len(adapter.rows) == 1
     assert len(w.handler_calls) == 1
+
+
+async def test_a_handler_that_hangs_after_the_write_is_settled_by_read_back() -> None:
+    adapter = WriteThenHang()
+    w = build_world(
+        handler_adapter=adapter, reader=adapter, handler_timeout=timedelta(milliseconds=50)
+    )
+    wo = await submit_and_approve(w)
+
+    unknown = await w.service.execute(wo.id)
+    assert (unknown.status, unknown.reason) == (S.NEEDS_RECONCILIATION, "handler_timeout")
+    assert wo.approval_request_id is not None
+    assert w.approvals.requests[wo.approval_request_id].status is ApprovalStatus.FAILED
+
+    done = await w.service.reconcile(wo.id)
+    assert done.status is S.COMPLETED
+    assert len(adapter.rows) == 1
+    assert len(w.handler_calls) == 1  # the tool was never called again
 
 
 async def test_reconcile_when_the_effect_never_happened_fails_without_resending() -> None:

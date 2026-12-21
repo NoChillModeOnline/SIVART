@@ -9,9 +9,10 @@ import pytest
 from pydantic import BaseModel
 
 from packages.observability.logging import configure_logging
+from packages.orchestrator.service import DEFAULT_RUNNING_LEASE
 from packages.policy.approvals import ApprovalStatus
 from packages.policy.engine import PolicyEngine
-from packages.policy.executor import ExecutionStatus, Executor
+from packages.policy.executor import DEFAULT_HANDLER_TIMEOUT, ExecutionStatus, Executor
 from packages.policy.gate import ActionGate
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
 from packages.policy.models import AuditEvent, AuthorizedAction
@@ -406,3 +407,81 @@ async def test_a_forged_action_cannot_fail_someone_elses_approval(
     await executor.execute(action.model_copy(update={"seal": FORGED_SEAL}))
 
     assert status_of(store, action) is ApprovalStatus.CONSUMED
+
+
+SHORT = timedelta(milliseconds=50)
+
+
+async def test_a_handler_that_never_returns_times_out_as_a_failed_result(
+    gate: ActionGate, sealer: ActionSealer, audit: InMemoryAuditLog
+) -> None:
+    hanging = Hanging()
+    executor = Executor(
+        handlers={"notes.create": hanging}, sealer=sealer, audit=audit, handler_timeout=SHORT
+    )
+
+    result = await executor.execute(await authorize(gate))
+
+    assert (result.status, result.reason) == (ExecutionStatus.FAILED, "handler_timeout")
+    assert hanging.started.is_set()
+    assert [(e.event_type, e.reason) for e in audit.events if e.actor == "executor"] == [
+        ("execution_started", None),
+        ("execution_failed", "handler_timeout"),
+    ]
+
+
+async def test_a_timed_out_action_cannot_be_replayed(
+    gate: ActionGate, sealer: ActionSealer, audit: InMemoryAuditLog
+) -> None:
+    """The effect is unknown after a timeout, so the same sealed action must never run again."""
+    executor = Executor(
+        handlers={"notes.create": Hanging()}, sealer=sealer, audit=audit, handler_timeout=SHORT
+    )
+    action = await authorize(gate)
+
+    await executor.execute(action)
+    again = await executor.execute(action)
+
+    assert (again.status, again.reason) == (ExecutionStatus.REJECTED, "replayed_action")
+
+
+async def test_a_handler_inside_the_timeout_is_unaffected(
+    gate: ActionGate, sealer: ActionSealer, audit: InMemoryAuditLog, recorder: Recorder
+) -> None:
+    executor = Executor(
+        handlers={"notes.create": recorder},
+        sealer=sealer,
+        audit=audit,
+        handler_timeout=timedelta(1),
+    )
+
+    result = await executor.execute(await authorize(gate))
+
+    assert result.status is ExecutionStatus.SUCCEEDED
+    assert len(recorder.calls) == 1
+
+
+async def test_a_timeout_raised_by_the_handler_itself_keeps_its_own_reason(
+    gate: ActionGate, sealer: ActionSealer, audit: InMemoryAuditLog
+) -> None:
+    class OwnTimeout:
+        async def __call__(
+            self, arguments: BaseModel, idempotency_key: str | None
+        ) -> dict[str, Any]:
+            raise TimeoutError("upstream took too long")
+
+    executor = Executor(
+        handlers={"notes.create": OwnTimeout()},
+        sealer=sealer,
+        audit=audit,
+        handler_timeout=timedelta(1),
+    )
+
+    result = await executor.execute(await authorize(gate))
+
+    assert (result.status, result.reason) == (ExecutionStatus.FAILED, "TimeoutError")
+
+
+def test_the_handler_timeout_ends_well_before_the_reconcile_lease() -> None:
+    """Otherwise reconcile could read back while a handler is still running."""
+    assert DEFAULT_HANDLER_TIMEOUT * 2 <= DEFAULT_RUNNING_LEASE

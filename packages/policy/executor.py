@@ -15,6 +15,10 @@ from packages.policy.models import AuditEvent, AuditLog, AuthorizedAction
 from packages.policy.seal import ActionSealer
 
 DEFAULT_MAX_ACTION_AGE = timedelta(minutes=5)
+# A handler gets this long. It must stay well under the work-order reconcile lease
+# (`DEFAULT_RUNNING_LEASE`), so reconcile never reads back while a handler may still be running.
+DEFAULT_HANDLER_TIMEOUT = timedelta(minutes=2)
+HANDLER_TIMEOUT_REASON = "handler_timeout"
 
 log = structlog.get_logger(__name__)
 
@@ -50,6 +54,7 @@ class Executor:
         audit: AuditLog,
         clock: Callable[[], datetime] = utc_now,
         max_action_age: timedelta = DEFAULT_MAX_ACTION_AGE,
+        handler_timeout: timedelta = DEFAULT_HANDLER_TIMEOUT,
         on_abort: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         # Called with the approval's id when a claimed approval-backed action ends by an exception
@@ -60,6 +65,7 @@ class Executor:
         self._audit_log = audit
         self._clock = clock
         self._max_action_age = max_action_age
+        self._handler_timeout = handler_timeout
         # Nonces of actions already run. Process-local, like the sealer's key, so it covers
         # exactly the actions this executor can verify.
         self._spent: dict[str, datetime] = {}
@@ -93,10 +99,14 @@ class Executor:
         arguments = action.call.spec.args_model.model_validate(action.call.arguments)
         await self._audit("execution_started", action)
         handler_called.append(True)
+        limit = asyncio.timeout(self._handler_timeout.total_seconds())
         try:
-            output = await handler(arguments, action.call.idempotency_key)
+            async with limit:
+                output = await handler(arguments, action.call.idempotency_key)
         except Exception as exc:  # boundary: any handler error becomes a failed result
-            reason = type(exc).__name__
+            # A timeout is not retried: the effect is unknown, so the order is settled by read-back.
+            # (A handler running in a thread keeps running; only the wait ends.)
+            reason = HANDLER_TIMEOUT_REASON if limit.expired() else type(exc).__name__
             # Only the type: an error message can carry arguments or credentials, and
             # pattern-based redaction cannot recognise arbitrary secrets.
             log.warning("executor.handler_failed", tool=action.call.spec.name, error_type=reason)
