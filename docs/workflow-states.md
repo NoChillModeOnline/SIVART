@@ -173,8 +173,8 @@ Duplicate signals: the same dedupe key returns the existing order (HTTP 200). A 
 `captured` or `planned` **resumes it idempotently** (the step key is stored, so the gate replays the same approval
 request). The same key with different text is 409 `dedupe_conflict`.
 
-Recovery behaviour for every interrupted state. **Nothing sweeps work orders in the background**; reconcile is a
-manual call:
+Recovery behaviour for every interrupted state. A background sweeper (`OrchestratorService.sweep_stuck`, every 5 minutes) applies the same
+rules as a manual `POST .../reconcile`, which still works:
 
 - `captured`, `planned`: no effect has happened. Submitting the same signal again resumes them; or cancel.
 - `blocked`: no effect; cancel only.

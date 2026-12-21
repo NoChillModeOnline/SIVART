@@ -4,7 +4,7 @@ Revision ID: 0017
 Revises: 0016
 Create Date: 2026-12-20
 
-Widens `ck_work_orders_type` so a work order may be a `create_note` (ADR 0009): one `obsidian.write`
+Widens `ck_work_orders_type` so a work order may be a `create_note` (ADR 0010): one `obsidian.write`
 step that creates a note in the vault's Inbox folder. No table, column, trigger or grant changes, so
 `sivart_app` gains no privilege. Downgrade restores the narrow check and fails while any
 `create_note` order exists, which is the safe outcome: nothing is deleted.

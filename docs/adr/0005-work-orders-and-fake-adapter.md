@@ -42,7 +42,7 @@ real blast radius to every bug in that path.
   `POST /approvals/{id}/execute` answers 409 `work_order_approval`, so receipt and verification cannot be skipped. The
   database refuses `completed` without a `passed` verification row and changes to `approval_request_id` after it is set.
 - Known limits: one type and one step per work order; dedupe is the same UTC day plus case-folded text (or an
-  explicit `dedupe_key`, which cannot be reused with different text); nothing sweeps stuck work orders, so reconcile is
+  explicit `dedupe_key`, which cannot be reused with different text); nothing swept stuck work orders when this was written (a sweeper landed in PR #84), so reconcile was
   a manual call, allowed for `running`, `ready` and `verifying` only after a 10 minute lease; the executor has no
   handler timeout, so a handler running past the lease can lose the race (a late receipt is refused); the generic
   `/actions` route still exists for non-work-order approvals; `blocked` cannot be resumed, only cancelled.
