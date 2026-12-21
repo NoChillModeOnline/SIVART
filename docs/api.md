@@ -51,7 +51,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 ```
 
 It exists only when `OWNER_API_TOKEN` and a model backend are set. With `OLLAMA_MODEL` set (for example
-`qwen3.5:latest`, served by a local Ollama at `OLLAMA_BASE_URL`) the model runs on this machine and nothing leaves
+`qwen3.8:27b`, served by a local Ollama at `OLLAMA_BASE_URL`) the model runs on this machine and nothing leaves
 it; that takes precedence. Otherwise `ANTHROPIC_API_KEY` selects Claude, using `PLANNER_MODEL` (default
 `claude-sonnet-5-5`). A local model must support tool calling, and a small one proposes less reliably; bad output
 is still rejected the same way. The response is `proposed` (a normalized `tool_call` you can POST to `/actions`),

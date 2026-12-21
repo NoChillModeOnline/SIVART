@@ -24,7 +24,7 @@ pytestmark = [
     ),
 ]
 
-MODEL = os.environ.get("OLLAMA_MODEL") or "qwen3.5:latest"
+MODEL = os.environ.get("OLLAMA_MODEL") or "qwen3.8:27b"
 BASE_URL = os.environ.get("OLLAMA_BASE_URL") or "http://localhost:11434"
 REQUEST_TIMEOUT_SECONDS = 180.0
 

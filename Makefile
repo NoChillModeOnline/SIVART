@@ -31,7 +31,7 @@ typecheck: ## Pyright (strict)
 test: ## Pytest with coverage (fails under 80%)
 	$(UV) run pytest --cov --cov-report=term-missing
 
-evals: ## Live-model evals against local Ollama (needs it running; uses OLLAMA_MODEL, default qwen3.5)
+evals: ## Live-model evals against local Ollama (needs it running; uses OLLAMA_MODEL, default qwen3.8:27b)
 	RUN_LIVE_EVALS=1 $(UV) run pytest tests/evals/test_live_proposer.py --no-cov -s
 
 audit: ## Dependency review: known vulnerabilities in locked dependencies (pip-audit)
