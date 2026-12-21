@@ -1,6 +1,6 @@
 # Plan: Obsidian note as the first real work-order adapter
 
-Status: draft, decisions made 2026-12-20. Implements ADR 0010 (proposed, PR #85). Built and merged in PR #90/#94; ADR 0010 stays "proposed" until the owner marks it accepted. The owner
+Status: draft, decisions made 2026-12-20. Implements ADR 0010 (proposed, PR #85). Built and merged in PR #90/#94; ADR 0010 was accepted 2026-12-21. The owner
 accepted the recommended answers to the ADR's questions and to the four decisions at the end of this plan.
 
 Goal: `add note: <title> | <body>` becomes a work order that, after approval, writes one note into the owner's

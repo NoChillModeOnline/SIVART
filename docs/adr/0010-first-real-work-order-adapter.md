@@ -1,6 +1,7 @@
 # 0010. The first real work-order adapter
 
-Status: proposed, 2026-12-20 (builds on 0005; changes no safety rule until the owner accepts it)
+Status: accepted, 2026-12-21 (owner's instruction; builds on 0005). Implemented in PRs #90 and #94; live check A passed
+2026-12-21, desktop check B still open (`docs/phase-1-smoke-test.md`)
 
 ## Context
 
@@ -46,5 +47,4 @@ the path, the path is proven only against a stand-in.
 3. Existing note: refuse, never overwrite.
 4. Signal grammar: `add note: <title> | <body>`; the body is inserted as written (Markdown takes effect in Obsidian).
 
-The ADR's status stays "proposed" until the owner marks it accepted after reviewing the implementation plan
-(`docs/work-order-note-adapter-plan.md`).
+Accepted 2026-12-21 after the implementation plan (`docs/work-order-note-adapter-plan.md`) was built and merged.

@@ -25,7 +25,7 @@ approvals path. Slices 2 and 3 of `docs/phase-1-plan.md`. About 15 minutes. Do n
 | 4 | Your vault, `Inbox/` | Exactly one file `<date>-smoke-test-<id>.md` containing `# Smoke test`, a blank line and `hello from the smoke test` |
 | 5 | Press **Execute** again on the same order | Refused; still one file |
 | 6 | Optional: submit `add note: Denied one | x`, then **Deny** it in Approvals | Order ends **denied**; no file appears |
-| 7 | Optional: rename `Inbox` to `Inbox-off`, submit and approve another note, execute | Order ends **failed** (`note_missing`); nothing written. Rename the folder back |
+| 7 | Optional: rename `Inbox` to `Inbox-off`, submit and approve another note, execute | Order lands in **needs reconciliation** (`PathDeniedError`) and nothing is written; after the 10 minute lease the sweeper (or **Reconcile**) reads back and ends it **failed** (`note_missing`). Rename the folder back |
 
 ## Check B: approvals from the desktop
 
@@ -42,13 +42,15 @@ approvals path. Slices 2 and 3 of `docs/phase-1-plan.md`. About 15 minutes. Do n
 Fill the table, then send it to me or edit this file in a small PR. Any failure becomes a GitHub issue with the step
 number, what you saw, and the order's status; do not include note text you consider private.
 
-| Check | Date | Result (pass / fail) | Notes |
+| Check | Date | Result | Notes |
 |---|---|---|---|
-| A, steps 1 to 5 | | | |
-| A, step 6 (denied) | | | |
-| A, step 7 (missing folder) | | | |
-| B, steps 1 to 4 | | | |
-| B, step 5 (banner) | | | |
+| A, steps 1 to 5 | 2026-12-21 | **pass** (scripted) | Real app, dev database, the configured vault. `completed`, adapter `obsidian`, verification `passed`, one file with the exact content, second execute 409. Approval went through the `/approvals` route the GUI calls; **no browser click** |
+| A, step 6 (denied) | 2026-12-21 | **pass** (scripted) | `denied`, no file written |
+| A, step 7 (missing folder) | 2026-12-21 | **pass** (scripted), expectation corrected | Ended `needs_reconciliation` (`PathDeniedError`), nothing written; it becomes `failed` after the lease when the sweeper runs. The checklist said `failed` at once; fixed above |
+| B, steps 1 to 4 | | **not run** | The desktop window cannot be driven from the automation session. Owner to run |
+| B, step 5 (banner) | | **not run** | Owner to run |
 
-When A and B pass, Phase 1's live verification is done: the close-out PR records the results in
-`docs/implementation-status.md` and `docs/sivart-desktop.md`, and ADR 0010 can be marked accepted.
+Left behind by the scripted run: an empty `Inbox/` folder and one `Smoke test` note in the vault (delete it if you
+like), and three work orders in the dev database (one `completed`, one `denied`, one `needs_reconciliation`).
+
+When Check B also passes, Phase 1's live verification is complete.
