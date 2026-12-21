@@ -199,5 +199,6 @@ late receipt is refused because the order is no longer in an evidence state.
 Tests that show these claims (names in `tests/unit/test_orchestrator.py` and
 `tests/integration/test_work_orders_postgres.py`): crash between write and receipt reconciles without resending
 (`test_crash_between_write_and_receipt_*`); a lying adapter is caught (`test_lying_adapter_is_caught_by_the_verifier`);
-a denied approval never reaches the adapter (`test_denied_approval_*`). Not tested: a real SIGKILL of the API process
-(the crash tests simulate it).
+a denied approval never reaches the adapter (`test_denied_approval_*`). A real hard kill of the process between the note write and
+the receipt is covered by `tests/integration/test_work_orders_kill.py` (one note, then `completed` with a `reconciled`
+receipt); the other crash tests simulate the crash.

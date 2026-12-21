@@ -33,8 +33,8 @@ The adapter ADR is now `0010-first-real-work-order-adapter.md`; `0009-proposal-s
 | 4 | **Done (#100).** Executor handler timeout (2 minutes), under the 10 minute running lease (`DEFAULT_RUNNING_LEASE`) | A hung handler ends `needs_reconciliation` and reconciles by read-back; test with a handler that never returns | Review of the executor change |
 | 5 | **Done (#101):** a second API process is refused (advisory lock). Process-safety of single-use tracking (was per process, in memory) | Either persisted in Postgres or the "run one API process" limit is enforced by a startup lock and documented | Choose: persist or enforce |
 | 6 | **Done except the acceptance below (this PR).** Doc repair: fix the sweeper contradiction between the capability table and "Known limits", mark ADR 0009 accepted once reviewed, renumber the duplicate ADR 0009, refresh `implementation-status.md` | Grep shows no doc claiming nothing sweeps stuck orders; one ADR per number | Mark ADR accepted |
-| 7 | **Done (this PR).** Ops baseline: a tested backup and restore (`pg_dump`/`pg_restore`) script, then a restore drill | Script in `scripts/`, drill result in `docs/recovery-runbook.md` | Run the drill |
-| 8 | Real kill test: SIGKILL the API between write and receipt (the current crash tests only simulate it) | Reconcile completes with exactly one file | None |
+| 7 | **Done (#103).** Ops baseline: a tested backup and restore (`pg_dump`/`pg_restore`) script, then a restore drill | Script in `scripts/`, drill result in `docs/recovery-runbook.md` | Run the drill |
+| 8 | **Done (#102).** Real kill test: SIGKILL the API between write and receipt (the current crash tests only simulate it) | Reconcile completes with exactly one file | None |
 
 ## Owner decisions still open
 

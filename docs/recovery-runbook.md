@@ -1,7 +1,7 @@
 # Recovery runbook
 
-Status: 2026-11-10 (updated for work orders; the reconcile route is tested with simulated crashes, not a real
-SIGKILL). Operator steps for the dev-stage stack (Postgres in Docker; API, worker and GUI on the host).
+Status: 2026-11-10 (updated for work orders; the reconcile route is tested with a real hard kill between the note write and the
+receipt, and with simulated crashes elsewhere). Operator steps for the dev-stage stack (Postgres in Docker; API, worker and GUI on the host).
 Single owner, single machine. Not a production runbook. Every command below exists in `Makefile`, `README.md` or
 `docs/sivart-os.md`, except where marked **not in repo**. Do not paste `.env` contents into tickets or chat.
 
