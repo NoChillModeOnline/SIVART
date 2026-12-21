@@ -18,6 +18,7 @@ import {
   isAgentHandle,
   isCalendarAccounts,
   isCalendarEnabled,
+  isCalendarMonth,
   isLocalModels,
   isCalendarList,
   isContextManifest,
@@ -45,6 +46,7 @@ import type {
   AgentTask,
   CalendarAccounts,
   CalendarEnabled,
+  CalendarMonth,
   LocalModel,
   LocalModels,
   CalendarList,
@@ -140,6 +142,10 @@ const tauriIpc = {
   calendarAccounts: (): Promise<CalendarAccounts> => call(isCalendarAccounts, "calendar_accounts"),
 
   calendarList: (accountId: string): Promise<CalendarList> => call(isCalendarList, "calendar_list", { accountId }),
+
+  /** One account's stored month ("YYYY-MM"); the API refreshes a stale one itself. */
+  calendarMonth: (month: string, accountId: string): Promise<CalendarMonth> =>
+    call(isCalendarMonth, "calendar_month", { month, accountId }),
 
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> =>
     call(isCalendarEnabled, "set_calendar_enabled", { accountId, calendarId, enabled }),

@@ -27,6 +27,9 @@ interface UiState {
   setRunDialogOpen: (open: boolean) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
+  /** The calendar fills the centre while open. */
+  calendarOpen: boolean;
+  setCalendarOpen: (open: boolean) => void;
   bottomTab: BottomTab;
   setBottomTab: (tab: BottomTab) => void;
   /** The context column; remembered between launches. */
@@ -42,6 +45,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   setRunDialogOpen: (runDialogOpen) => set({ runDialogOpen }),
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  calendarOpen: false,
+  setCalendarOpen: (calendarOpen) => set({ calendarOpen }),
   bottomTab: "terminal",
   setBottomTab: (bottomTab) => set({ bottomTab }),
   leftOpen: readLeftOpen(),

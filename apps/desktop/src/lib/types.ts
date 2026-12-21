@@ -257,6 +257,30 @@ export interface CalendarEnabled {
   enabled: boolean;
 }
 
+/** One calendar event as the API returns it. The text is from outside: show it as text only. */
+export interface MonthEvent {
+  connection_id: string;
+  calendar_id: string;
+  provider_event_id: string;
+  series_id: string | null;
+  title: string;
+  location: string | null;
+  all_day: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  start_date: string | null;
+  end_date: string | null; // exclusive
+  time_zone: string | null;
+}
+
+/** One account's stored month, with how its fetch went. */
+export interface CalendarMonth {
+  month: string;
+  connections: { connection_id: string; state: string; outcome: string | null }[];
+  events: MonthEvent[];
+  truncated: boolean;
+}
+
 /** What a month refresh says per account (events are not used here). */
 export interface MonthRefresh {
   month: string;

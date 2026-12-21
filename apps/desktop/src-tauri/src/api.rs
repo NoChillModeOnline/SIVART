@@ -291,6 +291,17 @@ impl Api {
         self.get_json(&format!("/calendar/connections/{account_id}/calendars")).await
     }
 
+    /// One account's stored month. The API fetches a stale month itself, through its gate.
+    pub async fn calendar_month(&self, month: &str, account_id: &str) -> Result<Value, String> {
+        if !is_id(account_id) {
+            return Err("invalid_id".into());
+        }
+        let month = month_key(month)?;
+        let path = format!("/calendar/months/{month}?connection_id={account_id}");
+        // the server waits up to 20 s for a slow provider before it answers from the stored month
+        self.call_within(Method::GET, &path, None, Some(Duration::from_secs(30))).await
+    }
+
     pub async fn set_calendar_enabled(
         &self,
         account_id: &str,

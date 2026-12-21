@@ -1,5 +1,5 @@
 import { onMcpStatus, onRunList, onStateTransition, onStdout, onWorkerState } from "./events";
-import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type LocalModel, type LocalModels, type CalendarProviders, type MonthRefresh } from "./types";
+import { STAGES, type AgentHandle, type AgentTask, type ContextManifest, type EnvStatus, type RunReport, type CalendarAccount, type CalendarAccounts, type CalendarInfo, type CalendarList, type CalendarEnabled, type CalendarMonth, type LocalModel, type LocalModels, type CalendarProviders, type MonthRefresh } from "./types";
 import { useAgentStore } from "../store/useAgentStore";
 import { useApprovalStore } from "../store/useApprovalStore";
 import { usePipelineStore } from "../store/usePipelineStore";
@@ -233,6 +233,11 @@ export const demoIpc = {
   clearLocalModel: (): Promise<LocalModels> => {
     demoModels.selected = null;
     return Promise.resolve(structuredClone(demoModels));
+  },
+
+  calendarMonth: (month: string, accountId: string): Promise<CalendarMonth> => {
+    if (!demoState.accounts.some((a) => a.id === accountId)) return Promise.reject("unknown_connection");
+    return Promise.resolve({ month, connections: [], events: [], truncated: false });
   },
 
   setCalendarEnabled: (accountId: string, calendarId: string, enabled: boolean): Promise<CalendarEnabled> => {

@@ -242,6 +242,15 @@ async fn calendar_list(state: State<'_, AppState>, account_id: String) -> Result
 }
 
 #[tauri::command]
+async fn calendar_month(
+    state: State<'_, AppState>,
+    month: String,
+    account_id: String,
+) -> Result<serde_json::Value, String> {
+    state.api()?.calendar_month(&month, &account_id).await
+}
+
+#[tauri::command]
 async fn set_calendar_enabled(
     state: State<'_, AppState>,
     account_id: String,
@@ -368,6 +377,7 @@ pub fn run() {
             clear_local_model,
             calendar_accounts,
             calendar_list,
+            calendar_month,
             set_calendar_enabled,
             refresh_calendar_account,
             remove_calendar_account,
