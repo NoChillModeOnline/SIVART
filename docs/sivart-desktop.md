@@ -176,17 +176,24 @@ Voice is `VOICE_TTS_VOICE` (default `alloy`, the server's default voice; a voice
 If the server is off or fails, the built-in voices read the report instead, and "not configured" is remembered
 until the app restarts.
 
-The server is yours to run; this repo does not start it. Chatterbox wants about 5-7 GB of video memory, so start
-it only when you want voice and stop it after:
+The server is yours to run; SIVART never starts it. `docker/chatterbox/` builds
+[travisvn/chatterbox-tts-api](https://github.com/travisvn/chatterbox-tts-api) at a pinned commit, needs an NVIDIA
+GPU with about 5-7 GB of free video memory, and binds port 4123 to `127.0.0.1` only (the server has no login).
+Start it only when you want voice and stop it after:
 
 ```
-git clone https://github.com/travisvn/chatterbox-tts-api && cd chatterbox-tts-api
-docker compose -f docker/docker-compose.uv.gpu.yml up -d     # start (first run downloads the model)
-docker compose -f docker/docker-compose.uv.gpu.yml stop      # stop, frees the GPU
+docker compose -f docker/chatterbox/compose.yaml up -d --build   # first time: build, then the model downloads
+docker compose -f docker/chatterbox/compose.yaml stop            # stop, frees the GPU
+docker compose -f docker/chatterbox/compose.yaml start           # start again
 ```
 
-Use `docker/docker-compose.cpu.yml` instead to stay off the GPU (slow). Bind the port to loopback only (edit the
-`ports:` line to `127.0.0.1:4123:4123`): the server has no login.
+Why not upstream's own compose files: they install setuptools unpinned, and setuptools 82 removed `pkg_resources`,
+which the audio watermarker (`resemble-perth` 1.0.1, its last release) imports. Perth hides that import error, so
+the model fails to load with `'NoneType' object is not callable`. `docker/chatterbox/Dockerfile` pins setuptools
+80.10.2 and stops the build if the watermarker still can't load (`tests/unit/test_chatterbox_container.py` keeps
+the pin). If you already run a container built from an upstream clone, stop it first so port 4123 is free
+(`docker compose -f docker/docker-compose.uv.gpu.yml down` in that clone; its model cache is a separate volume, so
+the model downloads once more).
 
 ### Speaking to the app
 
