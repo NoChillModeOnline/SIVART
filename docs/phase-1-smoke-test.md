@@ -12,8 +12,7 @@ approvals path. Slices 2 and 3 of `docs/phase-1-plan.md`. About 15 minutes. Do n
    `uv run uvicorn apps.api.main:create_app --factory --no-proxy-headers`, then
    `uv run python -m apps.worker.main --serve`, then the web app (`npm run dev` in `apps/web`, port 5173) and
    optionally the desktop (`npm run tauri dev` in `apps/desktop`).
-4. Run only **one** API process. Once PR "refuse a second API process" is merged, a second one refuses to start
-   (`api_already_running`).
+4. Run only **one** API process; a second one refuses to start (`api_already_running`).
 
 ## Check A: the note path (web)
 
