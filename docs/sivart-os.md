@@ -140,7 +140,8 @@ request budget (240 a minute). The router receives the orchestration service onl
 
 - The cookie is not `Secure` because the local GUI is plain `http://127.0.0.1`. Do not expose the API beyond
   localhost without a separately reviewed design (TLS, a real identity provider).
-- Rate limiters, single-use tracking and the session generation live in the API process; run one API process.
+- Rate limiters, single-use tracking and the session generation live in the API process; a second API process on the
+  same database refuses to start (advisory lock, `api_already_running`).
   Only one worker can run: it takes a Postgres advisory lock first, so a second one exits instead of failing the
   first one's live run during startup recovery.
 - Cancelling stops the skill task, but a `git` process already started is allowed to finish (20 second cap).

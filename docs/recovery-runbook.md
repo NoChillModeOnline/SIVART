@@ -7,7 +7,10 @@ Single owner, single machine. Not a production runbook. Every command below exis
 
 Rules that apply to every step:
 
-- Exactly one API process and one worker. A second worker exits with code 3 (it cannot take the advisory lock).
+- Exactly one API process and one worker. A second worker exits with code 3 and a second API process refuses to start
+  (`api_already_running`); both cannot take their advisory lock. The API also refuses to start when the database is
+  unreachable (`api_lock_unavailable`): start Postgres first (`make services-up`). If the API will not start, check for a stale process
+  holding the database connection (a hard-killed API frees the lock when Postgres notices the connection is gone).
 - After a crash mid-effect: **look, do not resend.** Reconcile by read-back; never re-submit the same action to
   "make sure".
 - Windows: use `127.0.0.1`, not `localhost`, in URLs and in `OLLAMA_BASE_URL` / `DATABASE_URL`. `localhost` can

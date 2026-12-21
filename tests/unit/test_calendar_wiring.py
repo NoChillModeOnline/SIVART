@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from apps.api.calendar_runtime import CalendarFactories
 from apps.api.main import create_app
 from packages.calendar.auth.google import GOOGLE_CALLBACK_PATH
+from packages.core.advisory_lock import Release
 from packages.core.settings import OUTLOOK_CALLBACK_PATH, Settings
 from packages.policy.memory import InMemoryApprovalStore, InMemoryAuditLog
 from tests.calendar_rig import CLIENT_ID, FakeMsal
@@ -60,8 +61,15 @@ def _memory_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     def audit(_database: AsyncEngine) -> InMemoryAuditLog:
         return InMemoryAuditLog()
 
+    async def lock(_database: AsyncEngine, _name: str) -> Release:
+        async def release() -> None:
+            return None
+
+        return release
+
     monkeypatch.setattr("apps.api.main.SqlApprovalStore", approvals)
     monkeypatch.setattr("apps.api.main.SqlAuditLog", audit)
+    monkeypatch.setattr("apps.api.main.acquire_advisory_lock", lock)  # no database in these tests
 
 
 def settings_for(outlook_port: int, tmp_path: Path, **extra: Any) -> Settings:

@@ -2,6 +2,7 @@
 
 import httpx
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -25,8 +26,12 @@ async def test_real_postgres_check_passes(settings: Settings) -> None:
             await check.aclose()
 
 
-async def test_ready_endpoint_reports_postgres_ok(settings: Settings) -> None:
-    app = create_app(settings)
+async def test_ready_endpoint_reports_postgres_ok(
+    settings: Settings, migrated_database_url: str
+) -> None:
+    # A throwaway database: the API holds a per-database lock, so this must not collide with a
+    # development API that is running on the real one.
+    app = create_app(settings.model_copy(update={"database_url": SecretStr(migrated_database_url)}))
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)

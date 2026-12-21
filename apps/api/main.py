@@ -30,6 +30,7 @@ from packages.calendar.fetch import CALENDAR_FETCH_MONTH
 from packages.calendar.refresh import AutoRefresher
 from packages.calendar.service import MonthService
 from packages.calendar.sql import SqlCalendarStore
+from packages.core.advisory_lock import acquire_advisory_lock
 from packages.core.clock import utc_now
 from packages.core.health import HealthCheck, build_checks
 from packages.core.settings import Settings, get_settings
@@ -74,7 +75,18 @@ Closer = Callable[[], Awaitable[None]]
 # Work that starts when the app does and returns the function that stops it (see `lifespan`).
 Starter = Callable[[], Awaitable[Closer]]
 
+# The advisory lock one API process holds per database (see `_api_lock_start`).
+API_LOCK_NAME = "sivart-api"
+
 log = structlog.get_logger(__name__)
+
+
+class ApiAlreadyRunningError(RuntimeError):
+    """Another API process holds this database's lock. The message is a reason code only."""
+
+
+class ApiLockUnavailableError(RuntimeError):
+    """The lock could not be taken (database unreachable). The message is a reason code only."""
 
 
 async def _run_check(check: HealthCheck, limit_seconds: float) -> bool:
@@ -119,6 +131,28 @@ async def _sweep_work_orders(service: _Sweepable, interval_seconds: float) -> No
         await asyncio.sleep(interval_seconds)
 
 
+def _api_lock_start(database: AsyncEngine) -> Starter:
+    """Refuse to start beside another API process on the same database.
+
+    Single-use tracking of authorized actions lives in each process's memory, so two API
+    processes could each run a handler for one approval. The lock is taken before anything else
+    starts and held until the app stops.
+    """
+
+    async def start() -> Closer:
+        try:
+            release = await acquire_advisory_lock(database, API_LOCK_NAME)
+        except Exception as exc:  # boundary: fail closed, and never carry the connection error
+            log.error("api.lock_unavailable", error_type=type(exc).__name__)
+            raise ApiLockUnavailableError("api_lock_unavailable") from None
+        if release is None:
+            log.error("api.already_running")
+            raise ApiAlreadyRunningError("api_already_running")
+        return release
+
+    return start
+
+
 def _sweeper_start(service: _Sweepable) -> Starter:
     async def start() -> Closer:
         task = asyncio.create_task(_sweep_work_orders(service, SWEEP_INTERVAL_SECONDS))
@@ -151,6 +185,7 @@ def _mount_owner_api(
     if settings.database_url is None:
         return None
     database = create_async_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+    starters.insert(0, _api_lock_start(database))  # first: nothing else starts beside another API
     store, audit, sealer = SqlApprovalStore(database), SqlAuditLog(database), ActionSealer()
     key = settings.encryption_master_key
     cipher = ArgumentCipher(key.get_secret_value()) if key is not None else None

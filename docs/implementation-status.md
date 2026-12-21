@@ -105,7 +105,9 @@ this baseline; the section above covers only `make test` and `make typecheck` fo
   A work-order approval is spent only via `/workorders/{id}/execute`; `/approvals/{id}/execute` answers 409
   `work_order_approval`. The generic `/actions` route still exists for other approvals. The crash tests
   simulate a crash; they do not SIGKILL a process.
-- Single-use tracking of authorized actions is per process and in memory; run one API process.
+- Single-use tracking of authorized actions is per process and in memory, so a second API process on the same database
+  refuses to start (Postgres advisory lock `sivart-api`, reason `api_already_running`; `packages/core/advisory_lock.py`). It also refuses to start when it cannot reach the
+  database to take the lock (`api_lock_unavailable`).
 - Skills do not go through the approval gate yet: the one skill, `project-status`, is read-only and needs no
   approval. A skill that writes or sends must be wired to `ActionGate` before it is registered.
 - The GUI has Approvals, Command and Workflows pages, unit-tested, plus `e2e/workflows.spec.ts`, which approves,
