@@ -57,7 +57,7 @@ class StatusNoteDraft(BaseModel):
 
 manifest = SkillManifest(
     id=SKILL_ID,
-    version="1.0.0",
+    version="1.1.0",
     description=(
         "Draft a status note for a repository and propose saving it to your Obsidian vault. "
         "Nothing is written until you approve it."
@@ -66,7 +66,7 @@ manifest = SkillManifest(
     output_model=StatusNoteDraft,
     risk_tier=RiskTier.READ,
     approval_required=False,
-    timeout_seconds=120,
+    timeout_seconds=600,
     proposes=(OBSIDIAN_WRITE.name,),
 )
 

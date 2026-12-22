@@ -83,6 +83,13 @@ describe("Pipeline3D", () => {
     expect(screen.getByTestId("label-AUDITOR")).toHaveTextContent("AUDITOR · blocked for approval");
   });
 
+  it("names the model a stage is using", () => {
+    render(<Pipeline3D />);
+    act(() => usePipelineStore.getState().patchNode("PLANNER", { model: "qwen3.6:35b-a3b" }));
+    expect(screen.getByTestId("label-PLANNER")).toHaveTextContent("qwen3.6:35b-a3b");
+    expect(screen.getByTestId("label-WORKER")).not.toHaveTextContent("qwen");
+  });
+
   it("draws every frame at full effects but caps the rate at balanced", () => {
     usePerfStore.setState({ effects: "full", autoBattery: false });
     const { unmount } = render(<Pipeline3D />);

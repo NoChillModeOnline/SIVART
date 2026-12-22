@@ -4,7 +4,7 @@
 use crate::api::Api;
 use crate::model::{
     ApprovalsStateEvent, HealthEvent, McpServerStatusEvent, McpTool, PendingApproval, RunListStateEvent,
-    RunSummary, StateTransitionEvent, StdoutEvent, WorkerStateEvent,
+    RunSummary, StateTransitionEvent, StageEvent, StdoutEvent, WorkerStateEvent,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -331,6 +331,16 @@ pub fn frame_id(frame: &str) -> Option<u64> {
 
 const MAX_BUFFER: usize = 1_000_000;
 
+/// `(stage, state, model)` from a stage status event; None for anything else or an unknown value.
+pub fn stage_report(payload: &Value) -> Option<(String, String, Option<String>)> {
+    let text = |key: &str| payload.get(key).and_then(Value::as_str);
+    let (stage, state) = (text("stage")?, text("state")?);
+    let known = text("status") == Some("stage")
+        && crate::api::STAGES.contains(&stage)
+        && ["running", "completed", "failed"].contains(&state);
+    known.then(|| (stage.to_string(), state.to_string(), text("model").map(str::to_string)))
+}
+
 /// Reads one run's SSE bytes, however they are split across chunks, into terminal lines. Pure, so the
 /// reconnect logic can be tested without a network.
 pub struct StreamState {
@@ -338,13 +348,15 @@ pub struct StreamState {
     pub last_seq: u64,
     /// True once the `end` frame arrived (or the stream was abandoned as hostile): no resume needed.
     pub ended: bool,
+    /// Stage reports seen since the caller last drained them.
+    pub stages: Vec<(String, String, Option<String>)>,
     buf: Vec<u8>,
     mid_line: bool,
 }
 
 impl StreamState {
     pub fn new(after: u64) -> Self {
-        Self { last_seq: after, ended: false, buf: Vec::new(), mid_line: false }
+        Self { last_seq: after, ended: false, stages: Vec::new(), buf: Vec::new(), mid_line: false }
     }
 
     /// Feed raw bytes; returns the `(stream, text)` pairs to emit.
@@ -370,7 +382,13 @@ impl StreamState {
             }
             let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
             let stream = if kind == "error" { "stderr" } else { "stdout" };
-            if let Some(text) = payload.get("payload").and_then(event_text) {
+            let report = payload.get("payload").and_then(stage_report);
+            let line = report.as_ref().map(|(stage, state, model)| {
+                let by = model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default();
+                format!("{} {state}{by}", stage.to_lowercase())
+            });
+            self.stages.extend(report);
+            if let Some(text) = line.or_else(|| payload.get("payload").and_then(event_text)) {
                 let text = if stream == "stderr" { describe_error(&text) } else { text };
                 let (shown, open) = layout_line(kind, &text, self.mid_line);
                 self.mid_line = open;
@@ -411,6 +429,10 @@ async fn stream_run(app: AppHandle, api: Arc<Api>, run_id: String, from: (u64, u
             let Ok(Some(chunk)) = resp.chunk().await else { break };
             for (stream, text) in state.feed(&chunk) {
                 let _ = app.emit("agent://stdout", StdoutEvent { run_id: run_id.clone(), stream, text });
+            }
+            for (stage, state, model) in state.stages.drain(..) {
+                let event = StageEvent { run_id: run_id.clone(), stage, state, model };
+                let _ = app.emit("agent://stage", event);
             }
         }
     }
@@ -722,5 +744,21 @@ mod tests {
         assert_eq!(event_text(&json!({"other": 1})), None);
         let long = "a".repeat(5_000);
         assert_eq!(event_text(&json!({"text": long})).unwrap().len(), MAX_LINE);
+    }
+
+    #[test]
+    fn a_stage_event_is_reported_and_shown_as_one_line() {
+        let mut s = StreamState::new(0);
+        let frame = "id: 4\nevent: status\ndata: {\"kind\":\"status\",\"payload\":{\"status\":\"stage\",\"stage\":\"PLANNER\",\"state\":\"running\",\"model\":\"m:1\"}}\n\n";
+        assert_eq!(s.feed(frame.as_bytes()), vec![("stdout", "planner running (m:1)\n".to_string())]);
+        assert_eq!(s.stages, vec![("PLANNER".to_string(), "running".to_string(), Some("m:1".to_string()))]);
+    }
+
+    #[test]
+    fn an_unknown_stage_is_not_forwarded() {
+        let mut s = StreamState::new(0);
+        let frame = "id: 1\nevent: status\ndata: {\"kind\":\"status\",\"payload\":{\"status\":\"stage\",\"stage\":\"BOSS\",\"state\":\"running\"}}\n\n";
+        s.feed(frame.as_bytes());
+        assert!(s.stages.is_empty());
     }
 }

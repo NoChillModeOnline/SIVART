@@ -28,7 +28,7 @@ from packages.runs.models import (
 )
 from packages.runs.proposals import ProposalSink
 from packages.runtime.nomodel import NoModelProvider
-from packages.runtime.provider import Usage
+from packages.runtime.provider import ModelProvider, Stage, StageState, Usage
 from packages.runtime.router import Selection
 from packages.skills.collector import CollectorError
 from packages.skills.paths import PathDeniedError
@@ -87,15 +87,20 @@ def _reason_for(exc: BaseException) -> tuple[str, str]:
 def _usage_dict(recorded: list[Usage]) -> dict[str, Any]:
     if not recorded:
         return {"measured": False, "note": "no model used"}
-    last = recorded[-1]
-    if not last.measured:
+    # One entry per model call: totals are only honest if every call was measured.
+    if not all(u.measured for u in recorded):
         return {"measured": False, "note": "a model was used but its usage was not measured"}
+    billed = [u.billed_usd for u in recorded]
     return {
-        "input_tokens": last.input_tokens,
-        "output_tokens": last.output_tokens,
-        "measured": last.measured,
-        "billed_usd": last.billed_usd,
+        "input_tokens": sum(u.input_tokens or 0 for u in recorded),
+        "output_tokens": sum(u.output_tokens or 0 for u in recorded),
+        "measured": True,
+        "billed_usd": None if None in billed else sum(b for b in billed if b is not None),
     }
+
+
+async def _no_stage_pick(stage: Stage) -> ModelProvider | None:
+    return None
 
 
 class RunService:
@@ -110,6 +115,7 @@ class RunService:
         select_provider: Callable[[], Awaitable[Selection]],
         poll_seconds: float = 0.2,
         proposals: ProposalSink | None = None,
+        stage_provider: Callable[[Stage], Awaitable[ModelProvider | None]] = _no_stage_pick,
     ) -> None:
         self._store = store
         self._registry = registry
@@ -117,6 +123,7 @@ class RunService:
         self._artifact_root = artifact_root
         self._clock = clock
         self._select = select_provider
+        self._stage_provider = stage_provider
         self._poll = poll_seconds
         # None: nothing can be proposed (no store, or no encryption key to keep arguments safe).
         self._proposals = proposals
@@ -183,6 +190,13 @@ class RunService:
             async def on_text(chunk: str) -> None:
                 await self._event(run.id, EventKind.COMMENTARY, {"text": chunk}, EventSource.MODEL)
 
+            async def on_stage(stage: Stage, state: StageState, model: str | None) -> None:
+                await self._event(
+                    run.id,
+                    EventKind.STATUS,
+                    {"status": "stage", "stage": stage, "state": state, "model": model},
+                )
+
             parent_skill: RegisteredSkill = skill
 
             async def spawn(skill_id: str, raw_input: dict[str, Any]) -> BaseModel:
@@ -198,6 +212,8 @@ class RunService:
                 record_usage=recorded.append,
                 spawn=spawn,
                 propose=propose,
+                on_stage=on_stage,
+                stage_provider=self._stage_provider,
             )
             args = skill.manifest.input_model.model_validate(run.input)
             output = await self._run_handler(

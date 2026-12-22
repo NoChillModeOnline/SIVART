@@ -176,3 +176,28 @@ async def test_every_models_route_needs_the_owner(client: httpx.AsyncClient) -> 
     ):
         # owner_access() is the unlimited test double; the real guard is swept elsewhere
         assert response.status_code in (200, 401)
+
+
+@respx.mock
+async def test_each_stage_keeps_its_own_pick(client: httpx.AsyncClient) -> None:
+    _servers()
+    put = await client.put(
+        "/models/selection?stage=PLANNER", headers=AUTH, json={"runtime": "ollama", "model": "o1"}
+    )
+    assert put.status_code == 200
+    body = put.json()
+    assert body["selected"] is None  # the app-wide pick is untouched
+    assert body["stages"]["PLANNER"] == {"runtime": "ollama", "model": "o1"}
+    assert body["stages"]["WORKER"] is None
+
+    cleared = (await client.delete("/models/selection?stage=PLANNER", headers=AUTH)).json()
+    assert cleared["stages"]["PLANNER"] is None
+
+
+@respx.mock
+async def test_an_unknown_stage_is_refused(client: httpx.AsyncClient) -> None:
+    _servers()
+    response = await client.put(
+        "/models/selection?stage=BOSS", headers=AUTH, json={"runtime": "ollama", "model": "o1"}
+    )
+    assert response.status_code == 422

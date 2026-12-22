@@ -24,6 +24,7 @@ from packages.runs.service import RunService
 from packages.runs.sql import SqlProposalStore, SqlRunStore
 from packages.runtime.local_models import CHOICE_FILE, OPENAI_PORTS, ModelCatalog
 from packages.runtime.nomodel import NoModelProvider
+from packages.runtime.provider import ModelProvider, Stage
 from packages.runtime.router import Selection, cache_selection, select_provider
 from packages.skills import meeting_prep, project_briefing, project_status, status_note
 from packages.skills.registry import SkillRegistry
@@ -114,6 +115,14 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
 
     choose = cache_selection(probe, ttl_seconds=SELECTION_TTL_SECONDS)
 
+    async def stage_provider(stage: Stage) -> ModelProvider | None:
+        if catalog is None:
+            return None
+        picked = catalog.read_choice(stage)
+        if picked is None or picked not in await catalog.detect():  # only what is installed now
+            return None
+        return catalog.provider(picked)
+
     async def aclose() -> None:
         if catalog is not None:
             await catalog.aclose()  # closes the Ollama client too
@@ -127,5 +136,6 @@ def build_run_runtime(settings: Settings, engine: AsyncEngine) -> RunRuntime:
         select_provider=choose,
         poll_seconds=1.0,  # how often a running skill is checked for a cancel request
         proposals=proposal_sink(settings, engine),
+        stage_provider=stage_provider,
     )
     return RunRuntime(service, store, registry, choose, aclose, catalog)

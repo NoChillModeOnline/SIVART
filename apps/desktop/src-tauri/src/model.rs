@@ -40,6 +40,15 @@ pub struct StdoutEvent {
     pub text: String,
 }
 
+/// A run reporting progress through one DAG stage, and the model doing it.
+#[derive(Clone, Debug, Serialize)]
+pub struct StageEvent {
+    pub run_id: String,
+    pub stage: String,
+    pub state: String,
+    pub model: Option<String>,
+}
+
 /// One run as the Runs list shows it. `input` is echoed so a failed run can be retried.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct RunSummary {

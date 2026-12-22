@@ -246,9 +246,18 @@ export interface LocalModel {
 }
 
 /** Models the API found, the owner's pick (null = automatic) and whether OLLAMA_MODEL overrides it. */
+/** A run reporting progress through one stage, and the model doing it. */
+export interface StageEvent {
+  run_id: string;
+  stage: Stage;
+  state: "running" | "completed" | "failed";
+  model: string | null;
+}
 export interface LocalModels {
   detected: LocalModel[];
   selected: LocalModel | null;
+  /** Each stage's own pick; null follows the app-wide choice. Absent from an older API. */
+  stages?: Partial<Record<Stage, LocalModel | null>>;
   pinned: boolean;
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { reasonText } from "../../lib/reasons";
-import type { LocalModel, LocalModels } from "../../lib/types";
+import { STAGES, type LocalModel, type LocalModels, type Stage } from "../../lib/types";
 import { Frame } from "../ui/frame";
 
 const LABELS: Record<LocalModel["runtime"], string> = {
@@ -10,6 +10,15 @@ const LABELS: Record<LocalModel["runtime"], string> = {
   llamacpp: "llama.cpp",
   jan: "Jan",
 };
+
+const STAGE_LABELS: Record<Stage, string> = {
+  SCANNER: "Scanner",
+  PLANNER: "Planner",
+  WORKER: "Worker",
+  AUDITOR: "Auditor",
+};
+
+const key = (m: LocalModel) => `${m.runtime}/${m.model}`;
 
 const same = (a: LocalModel | null, b: LocalModel) => a !== null && a.runtime === b.runtime && a.model === b.model;
 
@@ -64,6 +73,34 @@ export function ModelChooser() {
               <span className="text-zinc-400">{LABELS[m.runtime]}</span>
             </label>
           ))}
+        </fieldset>
+      )}
+      {detected.length > 0 && models?.stages !== undefined && (
+        <fieldset className="min-w-0 space-y-1 border-t border-line pt-2">
+          <legend className="text-zinc-400">Per pipeline stage</legend>
+          {STAGES.map((stage) => {
+            const picked = models.stages?.[stage] ?? null;
+            return (
+              <label key={stage} className="flex items-center gap-2">
+                <span className="w-16">{STAGE_LABELS[stage]}</span>
+                <select
+                  className="min-w-0 flex-1 rounded border border-line bg-pane px-1 py-0.5 font-mono"
+                  value={picked === null ? "" : key(picked)}
+                  onChange={(e) => {
+                    const next = detected.find((m) => key(m) === e.target.value);
+                    apply(next === undefined ? ipc.clearLocalModel(stage) : ipc.chooseLocalModel(next, stage));
+                  }}
+                >
+                  <option value="">Same as above</option>
+                  {detected.map((m) => (
+                    <option key={key(m)} value={key(m)}>
+                      {m.model} ({LABELS[m.runtime]})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
         </fieldset>
       )}
     </Frame>

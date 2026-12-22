@@ -46,7 +46,7 @@ class ProjectBriefing(BaseModel):
 
 manifest = SkillManifest(
     id=SKILL_ID,
-    version="1.0.0",
+    version="1.1.0",
     description=(
         "Briefing on a repository from the project-status and status-note-drafter sub-agents. "
         "A drafted status note is saved to Obsidian only if you approve it."
@@ -55,7 +55,7 @@ manifest = SkillManifest(
     output_model=ProjectBriefing,
     risk_tier=RiskTier.READ,
     approval_required=False,
-    timeout_seconds=300,
+    timeout_seconds=1500,  # two children of up to 600 s each
     spawns=(STATUS_ID, NOTE_ID),
 )
 

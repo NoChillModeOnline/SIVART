@@ -101,9 +101,9 @@ async def test_project_status_uses_the_model_for_prose_only(repo: Path) -> None:
     assert report.summary == "Repo is healthy."
     assert report.summary_source == "model"
     assert report.facts.branch == "main"
-    assert seen == ["Repo ", "is healthy."]
-    assert provider.calls[0].system == SYSTEM_PROMPT
-    assert '"branch": "main"' in provider.calls[0].user
+    assert seen == ["Repo ", "is healthy."] * 4  # one reply per stage, all shown as commentary
+    assert provider.calls[2].system == SYSTEM_PROMPT
+    assert all('"branch": "main"' in call.user for call in provider.calls)
 
 
 async def test_no_model_falls_back_to_a_deterministic_template(repo: Path) -> None:

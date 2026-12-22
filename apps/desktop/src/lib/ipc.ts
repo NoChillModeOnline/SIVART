@@ -10,6 +10,7 @@ import {
   onRunList,
   onRunListState,
   onStateTransition,
+  onStage,
   onStdout,
   onWorkerState,
 } from "./events";
@@ -35,6 +36,7 @@ import {
   isRunSummary,
   isStateTransition,
   isString,
+  isStageEvent,
   isStdoutEvent,
   isStringArray,
   isMonthRefresh,
@@ -54,6 +56,7 @@ import type {
   WorkOrderSummary,
   LocalModel,
   LocalModels,
+  Stage,
   CalendarList,
   ContextManifest,
   EnvStatus,
@@ -132,11 +135,11 @@ const tauriIpc = {
   /** Models found on this computer, the owner's pick and whether OLLAMA_MODEL pins one. */
   localModels: (): Promise<LocalModels> => call(isLocalModels, "list_local_models"),
 
-  chooseLocalModel: (pick: LocalModel): Promise<LocalModels> =>
-    call(isLocalModels, "choose_local_model", { runtime: pick.runtime, model: pick.model }),
+  chooseLocalModel: (pick: LocalModel, stage?: Stage): Promise<LocalModels> =>
+    call(isLocalModels, "choose_local_model", { runtime: pick.runtime, model: pick.model, stage }),
 
   /** Back to automatic: the first Ollama model. */
-  clearLocalModel: (): Promise<LocalModels> => call(isLocalModels, "clear_local_model"),
+  clearLocalModel: (stage?: Stage): Promise<LocalModels> => call(isLocalModels, "clear_local_model", { stage }),
 
   // ---- Integrations. There is deliberately no sign-in command: adding a Microsoft account happens
   // in the web app, so this app never opens Microsoft's address or any other program. ----
@@ -206,6 +209,7 @@ export async function bindEvents(): Promise<() => void> {
   if (!isTauri()) return () => undefined;
   const unlisteners = await Promise.all([
     on("agent://stdout", isStdoutEvent, onStdout),
+    on("agent://stage", isStageEvent, onStage),
     on("agent://state-transition", isStateTransition, onStateTransition),
     on("mcp://server-status", isMcpStatus, onMcpStatus),
     on("api://health", isHealthEvent, (p) => onApiHealth(p.state)),

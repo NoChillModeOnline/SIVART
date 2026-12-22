@@ -23,6 +23,7 @@ from packages.core.clock import utc_now
 from packages.runs.models import TERMINAL, ArtifactRecord, RunEvent, RunRecord, RunStore
 from packages.runs.service import InvalidRunInputError, RunService, UnknownSkillError
 from packages.runtime.local_models import ChoiceUnavailable, LocalModel, ModelCatalog
+from packages.runtime.provider import STAGES, Stage
 from packages.runtime.router import Selection, WorkerState, cache_worker_probe
 from packages.skills.paths import PathDeniedError, resolve_within
 from packages.skills.registry import SkillRegistry
@@ -145,15 +146,23 @@ def build_runs_router(
         detected: list[LocalModel]
         selected: LocalModel | None
         pinned: bool  # OLLAMA_MODEL is set: "Automatic" uses it
+        stages: dict[Stage, LocalModel | None]  # None: the stage follows the app-wide choice
 
     if catalog is not None:
         models: ModelCatalog = catalog
 
         async def models_view() -> ModelsView:
             detected = await models.detect()
-            picked = models.read_choice()
+
+            def installed(stage: Stage | None = None) -> LocalModel | None:
+                picked = models.read_choice(stage)
+                return picked if picked in detected else None
+
             return ModelsView(
-                detected=detected, selected=picked if picked in detected else None, pinned=pinned
+                detected=detected,
+                selected=installed(),
+                pinned=pinned,
+                stages={stage: installed(stage) for stage in STAGES},
             )
 
         @router.get("/models")
@@ -162,18 +171,18 @@ def build_runs_router(
             return await models_view()
 
         @router.put("/models/selection")
-        async def choose_model(body: LocalModel) -> ModelsView:
+        async def choose_model(body: LocalModel, stage: Stage | None = None) -> ModelsView:
             if body not in await models.detect():  # only what is installed right now
                 raise HTTPException(422, "unknown_model")
             try:
-                models.write_choice(body)
+                models.write_choice(body, stage)
             except ChoiceUnavailable:
                 raise HTTPException(503, "choice_unavailable") from None
             return await models_view()
 
         @router.delete("/models/selection")
-        async def clear_model() -> ModelsView:
-            models.clear_choice()
+        async def clear_model(stage: Stage | None = None) -> ModelsView:
+            models.clear_choice(stage)
             return await models_view()
 
     @router.post("/runs", status_code=202)

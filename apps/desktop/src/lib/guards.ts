@@ -28,6 +28,7 @@ import type {
   RunReport,
   RunSummary,
   StateTransitionEvent,
+  StageEvent,
   StdoutEvent,
   SystemStatsEvent,
   WorkerStateEvent,
@@ -188,7 +189,16 @@ export const isLocalModels: Guard<LocalModels> = (x): x is LocalModels =>
   isRecord(x) &&
   arrayOf(isLocalModel)(x.detected) &&
   (x.selected === null || isLocalModel(x.selected)) &&
-  isBoolean(x.pinned);
+  isBoolean(x.pinned) &&
+  (x.stages === undefined ||
+    (isRecord(x.stages) && Object.values(x.stages).every((m) => m === null || isLocalModel(m))));
+
+export const isStageEvent: Guard<StageEvent> = (x): x is StageEvent =>
+  isRecord(x) &&
+  isString(x.run_id) &&
+  (STAGES as readonly unknown[]).includes(x.stage) &&
+  (x.state === "running" || x.state === "completed" || x.state === "failed") &&
+  isStringOrNull(x.model);
 
 const isMonthEvent: Guard<MonthEvent> = (x): x is MonthEvent =>
   isRecord(x) &&

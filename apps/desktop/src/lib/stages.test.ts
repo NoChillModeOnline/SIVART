@@ -13,7 +13,7 @@ const statuses = () => ["scanner", "planner", "worker", "auditor"].map((id) => s
 
 beforeEach(() => {
   usePipelineStore.getState().reset();
-  useRunsStore.setState({ runs: [], selectedId: null, unseenFailed: [], loaded: false });
+  useRunsStore.setState({ runs: [], selectedId: null, unseenFailed: [], loaded: false, reports: {} });
 });
 
 describe("deriveStages", () => {
@@ -111,5 +111,36 @@ describe("the DAG follows one run, recomputed from its status", () => {
     useRunsStore.setState({ runs: [run("a", "awaiting_approval")], selectedId: null });
     applyDag();
     expect(statuses()).toEqual(["completed", "not_reported", "blocked_for_approval", "idle"]);
+  });
+});
+
+describe("reported stages", () => {
+  const nodeModel = (id: string) => stage(id)?.data.model;
+
+  it("draws what the run reported instead of the derived guess", () => {
+    useRunsStore.getState().setRuns([run("r1", "running")]);
+    useRunsStore.getState().report({ run_id: "r1", stage: "SCANNER", state: "completed", model: "a" });
+    useRunsStore.getState().report({ run_id: "r1", stage: "PLANNER", state: "running", model: "b" });
+    applyDag();
+    expect(statuses()).toEqual(["completed", "running", "idle", "idle"]);
+    expect([nodeModel("scanner"), nodeModel("planner"), nodeModel("worker")]).toEqual(["a", "b", null]);
+  });
+
+  it("believes a running stage while the run list still says queued", () => {
+    useRunsStore.getState().setRuns([run("r1", "queued")]);
+    useRunsStore.getState().report({ run_id: "r1", stage: "SCANNER", state: "running", model: "a" });
+    applyDag();
+    expect(statuses()).toEqual(["running", "idle", "idle", "idle"]);
+  });
+
+  it("never leaves a finished run with a stage still running, and forgets it for another run", () => {
+    useRunsStore.getState().report({ run_id: "r1", stage: "WORKER", state: "running", model: "a" });
+    useRunsStore.getState().setRuns([run("r1", "cancelled")]);
+    applyDag();
+    expect(statuses()).toEqual(["idle", "idle", "failed", "idle"]);
+    useRunsStore.getState().setRuns([run("r2", "succeeded")]);
+    applyDag();
+    expect(statuses()).toEqual(["completed", "not_reported", "completed", "completed"]);
+    expect(nodeModel("worker")).toBeNull();
   });
 });

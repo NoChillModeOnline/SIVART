@@ -18,6 +18,7 @@ import type {
   McpServerStatusEvent,
   PendingApproval,
   RunSummary,
+  StageEvent,
   StateTransitionEvent,
   StdoutEvent,
   WorkerState,
@@ -27,6 +28,10 @@ import type {
 
 export function onStdout(event: StdoutEvent): void {
   pushChunk({ run_id: event.run_id, stream: event.stream, text: event.text });
+}
+
+export function onStage(event: StageEvent): void {
+  useRunsStore.getState().report(event);
 }
 
 export function onStateTransition(event: StateTransitionEvent): void {
