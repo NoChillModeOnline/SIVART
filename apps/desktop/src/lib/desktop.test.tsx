@@ -169,6 +169,16 @@ describe("emergency halt", () => {
   });
 });
 
+describe("failed halt warning", () => {
+  it("hangs below the header instead of being squeezed inside it", async () => {
+    vi.spyOn(ipc, "haltAllAgents").mockRejectedValueOnce(new Error("x"));
+    render(<TopBar />);
+    fireEvent.click(screen.getByRole("button", { name: "Halt all runs" }));
+    const warning = await screen.findByText(/runs may still be going/);
+    expect(warning).toHaveClass("absolute", "top-full", "whitespace-nowrap");
+  });
+});
+
 describe("chart widget", () => {
   const chart = { type: "chart", title: "t", variant: "line", labels: ["a"], series: [{ label: "s", points: [1, 2] }] };
   it("accepts numeric series", () => expect(parseWidget(chart)).not.toBeNull());
