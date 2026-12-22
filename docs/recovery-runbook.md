@@ -175,6 +175,21 @@ make migrate        # brings the schema to head and re-sets the app role's passw
 Restoring with the owner role can bypass the append-only triggers; keep dumps private. Prune old run reports with
 `uv run python -m scripts.prune_artifacts --days 90` (dry run) and add `--apply` to delete; history rows stay.
 
+## Erase a disconnected calendar account
+
+Disconnecting only hides an account's stored rows. To erase them (events, calendar list, fetch history and the
+connection row with its email) for every disconnected account:
+
+```bash
+make backup                            # only if you may want it back; the dump holds calendar text
+make calendar-purge                    # dry run: counts only
+make calendar-purge PURGE_ARGS=--apply
+```
+
+It runs as the database owner inside the Postgres container, in one transaction, and leaves `audit_log` alone (no
+event text is in it). Older backups still hold the erased rows; delete those dumps if they must go too. A failure
+prints a reason code (`docker_not_found`, `query_failed`, `unexpected_output`) and changes nothing.
+
 ## Docker or Postgres down
 
 ```bash

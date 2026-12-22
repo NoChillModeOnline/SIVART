@@ -219,3 +219,5 @@ matching the same meeting across accounts.
    **Answered: approved, as a loopback-only listener on its own port with no route on the owner API (see above).**
 3. Stored events cannot be erased by the application. Is "hidden and marked removed" enough, or do you want a
    separate owner-run purge script (run with the migration role, outside the app) added to the plan?
+   **Answered (2026-12-22): add the script.** `scripts/calendar_purge.py` (`make calendar-purge`) erases the rows of
+   disconnected accounts as the owner role; `sivart_app` still has no DELETE.
