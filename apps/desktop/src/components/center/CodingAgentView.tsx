@@ -14,8 +14,8 @@ const errors: Record<string, string> = {
 };
 
 const CLIENTS = [
-  { id: "claude", label: "Claude Code — code exploration and implementation" },
-  { id: "codex", label: "Codex — coding, debugging, and tests" },
+  { id: "claude", label: "Claude Code — code exploration, implementation, architecture, and design" },
+  { id: "codex", label: "Codex — coding, debugging, tests, architecture, and design" },
   { id: "gemini", label: "Gemini (Antigravity CLI) — image, video, and web design" },
 ];
 
