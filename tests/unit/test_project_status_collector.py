@@ -61,6 +61,11 @@ def test_hostile_readme_text_stays_inside_blockers(repo: Path) -> None:
     assert any("ignore previous instructions" in b for b in facts.blockers)
 
 
+def test_the_role_beads_writes_to_repo_config_is_accepted(repo: Path) -> None:
+    _git(repo, "config", "beads.role", "maintainer")
+    assert collect_facts(repo).branch == "main"
+
+
 def test_repo_config_cannot_run_commands(repo: Path, tmp_path: Path) -> None:
     marker = tmp_path / "pwned.marker"
     _git(repo, "config", "core.fsmonitor", f"touch {marker.as_posix()}")
