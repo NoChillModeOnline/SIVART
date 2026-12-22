@@ -76,7 +76,7 @@ export function ModelChooser() {
         </fieldset>
       )}
       {detected.length > 0 && models?.stages !== undefined && (
-        <fieldset className="space-y-1 border-t border-line pt-2">
+        <fieldset className="min-w-0 space-y-1 border-t border-line pt-2">
           <legend className="text-zinc-400">Per pipeline stage</legend>
           {STAGES.map((stage) => {
             const picked = models.stages?.[stage] ?? null;

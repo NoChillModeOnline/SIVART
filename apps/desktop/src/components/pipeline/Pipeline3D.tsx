@@ -54,6 +54,8 @@ const readStatuses = (): NodeStatus[] => {
 export default function Pipeline3D() {
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<(HTMLDivElement | null)[]>([]);
+  // One string, so the labels re-render only when a stage's model changes. Node order is STAGES order.
+  const models = usePipelineStore((s) => s.nodes.map((n) => n.data.model ?? "").join("\n")).split("\n");
   const [unsupported, setUnsupported] = useState(false);
   // Changing either rebuilds the scene (a new GPU preference needs a new context).
   const gpu = usePerfStore((s) => s.gpu);
@@ -302,6 +304,7 @@ export default function Pipeline3D() {
           <span data-state className="block text-[10px] tracking-[0.12em] text-zinc-400">
             idle
           </span>
+          {models[i] ? <span className="block text-[10px] normal-case text-zinc-400">{models[i]}</span> : null}
         </div>
       ))}
     </div>
