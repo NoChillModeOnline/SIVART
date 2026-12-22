@@ -24,7 +24,9 @@ To run it every 10 minutes and at logon:
 
 ```powershell
 $script = "D:\App Development\SIVART-staging\scripts\deploy-staging.ps1"
-$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless `"$((Get-Command pwsh).Source)`" -NoProfile -ExecutionPolicy Bypass -File `"$script`""
+$python = "D:\App Development\SIVART-staging\.venv\Scripts\pythonw.exe"   # exists after the first deploy
+$runner = "D:\App Development\SIVART-staging\scripts\run_hidden.py"
+$action = New-ScheduledTaskAction -Execute $python -Argument "`"$runner`" `"$((Get-Command pwsh).Source)`" -NoProfile -ExecutionPolicy Bypass -File `"$script`""
 $every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 10)
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
@@ -37,6 +39,7 @@ Docker Desktop must be running; if it is not, the deploy fails and the next run 
 
 - Browser cookies ignore ports, so signing in to `127.0.0.1:8100` signs you out of `127.0.0.1:8000`, and the reverse.
   Open staging as `http://localhost:8100` to keep both sessions.
+- A failed deploy shows as a non-zero **Last Run Result** on the task.
 - The deploy log is `%LOCALAPPDATA%\SIVART-staging\deploy.log`; API and worker logs sit beside it.
 - Remove: `Unregister-ScheduledTask 'SIVART staging'`, `-Stop`, then
   `docker compose -p sivart-staging down -v` (deletes the staging database only) and delete both folders above.
