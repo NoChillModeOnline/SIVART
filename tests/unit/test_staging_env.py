@@ -26,6 +26,12 @@ def test_env_keeps_staging_apart_from_the_real_install(
     # compose.yaml is named `sivart`: without this, compose run here replaces the real database.
     assert values["COMPOSE_PROJECT_NAME"] == "sivart-staging"
     assert values["POSTGRES_HOST_PORT"] == "5433"
+    # A bare `docker compose` and the deploy override must name the same network, not the real one.
+    repo = Path(__file__).resolve().parents[2]
+    compose = (repo / "compose.yaml").read_text(encoding="utf-8")
+    override = (repo / "scripts" / "compose.staging.yaml").read_text(encoding="utf-8")
+    assert "name: ${BACKEND_NETWORK:-sivart_backend}" in compose
+    assert f"name: {values['BACKEND_NETWORK']}" in override
     assert "@127.0.0.1:5433/" in values["DATABASE_URL"]
     assert "@127.0.0.1:5433/" in values["MIGRATION_DATABASE_URL"]
     assert values["OBSIDIAN_VAULT"] == (root / "vault").as_posix()
