@@ -39,7 +39,7 @@ Docker Desktop must be running; if it is not, the deploy fails and the next run 
 
 - Browser cookies ignore ports, so signing in to `127.0.0.1:8100` signs you out of `127.0.0.1:8000`, and the reverse.
   Open staging as `http://localhost:8100` to keep both sessions.
-- The staging `.env` sets `COMPOSE_PROJECT_NAME=sivart-staging`, so a bare `docker compose` in that folder cannot
+- The staging `.env` sets `COMPOSE_PROJECT_NAME=sivart-staging`, and `BACKEND_NETWORK=sivart_staging_backend`, so a bare `docker compose` in that folder cannot
   touch the real database. A staging `.env` created before this line needs it added once.
 - A failed deploy shows as a non-zero **Last Run Result** on the task.
 - The deploy log is `%LOCALAPPDATA%\SIVART-staging\deploy.log`; API and worker logs sit beside it.

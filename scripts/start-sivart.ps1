@@ -30,6 +30,11 @@ function Start-Hidden($name, $arguments) {
         -RedirectStandardOutput (Join-Path $logs "$name.out.log") -RedirectStandardError (Join-Path $logs "$name.err.log")
 }
 
+# This launcher runs the real install. The staging copy is run by scripts/deploy-staging.ps1 only.
+if ((Split-Path -Leaf $root) -like "*-staging") {
+    Fail "This is the staging copy. Start SIVART from the main folder; staging deploys by itself."
+}
+
 foreach ($tool in "uv", "docker", "npm", "cargo") {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Fail "$tool was not found on this machine." }
 }

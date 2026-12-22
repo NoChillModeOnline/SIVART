@@ -29,7 +29,7 @@ services:
 
 networks:
   backend:
-    name: sivart_backend
+    name: ${BACKEND_NETWORK:-sivart_backend}
 
 volumes:
   postgres_data:
