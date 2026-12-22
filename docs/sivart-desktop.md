@@ -284,6 +284,10 @@ Not done:
 - The desktop only calls approve and deny; it has no "execute" call. Whether execute is needed was not examined.
 - Nothing was verified against a live API or in the running desktop window; no e2e was run.
 
+Live check 2026-12-22 (owner-reported, `phase-1-smoke-test.md` Check B steps 1 to 4): approving and
+executing a note order from the desktop passed, and a denied order ended denied. This supersedes the
+last bullet above for approve, execute and deny. Step 5 (outage banner) is not yet run.
+
 ## Local model
 
 The left pane's **Local model** card lists the models found on this computer: Ollama, LM Studio, llama.cpp

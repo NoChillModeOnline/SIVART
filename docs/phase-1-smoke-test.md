@@ -46,10 +46,10 @@ number, what you saw, and the order's status; do not include note text you consi
 | A, steps 1 to 5 | 2026-12-21 | **pass** (scripted) | Real app, dev database, the configured vault. `completed`, adapter `obsidian`, verification `passed`, one file with the exact content, second execute 409. Approval went through the `/approvals` route the GUI calls; **no browser click** |
 | A, step 6 (denied) | 2026-12-21 | **pass** (scripted) | `denied`, no file written |
 | A, step 7 (missing folder) | 2026-12-21 | **pass** (scripted), expectation corrected | Ended `needs_reconciliation` (`PathDeniedError`), nothing written; it becomes `failed` after the lease when the sweeper runs. The checklist said `failed` at once; fixed above |
-| B, steps 1 to 4 | | **not run** | The desktop window cannot be driven from the automation session. Owner to run |
-| B, step 5 (banner) | | **not run** | Owner to run |
+| B, steps 1 to 4 | 2026-12-22 | **pass** (owner-reported) | Real desktop app: `Desktop test` order passed, `Desktop denied` order ended denied |
+| B, step 5 (banner) | | **not run** | Not reported. Owner to run |
 
 Left behind by the scripted run: an empty `Inbox/` folder and one `Smoke test` note in the vault (delete it if you
 like), and three work orders in the dev database (one `completed`, one `denied`, one `needs_reconciliation`).
 
-When Check B also passes, Phase 1's live verification is complete.
+Only Check B step 5 is left before Phase 1's live verification is complete.
