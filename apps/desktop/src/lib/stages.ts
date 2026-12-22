@@ -50,22 +50,29 @@ export function shownRun(runs: readonly RunSummary[], selectedId: string | null)
  * left behind (a finished run's colours, a failed run's note) can show on the next one.
  */
 export function applyDag(): void {
-  const { runs, selectedId } = useRunsStore.getState();
+  const { runs, selectedId, reports } = useRunsStore.getState();
   const run = shownRun(runs, selectedId);
-  const derived = deriveStages(run?.status ?? null);
+  const reported = run === null ? undefined : reports[run.id];
+  const live = run?.status === "running" || run?.status === "cancelling" || run?.status === "awaiting_approval";
+  // A run that reports its stages is drawn from what it said; the status guess is only for the rest.
+  const derived = deriveStages(reported === undefined ? (run?.status ?? null) : null);
   const pipeline = usePipelineStore.getState();
   for (const stage of STAGES) {
-    pipeline.setStatus(stage, derived[stage]);
+    const report = reported?.[stage];
+    // A run that has stopped cannot still be in a stage.
+    const state = report?.state === "running" && !live ? "failed" : report?.state;
+    pipeline.setStatus(stage, state ?? derived[stage]);
     const failed = run !== null && (run.status === "failed" || run.status === "cancelled");
     const note =
       stage === "WORKER" && failed ? (run.status === "cancelled" ? "cancelled" : (run.error_type ?? "failed")) : null;
-    pipeline.patchNode(stage, { note });
+    pipeline.patchNode(stage, { note, model: report?.model ?? null });
   }
 }
 
 // Redraw whenever the run list or the selection changes (not on unrelated store changes).
 let previous = useRunsStore.getState();
 useRunsStore.subscribe((state) => {
-  if (state.runs !== previous.runs || state.selectedId !== previous.selectedId) applyDag();
+  if (state.runs !== previous.runs || state.selectedId !== previous.selectedId || state.reports !== previous.reports)
+    applyDag();
   previous = state;
 });

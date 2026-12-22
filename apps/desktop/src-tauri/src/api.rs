@@ -106,6 +106,18 @@ pub fn model_pick(runtime: &str, model: &str) -> Result<Value, String> {
     Ok(json!({ "runtime": runtime, "model": model }))
 }
 
+/// The four DAG stages (`STAGES` in `packages/runtime/provider.py`).
+pub const STAGES: &[&str] = &["SCANNER", "PLANNER", "WORKER", "AUDITOR"];
+
+/// The selection path, for the whole app or for one known stage.
+pub fn selection_path(stage: Option<&str>) -> Result<String, String> {
+    match stage {
+        None => Ok("/models/selection".into()),
+        Some(s) if STAGES.contains(&s) => Ok(format!("/models/selection?stage={s}")),
+        Some(_) => Err("invalid_model".into()),
+    }
+}
+
 /// The longest label the API accepts (`MAX_LABEL_LENGTH`).
 pub const MAX_LABEL_LENGTH: usize = 80;
 /// The longest idempotency key the API accepts.
@@ -388,13 +400,13 @@ impl Api {
         self.get_json("/models").await
     }
 
-    pub async fn choose_model(&self, runtime: &str, model: &str) -> Result<Value, String> {
+    pub async fn choose_model(&self, runtime: &str, model: &str, stage: Option<&str>) -> Result<Value, String> {
         let body = model_pick(runtime, model)?;
-        self.call(Method::PUT, "/models/selection", Some(body)).await
+        self.call(Method::PUT, &selection_path(stage)?, Some(body)).await
     }
 
-    pub async fn clear_model(&self) -> Result<Value, String> {
-        self.call(Method::DELETE, "/models/selection", None).await
+    pub async fn clear_model(&self, stage: Option<&str>) -> Result<Value, String> {
+        self.call(Method::DELETE, &selection_path(stage)?, None).await
     }
 
     pub async fn create_run(&self, skill_id: &str, input: &Value) -> Result<Value, String> {

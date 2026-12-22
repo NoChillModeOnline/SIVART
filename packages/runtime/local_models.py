@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from packages.runtime.ollama import OllamaProvider, installed_models
 from packages.runtime.openai_local import MODELS_PATH, OpenAICompatProvider
-from packages.runtime.provider import ModelProvider
+from packages.runtime.provider import ModelProvider, Stage
 
 Runtime = Literal["ollama", "lmstudio", "llamacpp", "jan"]
 # Loopback ports of each program's default server. Detection order is the order shown to the owner.
@@ -92,11 +92,19 @@ class ModelCatalog:
             return OllamaProvider(client=client, model=chosen.model)
         return OpenAICompatProvider(client=client, model=chosen.model)
 
-    def read_choice(self) -> LocalModel | None:
-        if self._choice_file is None:
+    def _path(self, stage: Stage | None) -> Path | None:
+        """The app-wide pick, or one stage's own pick in a sibling file."""
+        if self._choice_file is None or stage is None:
+            return self._choice_file
+        name = f"{self._choice_file.stem}-{stage.lower()}{self._choice_file.suffix}"
+        return self._choice_file.with_name(name)
+
+    def read_choice(self, stage: Stage | None = None) -> LocalModel | None:
+        path = self._path(stage)
+        if path is None:
             return None
         try:
-            with self._choice_file.open("rb") as handle:
+            with path.open("rb") as handle:
                 raw = handle.read(MAX_CHOICE_BYTES + 1)
             if len(raw) > MAX_CHOICE_BYTES:
                 return None
@@ -104,21 +112,23 @@ class ModelCatalog:
         except (OSError, ValueError):  # ValidationError is a ValueError
             return None
 
-    def write_choice(self, chosen: LocalModel) -> None:
-        if self._choice_file is None:
+    def write_choice(self, chosen: LocalModel, stage: Stage | None = None) -> None:
+        path = self._path(stage)
+        if path is None:
             raise ChoiceUnavailable("no folder for the choice")
-        scratch = self._choice_file.with_name(f"{CHOICE_FILE}.{uuid4().hex}.tmp")
+        scratch = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
         try:
-            self._choice_file.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             scratch.write_text(chosen.model_dump_json(), encoding="utf-8")
-            os.replace(scratch, self._choice_file)  # atomic: a reader sees the old or the new file
+            os.replace(scratch, path)  # atomic: a reader sees the old or the new file
         except OSError:
             scratch.unlink(missing_ok=True)
             raise ChoiceUnavailable("the choice could not be saved") from None
 
-    def clear_choice(self) -> None:
-        if self._choice_file is not None:
-            self._choice_file.unlink(missing_ok=True)
+    def clear_choice(self, stage: Stage | None = None) -> None:
+        path = self._path(stage)
+        if path is not None:
+            path.unlink(missing_ok=True)
 
     async def aclose(self) -> None:
         for client in self._clients.values():

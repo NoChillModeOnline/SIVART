@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from packages.runtime.provider import ModelProvider, Usage
+from packages.runtime.provider import ModelProvider, Stage, StageState, Usage
 from packages.skills.manifest import SkillManifest
 
 
@@ -57,6 +57,14 @@ def _ignore_usage(usage: Usage) -> None:
     return None
 
 
+async def _ignore_stage(stage: Stage, state: StageState, model: str | None) -> None:
+    return None
+
+
+async def _no_stage_provider(stage: Stage) -> ModelProvider | None:
+    return None
+
+
 async def _no_spawn(skill_id: str, raw_input: dict[str, Any]) -> BaseModel:
     raise SpawnDeniedError(skill_id)
 
@@ -71,6 +79,14 @@ class SkillContext:
     provider: ModelProvider
     on_text: Callable[[str], Awaitable[None]]  # live model commentary for the run's event stream
     record_usage: Callable[[Usage], None] = field(default=_ignore_usage)
+    # Report progress through one of the four stages, and the model doing it.
+    on_stage: Callable[[Stage, StageState, str | None], Awaitable[None]] = field(
+        default=_ignore_stage
+    )
+    # The owner's own model for a stage, or None to use `provider`.
+    stage_provider: Callable[[Stage], Awaitable[ModelProvider | None]] = field(
+        default=_no_stage_provider
+    )
     # Start a sub-agent: a registered skill the manifest names in `spawns`, run as a child run and
     # awaited. Only RunService supplies a working one; by default nothing can be spawned.
     spawn: Callable[[str, dict[str, Any]], Awaitable[BaseModel]] = field(default=_no_spawn)

@@ -217,13 +217,17 @@ async fn choose_local_model(
     state: State<'_, AppState>,
     runtime: String,
     model: String,
+    stage: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    state.api()?.choose_model(&runtime, &model).await
+    state.api()?.choose_model(&runtime, &model, stage.as_deref()).await
 }
 
 #[tauri::command]
-async fn clear_local_model(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    state.api()?.clear_model().await
+async fn clear_local_model(
+    state: State<'_, AppState>,
+    stage: Option<String>,
+) -> Result<serde_json::Value, String> {
+    state.api()?.clear_model(stage.as_deref()).await
 }
 
 #[tauri::command]

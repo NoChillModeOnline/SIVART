@@ -35,11 +35,13 @@ from the API. Skills do not report SPWA stages yet, so the stage shown is derive
   ones marked) and a live expiry countdown; Approve is disabled once expired. "Decide later" hides the dialog
   without deciding; a new request brings it back.
 - Terminal: per-run filter, timestamps, pause (output keeps being recorded), copy as plain text, clear.
-- DAG: stages are inferred from run status, so the pane is labelled "derived" and counts that are not reported
-  show a dash instead of a misleading zero. It shows **one run**: the one selected in the Runs tab, else the newest,
-  recomputed from that run's status each time, so a finished run's colours and a failed run's note never carry
-  over to the next. A run that is only `queued` shows Scanner as waiting (it is waiting for a worker, not working).
-  Skills do not report planning, so Planner reads "not reported" and is never drawn as done.
+- DAG: a run that reports its stages (`project-status`, `status-note-drafter`; see `docs/specs/dag-stages.md`) is
+  drawn from those reports, with the model used on each node. Any other run, and a run that finished before the app
+  opened, is inferred from run status, where Planner reads "not reported". It shows **one run**: the one selected in
+  the Runs tab, else the newest, so one run's colours never carry over to the next. A stage still "running" on a run
+  that has stopped is drawn as failed. The pane's counts that are not reported show a dash.
+- Models: the Local model panel picks the model for every run, and "Per pipeline stage" can give Scanner, Planner,
+  Worker or Auditor its own.
 - Worker banner: only a worker moves a run out of `queued`. When `GET /status` says none is running, a banner above
   the DAG and in the Runs tab says "No worker running: runs will wait" and shows the documented command
   (`uv run python -m apps.worker.main --serve`); the app never starts it. If the API cannot say, a quiet "worker status

@@ -4,23 +4,23 @@ import type { NodeStatus, Stage } from "../lib/types";
 
 export type ScannerData = {
   status: NodeStatus;
-  note: string | null;
+  note: string | null; model: string | null;
   files: number;
   dependencies: number;
   contextBytes: number;
 };
 export type PlannerData = {
   status: NodeStatus;
-  note: string | null;
+  note: string | null; model: string | null;
   steps: string[];
   permissions: string[];
   tools: string[];
 };
 export type WorkerThread = { id: string; label: string; progress: number };
-export type WorkerData = { status: NodeStatus; note: string | null; threads: WorkerThread[] };
+export type WorkerData = { status: NodeStatus; note: string | null; model: string | null; threads: WorkerThread[] };
 export type AuditorData = {
   status: NodeStatus;
-  note: string | null;
+  note: string | null; model: string | null;
   tests: { passed: number; failed: number };
   lint: "pending" | "pass" | "fail";
   assertions: number;
@@ -48,25 +48,25 @@ export function initialNodes(): PipelineNode[] {
       id: "scanner",
       type: "scanner",
       position: { x: 0, y: 0 },
-      data: { status: "idle", note: null, files: 0, dependencies: 0, contextBytes: 0 },
+      data: { status: "idle", note: null, model: null, files: 0, dependencies: 0, contextBytes: 0 },
     },
     {
       id: "planner",
       type: "planner",
       position: { x: 0, y: 160 },
-      data: { status: "idle", note: null, steps: [], permissions: [], tools: [] },
+      data: { status: "idle", note: null, model: null, steps: [], permissions: [], tools: [] },
     },
     {
       id: "worker",
       type: "worker",
       position: { x: 0, y: 320 },
-      data: { status: "idle", note: null, threads: [] },
+      data: { status: "idle", note: null, model: null, threads: [] },
     },
     {
       id: "auditor",
       type: "auditor",
       position: { x: 0, y: 480 },
-      data: { status: "idle", note: null, tests: { passed: 0, failed: 0 }, lint: "pending", assertions: 0 },
+      data: { status: "idle", note: null, model: null, tests: { passed: 0, failed: 0 }, lint: "pending", assertions: 0 },
     },
   ];
 }

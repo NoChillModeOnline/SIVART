@@ -3,6 +3,11 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+# The four stages of a model-backed run, in order. Each may use its own model.
+Stage = Literal["SCANNER", "PLANNER", "WORKER", "AUDITOR"]
+STAGES: tuple[Stage, ...] = ("SCANNER", "PLANNER", "WORKER", "AUDITOR")
+StageState = Literal["running", "completed", "failed"]
+
 
 class ProviderError(RuntimeError):
     """A provider call failed. Carries a reason code only; never upstream text or prompts."""

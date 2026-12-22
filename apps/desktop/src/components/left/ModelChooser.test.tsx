@@ -51,4 +51,19 @@ describe("ModelChooser", () => {
     render(<ModelChooser />);
     expect(await screen.findByRole("alert")).toHaveTextContent("unreachable");
   });
+
+  it("gives each stage its own model and can put it back", async () => {
+    const stages = { SCANNER: null, PLANNER: base.detected[1] ?? null, WORKER: null, AUDITOR: null };
+    vi.spyOn(ipc, "localModels").mockResolvedValue({ ...base, stages });
+    const choose = vi.spyOn(ipc, "chooseLocalModel").mockResolvedValue({ ...base, stages });
+    const clear = vi.spyOn(ipc, "clearLocalModel").mockResolvedValue({ ...base, stages });
+    render(<ModelChooser />);
+    expect(await screen.findByRole("combobox", { name: "Planner" })).toHaveValue("lmstudio/l1");
+    fireEvent.change(screen.getByRole("combobox", { name: "Worker" }), {
+      target: { value: "ollama/qwen3.6:35b-a3b" },
+    });
+    await waitFor(() => expect(choose).toHaveBeenCalledWith(base.detected[0], "WORKER"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Planner" }), { target: { value: "" } });
+    await waitFor(() => expect(clear).toHaveBeenCalledWith("PLANNER"));
+  });
 });

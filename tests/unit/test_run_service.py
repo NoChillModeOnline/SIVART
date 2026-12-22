@@ -146,9 +146,9 @@ async def test_a_successful_run_streams_events_and_saves_hashed_artifacts(
     assert done.usage["measured"] is True
     events = await store.events_after(run.id)
     statuses = [e.payload["status"] for e in events if e.kind is EventKind.STATUS]
-    assert statuses == ["queued", "running", "routed", "succeeded"]
+    assert statuses == ["queued", "running", "routed", *["stage"] * 8, "succeeded"]
     commentary = [e for e in events if e.kind is EventKind.COMMENTARY]
-    assert [e.payload["text"] for e in commentary] == ["All ", "good."]
+    assert [e.payload["text"] for e in commentary] == ["All ", "good."] * 4  # one reply per stage
     assert all(e.source is EventSource.MODEL for e in commentary)
     assert all(e.source is EventSource.SYSTEM for e in events if e.kind is not EventKind.COMMENTARY)
     artifacts = await store.list_artifacts(run.id)
@@ -312,3 +312,22 @@ async def test_a_changed_manifest_refuses_to_run(tmp_path: Path, repo: Path) -> 
     assert [e.payload["reason"] for e in events if e.kind is EventKind.ERROR] == [
         "manifest_changed"
     ]
+
+
+async def test_stage_events_name_the_model_and_usage_is_summed(tmp_path: Path, repo: Path) -> None:
+    service, store = _service(tmp_path, repo, FakeProvider(["ok"]))
+    queued = await service.start("project-status", {"root": str(repo)}, requested_by="owner")
+
+    done = await _run_to_end(service, store)
+
+    events = await store.events_after(queued.id)
+    stages = [e.payload for e in events if e.payload.get("status") == "stage"]
+    assert [(p["stage"], p["state"]) for p in stages] == [
+        (stage, state)
+        for stage in ("SCANNER", "PLANNER", "WORKER", "AUDITOR")
+        for state in ("running", "completed")
+    ]
+    assert all(p["model"] is None for p in stages)  # FakeProvider has no model name
+    assert done.usage is not None
+    assert done.usage["input_tokens"] == 4
+    assert done.usage["output_tokens"] == 4
