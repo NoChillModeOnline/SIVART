@@ -249,7 +249,7 @@ export function TopBar() {
         </div>
       </div>
       {haltFailed && (
-        <span role="alert" className="text-xs text-fault">
+        <span role="alert" className="absolute right-4 top-full z-50 mt-1 whitespace-nowrap rounded-md border border-fault bg-pane px-2 py-1 text-xs text-fault">
           Backend unreachable: runs may still be going.
         </span>
       )}

@@ -286,7 +286,7 @@ Not done:
 
 Live check 2026-12-22 (owner-reported, `phase-1-smoke-test.md` Check B steps 1 to 4): approving and
 executing a note order from the desktop passed, and a denied order ended denied. This supersedes the
-last bullet above for approve, execute and deny. Step 5 (outage banner) is not yet run.
+last bullet above for approve, execute and deny. Step 5 (outage banners for a stopped worker and a stopped API) passed the same day.
 
 ## Local model
 
