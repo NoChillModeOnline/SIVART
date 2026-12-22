@@ -19,6 +19,7 @@ def staging_values(vault: Path, tokens: Path) -> dict[str, str]:
     for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
         values[key] = values[key].replace("@127.0.0.1:5432/", f"@127.0.0.1:{DB_PORT}/")
     return values | {
+        "COMPOSE_PROJECT_NAME": "sivart-staging",  # a bare `docker compose` stays on staging
         "POSTGRES_HOST_PORT": str(DB_PORT),
         "SIVART_API_URL": f"http://127.0.0.1:{API_PORT}",
         "OBSIDIAN_VAULT": vault.as_posix(),
