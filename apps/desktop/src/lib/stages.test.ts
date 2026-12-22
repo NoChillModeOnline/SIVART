@@ -126,6 +126,13 @@ describe("reported stages", () => {
     expect([nodeModel("scanner"), nodeModel("planner"), nodeModel("worker")]).toEqual(["a", "b", null]);
   });
 
+  it("believes a running stage while the run list still says queued", () => {
+    useRunsStore.getState().setRuns([run("r1", "queued")]);
+    useRunsStore.getState().report({ run_id: "r1", stage: "SCANNER", state: "running", model: "a" });
+    applyDag();
+    expect(statuses()).toEqual(["running", "idle", "idle", "idle"]);
+  });
+
   it("never leaves a finished run with a stage still running, and forgets it for another run", () => {
     useRunsStore.getState().report({ run_id: "r1", stage: "WORKER", state: "running", model: "a" });
     useRunsStore.getState().setRuns([run("r1", "cancelled")]);

@@ -53,14 +53,15 @@ export function applyDag(): void {
   const { runs, selectedId, reports } = useRunsStore.getState();
   const run = shownRun(runs, selectedId);
   const reported = run === null ? undefined : reports[run.id];
-  const live = run?.status === "running" || run?.status === "cancelling" || run?.status === "awaiting_approval";
+  // Stage reports stream ahead of the run list, so only a finished status outranks them.
+  const finished = run?.status === "succeeded" || run?.status === "failed" || run?.status === "cancelled";
   // A run that reports its stages is drawn from what it said; the status guess is only for the rest.
   const derived = deriveStages(reported === undefined ? (run?.status ?? null) : null);
   const pipeline = usePipelineStore.getState();
   for (const stage of STAGES) {
     const report = reported?.[stage];
     // A run that has stopped cannot still be in a stage.
-    const state = report?.state === "running" && !live ? "failed" : report?.state;
+    const state = report?.state === "running" && finished ? "failed" : report?.state;
     pipeline.setStatus(stage, state ?? derived[stage]);
     const failed = run !== null && (run.status === "failed" || run.status === "cancelled");
     const note =
