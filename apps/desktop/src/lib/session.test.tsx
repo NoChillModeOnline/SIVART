@@ -4,6 +4,7 @@ import { ConnectDialog } from "../components/ConnectDialog";
 import { useConnectionStore } from "../store/useConnectionStore";
 import { useToastStore } from "../store/useToastStore";
 import { onApiHealth } from "./events";
+import { emergencyHalt } from "./halt";
 import { ipc } from "./ipc";
 import { autoConnect, signInFromEnv } from "./session";
 
@@ -90,6 +91,102 @@ describe("an ended session with a token in .env", () => {
     onApiHealth("unauthorized");
     await waitFor(() => expect(useConnectionStore.getState().dialogOpen).toBe(true));
     expect(useConnectionStore.getState().error).toBe("session_expired");
+  });
+});
+
+describe("an API that is not answering yet", () => {
+  const env = { found: true, has_token: true, path: "F:/r/.env", ...DEFAULT_TARGET };
+  const state = () => useConnectionStore.getState();
+  const wait = (times = 1) => vi.advanceTimersByTimeAsync(5000 * times);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(ipc, "envStatus").mockResolvedValue(env);
+    vi.spyOn(ipc, "disconnect").mockResolvedValue();
+    vi.spyOn(ipc, "emergencyHalt").mockResolvedValue();
+    useConnectionStore.setState({ dialogOpen: true });
+  });
+  afterEach(async () => {
+    state().setStatus("disconnected"); // ends any loop still waiting
+    await wait();
+    vi.useRealTimers();
+  });
+
+  it("is retried at launch until it answers, without a dialog", async () => {
+    const connect = vi.spyOn(ipc, "connectFromEnv")
+      .mockRejectedValueOnce("unreachable")
+      .mockRejectedValueOnce("unreachable")
+      .mockResolvedValue();
+    void autoConnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state()).toMatchObject({ status: "reconnecting", error: "unreachable", dialogOpen: false });
+    await wait(2);
+    expect(state()).toMatchObject({ status: "connected", dialogOpen: false });
+    await wait(3);
+    expect(connect).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs one loop when launch sign-in is asked for twice", async () => {
+    const connect = vi.spyOn(ipc, "connectFromEnv").mockRejectedValueOnce("unreachable").mockResolvedValue();
+    void autoConnect();
+    void autoConnect();
+    await wait();
+    expect(state().status).toBe("connected");
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("is retried when renewing an ended session", async () => {
+    useConnectionStore.setState({ status: "connected", envHasToken: true, dialogOpen: false });
+    vi.spyOn(ipc, "connectFromEnv").mockRejectedValueOnce("unreachable").mockResolvedValue();
+    onApiHealth("unauthorized");
+    await wait();
+    expect(state()).toMatchObject({ status: "connected", dialogOpen: false });
+    expect(useToastStore.getState().toasts.at(-1)?.text).toContain("renewed from .env");
+  });
+
+  it.each(["unauthorized", "rate_limited"])("stops retrying and asks the owner on %s", async (code) => {
+    const connect = vi.spyOn(ipc, "connectFromEnv").mockRejectedValueOnce("unreachable").mockRejectedValue(code);
+    void autoConnect();
+    await wait(4);
+    expect(state()).toMatchObject({ status: "disconnected", error: code, dialogOpen: true });
+    expect(connect).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops retrying after an emergency halt", async () => {
+    const connect = vi.spyOn(ipc, "connectFromEnv").mockRejectedValue("unreachable");
+    void autoConnect();
+    await vi.advanceTimersByTimeAsync(0);
+    await emergencyHalt();
+    await wait(3);
+    expect(state().status).toBe("disconnected");
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the first attempt", 0],
+    ["a retry", 1],
+  ])("drops a sign-in that lands after a halt during %s", async (_name, earlierFailures) => {
+    let land: () => void = () => undefined;
+    const connect = vi.spyOn(ipc, "connectFromEnv");
+    if (earlierFailures === 1) connect.mockRejectedValueOnce("unreachable");
+    connect.mockImplementationOnce(() => new Promise<void>((resolve) => (land = resolve)));
+    void autoConnect();
+    await wait(earlierFailures);
+    await emergencyHalt();
+    land();
+    await wait();
+    expect(state().status).toBe("disconnected");
+    expect(ipc.disconnect).toHaveBeenCalled();
+  });
+
+  it("stops retrying once the owner connects by hand", async () => {
+    const connect = vi.spyOn(ipc, "connectFromEnv").mockRejectedValue("unreachable");
+    void autoConnect();
+    await vi.advanceTimersByTimeAsync(0);
+    state().setStatus("connected");
+    await wait(3);
+    expect(state().status).toBe("connected");
+    expect(connect).toHaveBeenCalledTimes(1);
   });
 });
 

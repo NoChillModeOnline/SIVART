@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { reasonText } from "../../lib/reasons";
+import { useConnectionStore } from "../../store/useConnectionStore";
 import { STAGES, type LocalModel, type LocalModels, type Stage } from "../../lib/types";
 import { Frame } from "../ui/frame";
 
@@ -36,7 +37,8 @@ export function ModelChooser() {
       .catch((e: unknown) => setError(typeof e === "string" ? e : "unknown"));
   }, []);
 
-  useEffect(() => apply(ipc.localModels()), [apply]);
+  const connected = useConnectionStore((s) => s.status === "connected");
+  useEffect(() => apply(ipc.localModels()), [apply, connected]); // again once signed in
 
   const detected = models?.detected ?? [];
   const disabled = models === null;

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-/** "reconnecting": signed in, but the API is not answering (restarting?). It keeps retrying by itself. */
+/** "reconnecting": the API is not answering (starting or restarting?). It keeps retrying by itself. */
 export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
 interface ConnectionState {

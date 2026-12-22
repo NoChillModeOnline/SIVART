@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ipc } from "../../lib/ipc";
 import type { LocalModels } from "../../lib/types";
+import { useConnectionStore } from "../../store/useConnectionStore";
 import { ModelChooser } from "./ModelChooser";
 
 const base: LocalModels = {
@@ -25,6 +26,16 @@ describe("ModelChooser", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /l1/ }));
     await waitFor(() => expect(choose).toHaveBeenCalledWith({ runtime: "lmstudio", model: "l1" }));
     await waitFor(() => expect(screen.getByRole("radio", { name: /l1/ })).toBeChecked());
+  });
+
+  it("loads again once signed in, so it does not keep saying not_connected", async () => {
+    useConnectionStore.setState({ status: "disconnected" });
+    vi.spyOn(ipc, "localModels").mockRejectedValueOnce("not_connected").mockResolvedValue(base);
+    render(<ModelChooser />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("not_connected");
+    act(() => useConnectionStore.getState().setStatus("connected"));
+    expect(await screen.findByRole("radio", { name: /l1/ })).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("goes back to automatic", async () => {
