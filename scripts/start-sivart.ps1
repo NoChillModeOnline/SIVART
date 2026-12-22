@@ -71,7 +71,7 @@ if (Test-Port 11434) {
 
 # 4. Worker (only one may run; it holds a database lock, so never start a second).
 Step "Worker"
-$running = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*apps.worker.main*" }
+$running = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like "*$root\.venv\*apps.worker.main*" }
 if ($running) {
     Write-Host "Already running."
 } else {
