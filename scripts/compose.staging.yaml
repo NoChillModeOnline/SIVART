@@ -1,0 +1,5 @@
+# Staging override for compose.yaml: its own network. The volume is separate through `-p sivart-staging`.
+# Used only by scripts/deploy-staging.ps1.
+networks:
+  backend:
+    name: sivart_staging_backend
