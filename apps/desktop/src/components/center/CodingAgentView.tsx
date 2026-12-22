@@ -16,7 +16,7 @@ const errors: Record<string, string> = {
 const CLIENTS = [
   { id: "claude", label: "Claude Code — code exploration and implementation" },
   { id: "codex", label: "Codex — coding, debugging, and tests" },
-  { id: "gemini", label: "Gemini (Antigravity CLI) — architecture and design" },
+  { id: "gemini", label: "Gemini (Antigravity CLI) — image, video, and web design" },
 ];
 
 export default function CodingAgentView({ active }: { active: boolean }) {
