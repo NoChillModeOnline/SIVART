@@ -23,6 +23,8 @@ def test_env_keeps_staging_apart_from_the_real_install(
     assert run(root) == 0
 
     values = gen_dev_secrets.parse((root / ".env").read_text(encoding="utf-8"))
+    # compose.yaml is named `sivart`: without this, compose run here replaces the real database.
+    assert values["COMPOSE_PROJECT_NAME"] == "sivart-staging"
     assert values["POSTGRES_HOST_PORT"] == "5433"
     assert "@127.0.0.1:5433/" in values["DATABASE_URL"]
     assert "@127.0.0.1:5433/" in values["MIGRATION_DATABASE_URL"]
