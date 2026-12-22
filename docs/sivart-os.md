@@ -116,7 +116,8 @@ request budget (240 a minute). The router receives the orchestration service onl
 - **Git is untrusted input.** A repo's own `.git/config` can name programs git runs (`filter.*.clean`, `core.fsmonitor`,
   gpg, credential helpers, includes). The collector refuses any repo whose local config has a key outside a short
   inert allowlist (`unsafe_repo_config`), skips submodules, ignores system and global config, and runs with a scrubbed
-  environment. Repos using LFS or similar filters are therefore refused by design. The git directory git really
+  environment. Repos using LFS or similar filters are therefore refused by design (`beads.role`, which Beads writes and
+  git never runs, is accepted). The git directory git really
   reads (and, for a linked worktree, its main repository) must also lie inside `REPO_ROOTS`
   (`gitdir_outside_roots`), so a `.git` file cannot redirect a read to a repository outside the roots. Approve
   the folder that contains the repository and its worktrees, not a worktree on its own.
