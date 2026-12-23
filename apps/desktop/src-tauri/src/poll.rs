@@ -337,7 +337,7 @@ pub fn stage_report(payload: &Value) -> Option<(String, String, Option<String>)>
     let (stage, state) = (text("stage")?, text("state")?);
     let known = text("status") == Some("stage")
         && crate::api::STAGES.contains(&stage)
-        && ["running", "completed", "failed"].contains(&state);
+        && ["running", "completed", "failed", "not_run"].contains(&state);
     known.then(|| (stage.to_string(), state.to_string(), text("model").map(str::to_string)))
 }
 
@@ -752,6 +752,14 @@ mod tests {
         let frame = "id: 4\nevent: status\ndata: {\"kind\":\"status\",\"payload\":{\"status\":\"stage\",\"stage\":\"PLANNER\",\"state\":\"running\",\"model\":\"m:1\"}}\n\n";
         assert_eq!(s.feed(frame.as_bytes()), vec![("stdout", "planner running (m:1)\n".to_string())]);
         assert_eq!(s.stages, vec![("PLANNER".to_string(), "running".to_string(), Some("m:1".to_string()))]);
+    }
+
+    #[test]
+    fn a_stage_that_did_not_run_is_forwarded() {
+        let mut s = StreamState::new(0);
+        let frame = "id: 2\nevent: status\ndata: {\"kind\":\"status\",\"payload\":{\"status\":\"stage\",\"stage\":\"WORKER\",\"state\":\"not_run\",\"model\":null}}\n\n";
+        assert_eq!(s.feed(frame.as_bytes()), vec![("stdout", "worker not_run\n".to_string())]);
+        assert_eq!(s.stages, vec![("WORKER".to_string(), "not_run".to_string(), None)]);
     }
 
     #[test]

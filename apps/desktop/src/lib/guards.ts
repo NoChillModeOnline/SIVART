@@ -67,6 +67,7 @@ const NODE_STATUSES: readonly NodeStatus[] = [
   "completed",
   "failed",
   "not_reported",
+  "not_run",
 ];
 
 export const isStdoutEvent: Guard<StdoutEvent> = (x): x is StdoutEvent =>
@@ -197,7 +198,7 @@ export const isStageEvent: Guard<StageEvent> = (x): x is StageEvent =>
   isRecord(x) &&
   isString(x.run_id) &&
   (STAGES as readonly unknown[]).includes(x.stage) &&
-  (x.state === "running" || x.state === "completed" || x.state === "failed") &&
+  (x.state === "running" || x.state === "completed" || x.state === "failed" || x.state === "not_run") &&
   isStringOrNull(x.model);
 
 const isMonthEvent: Guard<MonthEvent> = (x): x is MonthEvent =>

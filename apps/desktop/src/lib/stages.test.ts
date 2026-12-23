@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { usePipelineStore } from "../store/usePipelineStore";
 import { useRunsStore } from "../store/useRunsStore";
+import { isStageEvent } from "./guards";
 import { applyDag, deriveStages, shownRun } from "./stages";
 import { STAGES, type NodeStatus, type RunSummary } from "./types";
 
@@ -131,6 +132,16 @@ describe("reported stages", () => {
     useRunsStore.getState().report({ run_id: "r1", stage: "SCANNER", state: "running", model: "a" });
     applyDag();
     expect(statuses()).toEqual(["running", "idle", "idle", "idle"]);
+  });
+
+  it("draws stages that had no model as not run, never completed", () => {
+    useRunsStore.getState().setRuns([run("r1", "succeeded")]);
+    for (const stage of STAGES) {
+      expect(isStageEvent({ run_id: "r1", stage, state: "not_run", model: null })).toBe(true);
+      useRunsStore.getState().report({ run_id: "r1", stage, state: "not_run", model: null });
+    }
+    applyDag();
+    expect(statuses()).toEqual(["not_run", "not_run", "not_run", "not_run"]);
   });
 
   it("never leaves a finished run with a stage still running, and forgets it for another run", () => {

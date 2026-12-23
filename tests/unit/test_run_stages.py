@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from packages.runtime.provider import ProviderEvent, Stage
+from packages.runtime.provider import STAGES, ProviderEvent, Stage
 from packages.skills.project_status import (
     SYSTEM_PROMPT,
     ProjectStatusInput,
@@ -100,6 +100,17 @@ async def test_a_failed_review_keeps_the_checked_summary_and_says_so(repo: Path)
     assert report.summary_source == "model"  # type: ignore[attr-defined]
     assert report.degraded_reason == "review_unavailable"  # type: ignore[attr-defined]
     assert seen[-1] == ("AUDITOR", "failed")
+
+
+async def test_without_a_model_every_stage_is_reported_as_not_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeProvider, "is_model", False)
+
+    report, seen = await _run(repo, {})
+
+    assert seen == [(stage, "not_run") for stage in STAGES]
+    assert report.summary_source == "template"  # type: ignore[attr-defined]
 
 
 def test_fake_provider_still_matches_the_protocol() -> None:
