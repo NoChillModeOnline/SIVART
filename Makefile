@@ -5,7 +5,7 @@ SHELL := /bin/bash
 export UV_PYTHON_INSTALL_DIR ?= $(HOME)/.local/share/uv-python
 UV := uv
 
-.PHONY: help setup lint format typecheck test evals audit secrets migrate backup restore-check services-up services-down logs doctor
+.PHONY: help setup lint format typecheck test evals audit secrets migrate backup restore-check calendar-purge services-up services-down logs doctor
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -46,6 +46,9 @@ backup: ## Dump the database to a user-profile folder outside the repo (needs se
 
 restore-check: ## Restore the newest dump into a scratch database, compare with the live one, drop it
 	$(UV) run python -m scripts.db_restore_check
+
+calendar-purge: ## Erase disconnected calendar accounts (dry run; PURGE_ARGS=--apply deletes)
+	$(UV) run python -m scripts.calendar_purge $(PURGE_ARGS)
 
 migrate: ## Apply migrations, then set the app role's password from .env (needs services-up)
 	$(UV) run alembic upgrade head
