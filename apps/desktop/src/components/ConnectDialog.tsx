@@ -1,8 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState, type FormEvent } from "react";
-import { ipc, isTauri } from "../lib/ipc";
-import { refreshProject } from "../lib/project";
-import { signInFromEnv } from "../lib/session";
+import { isTauri } from "../lib/ipc";
+import { connectByHand, signInFromEnv } from "../lib/session";
 import { apiSourceLabel, connectMessage, useConnectionStore } from "../store/useConnectionStore";
 import { Button } from "./ui/button";
 
@@ -21,7 +20,6 @@ export function ConnectDialog({
   const [token, setToken] = useState("");
   const status = useConnectionStore((s) => s.status);
   const error = useConnectionStore((s) => s.error);
-  const setStatus = useConnectionStore((s) => s.setStatus);
   const native = isTauri();
   const envHasToken = useConnectionStore((s) => s.envHasToken);
   const envPath = useConnectionStore((s) => s.envPath);
@@ -39,15 +37,7 @@ export function ConnectDialog({
     const value = token.trim();
     if (value === "" || status === "connecting") return;
     setToken("");
-    setStatus("connecting");
-    try {
-      await ipc.connect(value);
-      setStatus("connected");
-      void refreshProject(); // learn the API's allowed folders and move to one
-      onOpenChange(false);
-    } catch (err) {
-      setStatus("disconnected", typeof err === "string" ? err : "unknown");
-    }
+    if ((await connectByHand(value)) === null) onOpenChange(false);
   };
 
   return (

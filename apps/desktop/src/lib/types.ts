@@ -22,7 +22,8 @@ export type NodeStatus =
   | "blocked_for_approval"
   | "completed"
   | "failed"
-  | "not_reported";
+  | "not_reported"
+  | "not_run";
 
 /** Whether a worker process is running. `unknown` means the API could not say, never "absent". */
 export type WorkerState = "running" | "absent" | "unknown";
@@ -250,7 +251,7 @@ export interface LocalModel {
 export interface StageEvent {
   run_id: string;
   stage: Stage;
-  state: "running" | "completed" | "failed";
+  state: "running" | "completed" | "failed" | "not_run";
   model: string | null;
 }
 export interface LocalModels {

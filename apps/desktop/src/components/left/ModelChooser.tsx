@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { reasonText } from "../../lib/reasons";
-import { useConnectionStore } from "../../store/useConnectionStore";
 import { STAGES, type LocalModel, type LocalModels, type Stage } from "../../lib/types";
+import { useConnectionStore } from "../../store/useConnectionStore";
 import { Frame } from "../ui/frame";
 
 const LABELS: Record<LocalModel["runtime"], string> = {
@@ -19,6 +19,10 @@ const STAGE_LABELS: Record<Stage, string> = {
   AUDITOR: "Auditor",
 };
 
+const RETRY_MS = 5_000;
+
+const reason = (e: unknown) => (typeof e === "string" ? e : "unknown");
+
 const key = (m: LocalModel) => `${m.runtime}/${m.model}`;
 
 const same = (a: LocalModel | null, b: LocalModel) => a !== null && a.runtime === b.runtime && a.model === b.model;
@@ -28,17 +32,52 @@ export function ModelChooser() {
   const [models, setModels] = useState<LocalModels | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const connected = useConnectionStore((s) => s.status === "connected");
+  const newest = useRef(0); // only the latest request may update the panel
+
   const apply = useCallback((next: Promise<LocalModels>) => {
+    const id = ++newest.current;
     next
       .then((m) => {
+        if (id !== newest.current) return;
         setModels(m);
         setError(null);
       })
-      .catch((e: unknown) => setError(typeof e === "string" ? e : "unknown"));
+      .catch((e: unknown) => {
+        if (id === newest.current) setError(reason(e));
+      });
   }, []);
 
-  const connected = useConnectionStore((s) => s.status === "connected");
-  useEffect(() => apply(ipc.localModels()), [apply, connected]); // again once signed in
+  // The window opens before sign-in finishes, and Ollama can start after SIVART, so one request is
+  // not enough: ask again on connect, and keep asking while connected with nothing to show.
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const retry = () => {
+      if (connected) timer = setTimeout(load, RETRY_MS);
+    };
+    const load = () => {
+      const id = ++newest.current;
+      ipc
+        .localModels()
+        .then((m) => {
+          if (!live || id !== newest.current) return;
+          setModels(m);
+          setError(null);
+          if (m.detected.length === 0) retry();
+        })
+        .catch((e: unknown) => {
+          if (!live || id !== newest.current) return;
+          setError(reason(e));
+          retry();
+        });
+    };
+    load();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [connected]);
 
   const detected = models?.detected ?? [];
   const disabled = models === null;

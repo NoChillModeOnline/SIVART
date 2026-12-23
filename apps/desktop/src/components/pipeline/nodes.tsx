@@ -79,7 +79,7 @@ function Shell({
       className={cn(
         "tilt w-60 overflow-hidden rounded-lg border-2 bg-pane/95 text-xs",
         status === "failed" ? "border-fault" : t.ring,
-        (status === "idle" || status === "not_reported") && "opacity-70",
+        (status === "idle" || status === "not_reported" || status === "not_run") && "opacity-70",
         status === "queued" && "opacity-85",
         status === "running" && "node-live",
       )}

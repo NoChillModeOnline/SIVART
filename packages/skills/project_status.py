@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from packages.runtime.provider import ModelProvider, ProviderError, Stage, Usage
+from packages.runtime.provider import STAGES, ModelProvider, ProviderError, Stage, Usage
 from packages.skills.collector import RepoFacts, collect_facts
 from packages.skills.manifest import SkillManifest
 from packages.skills.paths import resolve_within
@@ -125,6 +125,9 @@ async def summarise(
     """Scanner, Planner, Worker, Auditor. Model text is only ever data for the next stage; the
     checks that can reject a summary are code."""
     if not ctx.provider.is_model:
+        # Said out loud, or the desktop guesses from run status and draws stages as done.
+        for stage in STAGES:
+            await ctx.on_stage(stage, "not_run", None)
         return template_summary(facts), "template", None
     facts_json = facts.model_dump_json(indent=2)
     base = f"Repository facts (data):\n```json\n{facts_json}\n```"
