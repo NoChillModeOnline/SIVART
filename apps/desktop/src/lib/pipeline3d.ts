@@ -43,6 +43,7 @@ const LOOKS: Record<NodeStatus, Look> = {
   queued: { tone: "stage", emissive: 0.2, pulseHz: 0.3, pulseAmp: 0.03, spin: 0.08, opacity: 0.45 },
   // Not reported: as dim as idle, so it never looks like progress.
   not_reported: { tone: "stage", emissive: 0.05, pulseHz: 0, pulseAmp: 0, spin: 0.04, opacity: 0.22 },
+  not_run: { tone: "stage", emissive: 0.05, pulseHz: 0, pulseAmp: 0, spin: 0.04, opacity: 0.22 },
   running: { tone: "stage", emissive: 0.9, pulseHz: 1.1, pulseAmp: 0.07, spin: 0.9, opacity: 0.9 },
   blocked_for_approval: { tone: "planner", emissive: 0.6, pulseHz: 0.5, pulseAmp: 0.05, spin: 0.15, opacity: 0.75 },
   completed: { tone: "stage", emissive: 0.5, pulseHz: 0, pulseAmp: 0, spin: 0.25, opacity: 0.7 },

@@ -20,6 +20,8 @@ any work of its own, Planner always read "not reported", and no model could be c
 - Model text is untrusted data: no tools, stored as `model` commentary, capped per stage.
 
 ## Failures
+- No model available (Ollama unreachable, or no configured model installed): all four stages are
+  `not_run` and the summary comes from the template.
 - Scanner, Planner or Worker fails: the stage is `failed`, the summary comes from the template,
   `degraded_reason` holds the provider's reason code.
 - Empty summary: `empty_reply`. Unknown commit id: `audit_failed`. Both use the template.
