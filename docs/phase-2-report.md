@@ -13,6 +13,9 @@ references. The two existing owner-only views remain the only responses that rev
 - The owner still needs to run the opt-in smoke test with two real Outlook accounts. Record consent behavior,
   account isolation, token-cache encryption, and the loopback callback on the owner's machine.
 
+Update 2026-12-22: the owner ran the smoke test with one Microsoft work account and one Google account. It passed;
+results and what was not observed are in [calendar-setup.md](calendar-setup.md).
+
 ## Verification
 
 - `make lint`, `make typecheck`, `make test`, and `make secrets` passed on Windows.

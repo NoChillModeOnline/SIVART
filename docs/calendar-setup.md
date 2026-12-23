@@ -179,6 +179,24 @@ scripted providers. They cover:
 `npm run e2e` drives two demo accounts through the real API (`DEMO_CALENDAR_ENABLED=true` on the
 throwaway stack).
 
+### Live smoke test (2026-12-22, owner's Windows PC)
+
+One Microsoft work account and one Google account.
+
+| Check | Result |
+|---|---|
+| Both accounts fetch | pass |
+| Disconnecting Google leaves Outlook's events unchanged | pass |
+| Reconnect Google through the loopback callback | pass; the same connection was revived |
+| Google consent, app in Testing | "unverified app" warning, then calendar permission checkboxes |
+| Token files (`calendar-clients.tokens`, `google-calendar.tokens`, `token_cache.bin`) | DPAPI-encrypted, no readable token text |
+| Prepare (`meeting-prep`) | `succeeded`; both accounts in the brief |
+
+Two faults found and fixed first: a token file written by an elevated process was unreadable to the normal API
+(PR #115), and a stray character after `OUTLOOK_REDIRECT_URI` in `.env` left Outlook off with no visible error.
+
+Not observed: Microsoft's consent screens (the account was signed in earlier), and everything below.
+
 ### Still needs live testing
 
 These cannot be proven with mocks:
