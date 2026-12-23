@@ -9,6 +9,7 @@ import io
 import json
 import logging
 import os
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
@@ -298,6 +299,42 @@ def test_the_cache_folder_is_private_to_the_owner(tmp_path: Path) -> None:
     TokenCache.build(folder, persistence_factory=lambda location: FakePersistence(location))
 
     assert folder.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ACL inheritance")
+def test_on_windows_the_token_folder_inherits_the_profile_permissions(tmp_path: Path) -> None:
+    # A mode of 0o700 gives the folder its own ACL with no entry for the user, so a token file
+    # saved by an elevated process could not be read by the normal API.
+    folder = tmp_path / "sivart"
+
+    open_persistence(folder, "tokens", lambda location: FakePersistence(location))
+
+    listed = subprocess.run(  # noqa: S603  # fixed argv, our own temp folder
+        [str(Path(os.environ["SYSTEMROOT"]) / "System32" / "icacls.exe"), str(folder)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "(I)" in listed
+
+
+def test_an_unreadable_token_store_is_logged_by_type_only() -> None:
+    class Unreadable(FakePersistence):
+        def load(self) -> str:
+            raise PermissionError("C:/secret/path")
+
+    vault = RefreshTokenVault(Unreadable("tokens"))
+
+    with structlog.testing.capture_logs() as logs, pytest.raises(PermissionError):
+        vault.get("anything")
+
+    assert logs == [
+        {
+            "event": "calendar.token_store_unreadable",
+            "log_level": "warning",
+            "error_type": "PermissionError",
+        }
+    ]
 
 
 def test_the_real_platform_store_never_leaves_a_plaintext_token_on_disk(tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, cast
 
 import msal_extensions  # pyright: ignore[reportMissingTypeStubs]
+import structlog
 from msal_extensions.persistence import (  # pyright: ignore[reportMissingTypeStubs]
     BasePersistence,
     PersistenceNotFound,
@@ -25,6 +26,7 @@ from packages.core.settings import Settings
 
 CacheReason = Literal["encrypted", "encryption_unavailable", "memory_only"]
 _TOKENS = TypeAdapter(dict[str, str])
+log = structlog.get_logger(__name__)
 
 
 class TokenCacheLocationError(Exception):
@@ -98,9 +100,13 @@ def open_persistence(
     case nothing is written, not even the folder)."""
     existed = directory.exists()
     try:
-        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         if os.name == "posix":
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             directory.chmod(0o700)
+        else:
+            # No mode on Windows: 0o700 replaces the profile ACL with one that leaves the user out,
+            # so a file saved by an elevated process could not be read by the normal one.
+            directory.mkdir(parents=True, exist_ok=True)
         return factory(str(directory / filename))
     except Exception:
         if not existed:
@@ -133,6 +139,9 @@ class RefreshTokenVault:
             raw = self._persistence.load()
         except (FileNotFoundError, PersistenceNotFound):
             return {}
+        except Exception as exc:  # the type only: the text can carry a path
+            log.warning("calendar.token_store_unreadable", error_type=type(exc).__name__)
+            raise
         return _TOKENS.validate_json(raw) if raw else {}
 
     def _save(self, tokens: dict[str, str]) -> None:
