@@ -125,7 +125,8 @@ async fn emergency_halt(state: State<'_, AppState>) -> Result<(), String> {
         .map_err(|_| "state_poisoned".to_string())?
         .drain(..)
         .for_each(|h| h.abort());
-    let Some(api) = api else { return Ok(()) };
+    // With no session nothing was told: say so, so the owner is warned.
+    let Some(api) = api else { return Err("not_connected".into()) };
     let stopped = api.stop_all().await;
     let _ = api.logout().await; // best effort: the client is dropped either way
     stopped

@@ -9,7 +9,7 @@ import { useRunsStore } from "../store/useRunsStore";
 import { useSystemStore } from "../store/useSystemStore";
 import { ipc } from "./ipc";
 import { refreshProject } from "./project";
-import { signInFromEnv } from "./session";
+import { signInWithRetry } from "./session";
 import { useToastStore } from "../store/useToastStore";
 import { useUiStore } from "../store/useUiStore";
 import { reasonText } from "./reasons";
@@ -101,9 +101,11 @@ export function onApiHealth(state: string): void {
       .catch(() => undefined)
       .then(async () => {
         if (!conn.envHasToken) return askForToken();
-        if ((await signInFromEnv()) === null) {
+        if (useConnectionStore.getState().status === "disconnected") return; // halted meanwhile
+        const code = await signInWithRetry();
+        if (code === null) {
           toasts.push({ tone: "info", text: "Session renewed from .env." });
-        } else {
+        } else if (code !== "stopped") {
           askForToken();
         }
       });

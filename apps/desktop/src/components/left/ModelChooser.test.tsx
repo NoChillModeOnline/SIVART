@@ -125,4 +125,19 @@ describe("ModelChooser", () => {
     await advance(30_000);
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  it("does not let an older load undo the owner's pick", async () => {
+    let finish: (m: LocalModels) => void = () => undefined;
+    vi.spyOn(ipc, "localModels")
+      .mockResolvedValueOnce(base)
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    vi.spyOn(ipc, "chooseLocalModel").mockResolvedValue({ ...base, selected: base.detected[1] ?? null });
+    render(<ModelChooser />);
+    const pick = await screen.findByRole("radio", { name: /l1/ });
+    setStatus("connected");
+    fireEvent.click(pick);
+    await waitFor(() => expect(pick).toBeChecked());
+    await act(async () => finish(base));
+    expect(pick).toBeChecked();
+  });
 });

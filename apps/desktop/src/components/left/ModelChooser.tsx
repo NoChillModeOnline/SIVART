@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ipc } from "../../lib/ipc";
 import { reasonText } from "../../lib/reasons";
 import { STAGES, type LocalModel, type LocalModels, type Stage } from "../../lib/types";
@@ -33,14 +33,19 @@ export function ModelChooser() {
   const [error, setError] = useState<string | null>(null);
 
   const connected = useConnectionStore((s) => s.status === "connected");
+  const newest = useRef(0); // only the latest request may update the panel
 
   const apply = useCallback((next: Promise<LocalModels>) => {
+    const id = ++newest.current;
     next
       .then((m) => {
+        if (id !== newest.current) return;
         setModels(m);
         setError(null);
       })
-      .catch((e: unknown) => setError(reason(e)));
+      .catch((e: unknown) => {
+        if (id === newest.current) setError(reason(e));
+      });
   }, []);
 
   // The window opens before sign-in finishes, and Ollama can start after SIVART, so one request is
@@ -52,16 +57,17 @@ export function ModelChooser() {
       if (connected) timer = setTimeout(load, RETRY_MS);
     };
     const load = () => {
+      const id = ++newest.current;
       ipc
         .localModels()
         .then((m) => {
-          if (!live) return;
+          if (!live || id !== newest.current) return;
           setModels(m);
           setError(null);
           if (m.detected.length === 0) retry();
         })
         .catch((e: unknown) => {
-          if (!live) return;
+          if (!live || id !== newest.current) return;
           setError(reason(e));
           retry();
         });

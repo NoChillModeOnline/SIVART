@@ -22,7 +22,7 @@ export async function haltAll(): Promise<boolean> {
  */
 export async function emergencyHalt(): Promise<boolean> {
   useAgentStore.getState().markHalted();
-  useConnectionStore.getState().setStatus("disconnected");
+  useConnectionStore.getState().halt();
   try {
     await ipc.emergencyHalt();
     return true;

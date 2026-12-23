@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-/** "reconnecting": signed in, but the API is not answering (restarting?). It keeps retrying by itself. */
+/** "reconnecting": the API is not answering (starting or restarting?). It keeps retrying by itself. */
 export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
 interface ConnectionState {
@@ -8,6 +8,9 @@ interface ConnectionState {
   /** Short reason code from the backend for the last failed attempt; never a response body. */
   error: string | null;
   setStatus: (status: ConnectionStatus, error?: string | null) => void;
+  /** Emergency halts so far; a sign-in that sees this change must not keep its session. */
+  halts: number;
+  halt: () => void;
   /** Whether the connect dialog is showing; shared so the top bar and icon rail can both open it. */
   dialogOpen: boolean;
   setDialogOpen: (open: boolean) => void;
@@ -24,6 +27,8 @@ export const useConnectionStore = create<ConnectionState>((set) => ({
   status: "disconnected",
   error: null,
   setStatus: (status, error = null) => set({ status, error }),
+  halts: 0,
+  halt: () => set((s) => ({ status: "disconnected", error: null, halts: s.halts + 1 })),
   dialogOpen: typeof window !== "undefined" && "__TAURI_INTERNALS__" in window,
   setDialogOpen: (dialogOpen) => set({ dialogOpen }),
   envHasToken: false,
