@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ipc } from "../../lib/ipc";
 import type { LocalModels } from "../../lib/types";
+import { useConnectionStore } from "../../store/useConnectionStore";
 import { ModelChooser } from "./ModelChooser";
 
 const base: LocalModels = {
@@ -13,7 +14,14 @@ const base: LocalModels = {
   pinned: false,
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  useConnectionStore.setState({ status: "disconnected", error: null });
+});
+
+const setStatus = (status: "connected" | "reconnecting") => act(() => useConnectionStore.getState().setStatus(status));
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe("ModelChooser", () => {
   it("lists what was found and sends the pick", async () => {
@@ -65,5 +73,56 @@ describe("ModelChooser", () => {
     await waitFor(() => expect(choose).toHaveBeenCalledWith(base.detected[0], "WORKER"));
     fireEvent.change(screen.getByRole("combobox", { name: "Planner" }), { target: { value: "" } });
     await waitFor(() => expect(clear).toHaveBeenCalledWith("PLANNER"));
+  });
+
+  it("loads the list after sign-in, when the first try was too early", async () => {
+    const load = vi.spyOn(ipc, "localModels").mockRejectedValueOnce("not_connected").mockResolvedValue(base);
+    render(<ModelChooser />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    setStatus("connected");
+    expect(await screen.findByRole("radio", { name: /l1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries while connected with no model, and stops once one is found", async () => {
+    vi.useFakeTimers();
+    useConnectionStore.setState({ status: "connected" });
+    const load = vi
+      .spyOn(ipc, "localModels")
+      .mockResolvedValueOnce({ ...base, detected: [] })
+      .mockRejectedValueOnce("unreachable")
+      .mockResolvedValue(base);
+    render(<ModelChooser />);
+    await advance(0);
+    expect(screen.getByText("No local model found.")).toBeInTheDocument();
+    await advance(5_000);
+    await advance(5_000);
+    expect(screen.getByRole("radio", { name: /l1/ })).toBeInTheDocument();
+    await advance(30_000);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores a late failure from before sign-in", async () => {
+    let fail: (reason: string) => void = () => undefined;
+    vi.spyOn(ipc, "localModels")
+      .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValue(base);
+    render(<ModelChooser />);
+    setStatus("connected");
+    expect(await screen.findByRole("radio", { name: /l1/ })).toBeInTheDocument();
+    await act(async () => fail("not_connected"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("stops retrying when it goes away", async () => {
+    vi.useFakeTimers();
+    useConnectionStore.setState({ status: "connected" });
+    const load = vi.spyOn(ipc, "localModels").mockResolvedValue({ ...base, detected: [] });
+    const { unmount } = render(<ModelChooser />);
+    await advance(0);
+    unmount();
+    await advance(30_000);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });
