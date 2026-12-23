@@ -200,16 +200,19 @@ matching the same meeting across accounts.
 3. How the Python MSAL Extensions package protects a persisted cache on Windows. Microsoft documents DPAPI for the
    Node extensions only. **Open, verified only on the owner's machine:** the code persists only through
    `msal-extensions`' encrypted persistence and keeps the cache in memory where there is none, but DPAPI and Keychain
-   cannot run in the Linux build environment.
+   cannot run in the Linux build environment. **Windows resolved (2026-12-22):** the files on the owner's PC are DPAPI
+   blobs with no readable token text. Keychain, libsecret and the POSIX file mode remain unverified.
 4. The Outlook limits above come from a section summary and a Learn search excerpt, not a full-page read.
 5. Whether `Calendars.ReadBasic` allows listing an account's calendars (`GET /me/calendars`), which the multi-calendar
-   design needs.
+   design needs. **Resolved for a work account (2026-12-22):** the owner's account lists three calendars and fetches
+   them. Personal and school accounts are untested.
 6. How a tenant's user-consent policy surfaces to a public client at sign-in, so `consent_required` can be detected
    reliably rather than guessed from a generic error. **Partly resolved:** a fixed set of documented codes (65001,
    90094, 90093, 900941, 650056) and the `consent_required` error name are treated as consent blocks, whether they come
    back on the redirect or from the token endpoint, and a first-sign-in block is recorded as a sign-in attempt because
    no account exists to carry a status. **Still open:** whether Microsoft redirects back with an error at all or stops
-   on one of its own pages (which would look like an abandoned sign-in); that needs a real tenant.
+   on one of its own pages (which would look like an abandoned sign-in); that needs a real tenant. The 2026-12-22 smoke
+   test met no consent block, so this stays open.
 
 ## Questions for the owner
 

@@ -2,7 +2,7 @@
 
 Status (updated 2026-12-20): slices 1 to 10 are built; later PRs added Google sign-in, sign-in app ids entered in
 Integrations, a tenant id field, a month view across providers (ADR 0007) and a desktop calendar. The owner's live
-smoke test remains open. See [Phase 2 report](phase-2-report.md) and the "Remaining work" section below.
+smoke test ran on 2026-12-22. See [Phase 2 report](phase-2-report.md) and the "Remaining work" section below.
 Follows `docs/adr/0006-outlook-calendar-read-only.md`.
 
 ## Remaining work (updated 2026-12-20)
@@ -10,10 +10,10 @@ Follows `docs/adr/0006-outlook-calendar-read-only.md`.
 | # | Item | Done when | Needs owner |
 |---|---|---|---|
 | R1 | Register the Entra app (and a Google Cloud OAuth client) per `docs/calendar-setup.md` | Client ids entered in Integrations | Do it |
-| R2 | Live smoke test with two real accounts of different kinds | Recorded: consent behavior, account isolation, token-cache encryption, loopback callback, sync and Prepare | Run it |
-| R3 | Verify encrypted token persistence on Windows (DPAPI via `msal-extensions`) and the POSIX file mode on Linux | Result in `docs/calendar-setup.md` and ADR 0006 open item 3 | Run it |
-| R4 | Close ADR 0006 open items 5 and 6 (listing calendars under `Calendars.ReadBasic`; how consent blocks surface) | Answered against a real tenant | Part of R2 |
-| R5 | Decide the data purge: owner-run script with the migration role, or hidden-and-marked-removed is enough | ADR 0006 question 3 answered; script added if yes | Decide |
+| R2 | Live smoke test with two real accounts of different kinds | **Done 2026-12-22** (Microsoft work + Google), results in `calendar-setup.md`. Microsoft consent screens not observed | n/a |
+| R3 | Verify encrypted token persistence on Windows (DPAPI) and the POSIX file mode on Linux | Windows **done 2026-12-22**. Linux file mode still open | Run on Linux |
+| R4 | Close ADR 0006 open items 5 and 6 | Item 5 answered for a work account; item 6 open (no consent block met) | Needs a tenant that blocks consent |
+| R5 | Decide the data purge | **Decided 2026-12-22:** `make calendar-purge` (PR #116) | n/a |
 | R6 | Optional improvements, only if R2 shows a need: delta sync, cross-account duplicate matching, a shared throttle budget | Each needs its own ADR | Decide after R2 |
 
 Everything else in Phase 2 is verified only against mocked HTTP and demo providers. Calendar stays read-only; writes
